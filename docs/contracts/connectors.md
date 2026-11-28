@@ -9,11 +9,11 @@
 | --- | --- | --- |
 | `connector_id` | string，`^[A-Za-z0-9][A-Za-z0-9._+-]*$` | 连接器 id，同时是连接器级工具名 |
 | `tenant` | string 或 null | 不填即全局 |
-| `kind` | `http` / `openapi` / `mcp` | 执行方式；`openapi` 与 `http` 目前同一执行路径 |
+| `kind` | `http` / `openapi` / `mcp` | 执行方式；`openapi` 与 `http` 同一执行路径，`mcp` 见下文 |
 | `base_url` | string | 必须 https，或回环 host 上的 http；禁止内嵌凭据 |
 | `auth_ref` | `secret://...` 或 null | Bearer 令牌的密钥引用 |
-| `methods` | 非空列表 | 允许的 HTTP 方法 |
-| `path_prefixes` | 非空列表 | 允许的路径前缀，不得含 `..` |
+| `methods` | 列表 | 允许的 HTTP 方法；`http`/`openapi` 必填，`mcp` 忽略 |
+| `path_prefixes` | 列表 | 允许的路径前缀，不得含 `..`；`http`/`openapi` 缺省 `["/"]`，`mcp` 忽略 |
 | `data_classes` | 列表 | 数据分级 |
 | `timeout_seconds` / `max_response_bytes` | int | 请求限制 |
 | `risk_level` | `L1`..`L4` 或 null | 工具级风险；L3/L4 需要审批 |
@@ -100,3 +100,32 @@ adk-agent connector import-openapi --spec FILE --connector-id ID \
 字段的版本后，导入过的连接器记录会让 `FileConnectorStore.list()` 整体失败（一条坏记录
 连坐全部），`serve-tool-gateway` 与 `connectors list` 都会起不来。回退前先删除或用
 旧版重新登记这些连接器；更长期的修法是让文件存储逐条容错（记录为后续项）。
+
+## MCP 连接器（SLICE-321 新增）
+
+| 字段 | 说明 |
+| --- | --- |
+| `mcp_transport` | `stdio` 或 `http`；`kind="mcp"` 可省略（省略即惰性：不产出工具、不发起连接，兼容 SLICE-321 之前的标签记录） |
+| `mcp_command` | `stdio` 必填，要启动的可执行文件 |
+| `mcp_args` | `stdio` 的参数列表 |
+| `base_url` | `stdio` 用 `stdio://<name>` 占位；`http` 是服务器地址（https 或回环 http） |
+
+规则：
+
+- `mcp` 连接器不声明 `operations`，也不参与 HTTP 连接器工具；`connector_tool_entries()`
+  不为它们产出静态目录条目。没有 `mcp_transport` 的 `mcp` 记录视为标签：网关不连接、
+  不注册工具，健康检查返回 `unconfigured`。
+- 网关启动（`serve-tool-gateway`）时对每个启用的 `mcp` 连接器 `list_tools`，为每个
+  服务器工具注册一个工具，名字 `<connector_id>.<tool>`；工具风险取连接器的
+  `risk_level`（缺省 L2），工具一律按写操作处理（L3/L4 需审批，所有调用需幂等键）。
+- 工具名全局唯一：与其他连接器或彼此冲突即报错，不启动网关。
+- 某个服务器启动时不可达：打印 `skipping mcp connector <id>` 并跳过该连接器，其余
+  照常（不要让一个坏端点拖垮整个网关）。
+- `stdio` 连接器等同本地代码执行：`serve-tool-gateway` 只启动
+  `--mcp-allow-command` 显式列出的命令（缺省为空 = 一个都不启动），未列入的连接器打印
+  `skipping mcp connector <id>` 并跳过；控制台的健康检查从不传白名单，因此探测
+  `stdio` 连接器只返回 `unconfigured`，不会执行本地代码。
+- 每次工具调用新建一个 MCP 会话，调用结束即关闭；`stdio` 子进程只继承 SDK 的默认
+  环境变量，`http` 的 `auth_ref` 解析后作为 Bearer 头发送。
+- 调用失败（连接错误、超时、`isError`）分别映射为 `connector_unavailable` 与
+  `tool_error`，与 HTTP 连接器的拒绝语义一致。

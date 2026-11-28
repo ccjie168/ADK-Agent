@@ -83,8 +83,11 @@ class ConnectorSpec(BaseModel):
     kind: ConnectorKind
     base_url: str = Field(min_length=1)
     auth_ref: str | None = Field(default=None, pattern=_AUTH_REFERENCE)
-    methods: list[HttpMethod] = Field(min_length=1)
-    path_prefixes: list[str] = Field(default_factory=lambda: ["/"], min_length=1)
+    methods: list[HttpMethod] = Field(default_factory=list)
+    path_prefixes: list[str] = Field(default_factory=list)
+    mcp_transport: Literal["stdio", "http"] | None = None
+    mcp_command: str | None = None
+    mcp_args: list[str] = Field(default_factory=list)
     data_classes: list[DataClass] = Field(default_factory=list)
     timeout_seconds: int = Field(default=10, ge=1, le=60)
     max_response_bytes: int = Field(default=1024 * 1024, ge=1, le=_MAX_RESPONSE)
@@ -92,6 +95,29 @@ class ConnectorSpec(BaseModel):
     delegation: DelegationMode = "service"
     enabled: bool = True
     operations: list[ConnectorOperation] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _kind_shape(self) -> ConnectorSpec:
+        if self.kind == "mcp":
+            # Records written before SLICE-321 carry no transport: they stay
+            # valid but expose no tools until one is declared.
+            if self.mcp_transport == "stdio":
+                if not self.mcp_command:
+                    raise ValueError("stdio mcp connectors need mcp_command")
+                if not self.base_url.startswith("stdio://"):
+                    raise ValueError("stdio mcp connectors need a stdio:// base_url")
+            if self.mcp_transport == "http" and self.base_url.startswith("stdio://"):
+                raise ValueError("http mcp connectors need an http(s) base_url")
+            if self.operations:
+                raise ValueError("mcp connectors do not declare operations")
+            return self
+        if self.mcp_transport is not None or self.mcp_command or self.mcp_args:
+            raise ValueError("mcp_transport/mcp_command/mcp_args are only for mcp connectors")
+        if not self.methods:
+            raise ValueError("http and openapi connectors need methods")
+        if not self.path_prefixes:
+            object.__setattr__(self, "path_prefixes", ["/"])
+        return self
 
     @model_validator(mode="after")
     def _operations_belong_to_connector(self) -> ConnectorSpec:
@@ -130,7 +156,9 @@ class ConnectorSpec(BaseModel):
             return value
         if parts.scheme == "http" and parts.hostname in _LOOPBACK:
             return value
-        raise ValueError("base_url must be https, or http only on a loopback host")
+        if parts.scheme == "stdio" and parts.hostname:
+            return value
+        raise ValueError("base_url must be https, http only on a loopback host, or stdio://<name>")
 
     @field_validator("path_prefixes")
     @classmethod

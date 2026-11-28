@@ -1870,6 +1870,12 @@ def main(argv: list[str] | None = None) -> None:
         help="directory of registered connectors to expose as tools",
     )
     p_tools.add_argument(
+        "--mcp-allow-command",
+        action="append",
+        default=[],
+        help="stdio MCP connector command to allow; repeatable, empty allows none",
+    )
+    p_tools.add_argument(
         "--connector-tenant",
         default="local",
         help="tenant whose connectors are loaded (default: local)",
@@ -2269,6 +2275,9 @@ def main(argv: list[str] | None = None) -> None:
     p_cl_register.add_argument("--data-classes", default="")
     p_cl_register.add_argument("--timeout-seconds", type=int, default=10)
     p_cl_register.add_argument("--max-response-bytes", type=int, default=1024 * 1024)
+    p_cl_register.add_argument("--mcp-transport", choices=["stdio", "http"], default=None)
+    p_cl_register.add_argument("--mcp-command", default=None)
+    p_cl_register.add_argument("--mcp-args", default="")
     _add_registry_client_args(p_cl_register)
 
     p_cl_disable = connectors_sub.add_parser("disable", help="disable a connector")
@@ -2961,7 +2970,8 @@ def main(argv: list[str] | None = None) -> None:
             load_key_backend,
         )
         from .tools import FunctionRegistry, FunctionToolGateway
-        from .tools.connectors import build_connector_tools
+        from .tools.connectors import ConnectorDenied, build_connector_tools
+        from .tools.mcp_connectors import build_mcp_tools
         from .tools.service import build_tool_gateway_app
 
         sink = _audit_sink(args)
@@ -3012,12 +3022,30 @@ def main(argv: list[str] | None = None) -> None:
                     TenantSecretProvider(key_backend, credential_store, audit=sink),
                     inner,
                 )
-            specs.extend(
-                build_connector_tools(
-                    connector_specs,
-                    secrets=TenantScopedSecretProvider(inner, args.connector_tenant),
-                )
-            )
+            scoped_secrets = TenantScopedSecretProvider(inner, args.connector_tenant)
+            specs.extend(build_connector_tools(connector_specs, secrets=scoped_secrets))
+            for mcp_spec in connector_specs:
+                if mcp_spec.kind != "mcp" or not mcp_spec.enabled:
+                    continue
+                try:
+                    specs.extend(
+                        asyncio.run(
+                            build_mcp_tools(
+                                [mcp_spec],
+                                secrets=scoped_secrets,
+                                allowed_commands=set(args.mcp_allow_command or []),
+                            )
+                        )
+                    )
+                except ValueError as exc:
+                    print(f"invalid tool set: {exc}", file=sys.stderr)
+                    raise SystemExit(1) from None
+                except ConnectorDenied as exc:
+                    print(
+                        f"skipping mcp connector {mcp_spec.connector_id}: "
+                        f"{getattr(exc, 'error_code', exc)}",
+                        file=sys.stderr,
+                    )
             try:
                 tool_registry = FunctionRegistry(specs)
             except ValueError as exc:
@@ -4007,6 +4035,9 @@ def main(argv: list[str] | None = None) -> None:
                     data_classes=cast("list[DataClass]", _split(args.data_classes)),
                     timeout_seconds=args.timeout_seconds,
                     max_response_bytes=args.max_response_bytes,
+                    mcp_transport=args.mcp_transport,
+                    mcp_command=args.mcp_command or None,
+                    mcp_args=_split(args.mcp_args or ""),
                 )
                 if credential_store is not None:
                     await _require_credential_binding(credential_store, spec)

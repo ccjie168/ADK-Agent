@@ -19,6 +19,7 @@ from .guard import ToolGuard, install_tool_guard
 from .http_gateway import HttpToolGateway, ToolGatewayError
 from .idempotency import FileToolIdempotencyStore
 from .idempotency_postgres import PostgresToolIdempotencyStore
+from .mcp_connectors import build_mcp_tools, call_tool, discover_tools
 from .openapi_import import OpenApiImport, OpenApiImportError, import_openapi
 from .policy import GrantPolicyEngine
 from .registry import FunctionRegistry, ToolSpec
@@ -29,7 +30,10 @@ __all__ = [
     "ConnectorDenied",
     "ConnectorResponse",
     "build_connector_tools",
+    "build_mcp_tools",
     "connector_tool_entries",
+    "discover_tools",
+    "call_tool",
     "FileToolIdempotencyStore",
     "FunctionRegistry",
     "FunctionToolGateway",
