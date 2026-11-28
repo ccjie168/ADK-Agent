@@ -172,3 +172,103 @@ def test_http_connectors_do_not_build_mcp_tools(monkeypatch):
 
     assert tools == []
     assert called == []
+
+
+def test_stdio_commands_need_an_allowlist(monkeypatch):
+    called = []
+
+    @asynccontextmanager
+    async def _connect(spec, *, secrets=None):
+        called.append(spec.connector_id)
+        yield _Session([("read", "")])
+
+    monkeypatch.setattr(mcp_connectors, "_connect", _connect)
+
+    with pytest.raises(ConnectorDenied) as exc:
+        asyncio.run(build_mcp_tools([_stdio()], allowed_commands=set()))
+    assert exc.value.error_code == "command_not_allowed"
+    assert called == []
+
+    tools = asyncio.run(build_mcp_tools([_stdio()], allowed_commands={"python"}))
+    assert [tool.tool_id for tool in tools] == ["files.read"]
+    assert called == ["files"]
+
+
+def test_health_check_never_runs_a_stdio_command(monkeypatch):
+    from adk_agent.registry.connector_health import check_connector
+
+    called = []
+
+    @asynccontextmanager
+    async def _connect(spec, *, secrets=None):
+        called.append(spec.connector_id)
+        yield _Session([("read", "")])
+
+    monkeypatch.setattr(mcp_connectors, "_connect", _connect)
+
+    health = asyncio.run(check_connector(_stdio()))
+
+    assert health.status == "unconfigured"
+    assert health.reason == "command_not_allowed"
+    assert called == []
+
+
+def test_health_check_probes_an_allowed_stdio_command(monkeypatch):
+    from adk_agent.registry.connector_health import check_connector
+
+    @asynccontextmanager
+    async def _connect(spec, *, secrets=None):
+        yield _Session([("read", "")])
+
+    monkeypatch.setattr(mcp_connectors, "_connect", _connect)
+
+    health = asyncio.run(check_connector(_stdio(), allowed_commands={"python"}))
+
+    assert health.status == "healthy"
+
+
+def test_transport_less_records_stay_inert(monkeypatch):
+    called = []
+
+    @asynccontextmanager
+    async def _connect(spec, *, secrets=None):
+        called.append(spec.connector_id)
+        yield _Session([("read", "")])
+
+    monkeypatch.setattr(mcp_connectors, "_connect", _connect)
+    legacy = ConnectorSpec(
+        connector_id="legacy_mcp",
+        kind="mcp",
+        base_url="https://label.example",
+        methods=["GET"],
+        path_prefixes=["/"],
+    )
+
+    assert asyncio.run(build_mcp_tools([legacy])) == []
+    assert called == []
+
+
+def test_health_check_reports_a_transport_less_record(monkeypatch):
+    from adk_agent.registry.connector_health import check_connector
+
+    called = []
+
+    @asynccontextmanager
+    async def _connect(spec, *, secrets=None):
+        called.append(spec.connector_id)
+        yield _Session([("read", "")])
+
+    monkeypatch.setattr(mcp_connectors, "_connect", _connect)
+    legacy = ConnectorSpec(
+        connector_id="legacy_mcp",
+        kind="mcp",
+        base_url="https://label.example",
+        methods=["GET"],
+        path_prefixes=["/"],
+    )
+
+    health = asyncio.run(check_connector(legacy))
+
+    assert health.status == "unconfigured"
+    assert health.reason == "no_transport"
+    assert called == []

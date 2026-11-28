@@ -5,7 +5,7 @@ SLICE-321 MCP 服务器即连接器（ADR-0047 切片 2）
       校验、`stdio://` 占位 URL）、`tools/mcp_connectors.py`（新）、
       `tools/connectors.py` 与 `tools/catalog.py`（跳过 mcp）、`tools/__init__.py`、
       `cli.py`（`serve-tool-gateway` 启动时发现）、`docs/contracts/connectors.md`、
-      新增 8 条用例
+      新增 13 条用例
 
 一、红绿说明
 
@@ -22,8 +22,8 @@ ImportError 或断言失败。
 二、用例
 
     $ python -m pytest tests/test_mcp_connectors.py -q
-    ........                                                         [100%]
-    8 passed in 1.91s
+    ...........                                                      [100%]
+    13 passed in 1.80s
 
 - `test_discover_tools_lists_names`：`list_tools` 结果投影成 `(name, description)`
 - `test_build_mcp_tools_prefixes_and_carries_risk`：工具名 `<connector>.<tool>`，
@@ -35,6 +35,12 @@ ImportError 或断言失败。
 - `test_mcp_connector_model_rules`：kind 形状校验（缺 transport、stdio 缺 command、
   http 缺 methods、非 mcp 带 mcp_* 字段都被拒）
 - `test_http_connectors_do_not_build_mcp_tools`：HTTP 连接器不触发 MCP 发现
+- `test_stdio_commands_need_an_allowlist`：白名单为空时拒绝启动 stdio 命令，列入后正常
+- `test_health_check_never_runs_a_stdio_command`：控制台健康检查不执行 stdio 命令
+- `test_health_check_probes_an_allowed_stdio_command`：带白名单时健康检查会探测
+- `test_transport_less_records_stay_inert`：没有 transport 的旧记录不连接、不产出工具
+- `test_health_check_reports_a_transport_less_record`：旧记录健康检查报
+  `unconfigured/no_transport`
 
 连接器相关全套（含既有用例）：
 
@@ -94,7 +100,7 @@ ImportError 或断言失败。
     ALL PASS
 
     $ python -m pytest -q
-    2509 passed, 106 skipped
+    2514 passed, 106 skipped
 
 六、首轮验证修正（REJECT 后）
 
@@ -115,6 +121,10 @@ ImportError 或断言失败。
 - **N4**：`mcp_transport` 与 `base_url` 交叉校验（stdio 必须 `stdio://`，http 不得是
   `stdio://`）。
 - **N5**：工具调用里值为 `null` 的参数不再被丢弃。
+- **S4（新风险，用户 2026-11-29 拍板「接受，但加命令白名单」）**：`stdio` 连接器等于在
+  网关主机执行本地代码。`serve-tool-gateway` 新增 `--mcp-allow-command`（可重复，缺省
+  为空 = 不启动任何 stdio 服务器），控制台健康检查从不传白名单，探测 stdio 连接器只返回
+  `unconfigured`，不会执行本地代码。
 
 决定 2 的三处实现偏差（MCP 客户端不用 `adapters.adk.mcp_tools`、没有 `check_url` 白名单、
 启动冲突不记审计）写进 ADR-0047 的「实现注记」。

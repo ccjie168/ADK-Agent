@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Collection
 from datetime import datetime, timezone
 from typing import Any, Literal
 
@@ -20,7 +21,7 @@ Status = Literal[
     "unreachable",
     "unconfigured",
 ]
-Reason = Literal["timeout", "connect_error", "no_transport"]
+Reason = Literal["timeout", "connect_error", "no_transport", "command_not_allowed"]
 
 
 class ConnectorHealth(BaseModel):
@@ -68,12 +69,16 @@ def _health(
 
 
 async def check_connector(
-    spec: ConnectorSpec, *, client: Any = None, max_timeout: float = 5.0
+    spec: ConnectorSpec,
+    *,
+    client: Any = None,
+    max_timeout: float = 5.0,
+    allowed_commands: Collection[str] | None = None,
 ) -> ConnectorHealth:
     import httpx
 
     if spec.kind == "mcp":
-        return await _check_mcp(spec, max_timeout=max_timeout)
+        return await _check_mcp(spec, max_timeout=max_timeout, allowed_commands=allowed_commands)
     url = spec.base_url.rstrip("/") + (spec.path_prefixes[0] if spec.path_prefixes else "/")
     timeout = min(float(spec.timeout_seconds), max_timeout)
     started = time.perf_counter()
@@ -100,13 +105,24 @@ async def check_connector(
 __all__ = ["ConnectorHealth", "Status", "check_connector"]
 
 
-async def _check_mcp(spec: ConnectorSpec, *, max_timeout: float = 5.0) -> ConnectorHealth:
-    """An MCP connector is healthy when its server lists tools in time."""
-    from ..tools.mcp_connectors import discover_tools
+async def _check_mcp(
+    spec: ConnectorSpec,
+    *,
+    max_timeout: float = 5.0,
+    allowed_commands: Collection[str] | None = None,
+) -> ConnectorHealth:
+    """An MCP connector is healthy when its server lists tools in time.
+
+    ``stdio`` servers are only started when their command is explicitly allowed;
+    the console never passes an allowlist, so probing cannot run local code.
+    """
+    from ..tools.mcp_connectors import command_allowed, discover_tools
 
     started = time.perf_counter()
     if spec.mcp_transport is None:
         return _health(spec, "unconfigured", started=started, reason="no_transport")
+    if not command_allowed(spec, allowed_commands if allowed_commands is not None else ()):
+        return _health(spec, "unconfigured", started=started, reason="command_not_allowed")
     timeout = min(float(spec.timeout_seconds), max_timeout)
     try:
         await discover_tools(spec, timeout=timeout)

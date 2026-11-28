@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Collection
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -17,7 +17,7 @@ from ..secretstore import SecretNotFound
 from .connectors import ConnectorDenied
 from .registry import ToolSpec
 
-__all__ = ["build_mcp_tools", "call_tool", "discover_tools"]
+__all__ = ["build_mcp_tools", "call_tool", "command_allowed", "discover_tools"]
 
 _DISCOVERY_TIMEOUT = 10.0
 _CALL_TIMEOUT = 30.0
@@ -141,8 +141,20 @@ def _handler(
     return call
 
 
+def command_allowed(spec: ConnectorSpec, allowed: Collection[str] | None) -> bool:
+    """Whether this connector may start its stdio command in this process."""
+    if spec.mcp_transport != "stdio":
+        return True
+    if allowed is None:
+        return True
+    return spec.mcp_command in allowed
+
+
 async def build_mcp_tools(
-    specs: list[ConnectorSpec], *, secrets: SecretProvider | None = None
+    specs: list[ConnectorSpec],
+    *,
+    secrets: SecretProvider | None = None,
+    allowed_commands: Collection[str] | None = None,
 ) -> list[ToolSpec]:
     """One tool per server tool, named ``<connector-id>.<tool>``.
 
@@ -152,8 +164,10 @@ async def build_mcp_tools(
     tools: list[ToolSpec] = []
     seen: set[str] = set()
     for spec in specs:
-        if not spec.enabled or spec.kind != "mcp":
+        if not spec.enabled or spec.kind != "mcp" or spec.mcp_transport is None:
             continue
+        if not command_allowed(spec, allowed_commands):
+            raise ConnectorDenied("command_not_allowed")
         discovered = await discover_tools(spec, secrets=secrets)
         risk = spec.risk_level or "L2"
         for name, _description in discovered:

@@ -105,7 +105,7 @@ adk-agent connector import-openapi --spec FILE --connector-id ID \
 
 | 字段 | 说明 |
 | --- | --- |
-| `mcp_transport` | `stdio` 或 `http`；`kind="mcp"` 必填 |
+| `mcp_transport` | `stdio` 或 `http`；`kind="mcp"` 可省略（省略即惰性：不产出工具、不发起连接，兼容 SLICE-321 之前的标签记录） |
 | `mcp_command` | `stdio` 必填，要启动的可执行文件 |
 | `mcp_args` | `stdio` 的参数列表 |
 | `base_url` | `stdio` 用 `stdio://<name>` 占位；`http` 是服务器地址（https 或回环 http） |
@@ -113,13 +113,18 @@ adk-agent connector import-openapi --spec FILE --connector-id ID \
 规则：
 
 - `mcp` 连接器不声明 `operations`，也不参与 HTTP 连接器工具；`connector_tool_entries()`
-  不为它们产出静态目录条目。
+  不为它们产出静态目录条目。没有 `mcp_transport` 的 `mcp` 记录视为标签：网关不连接、
+  不注册工具，健康检查返回 `unconfigured`。
 - 网关启动（`serve-tool-gateway`）时对每个启用的 `mcp` 连接器 `list_tools`，为每个
   服务器工具注册一个工具，名字 `<connector_id>.<tool>`；工具风险取连接器的
   `risk_level`（缺省 L2），工具一律按写操作处理（L3/L4 需审批，所有调用需幂等键）。
 - 工具名全局唯一：与其他连接器或彼此冲突即报错，不启动网关。
 - 某个服务器启动时不可达：打印 `skipping mcp connector <id>` 并跳过该连接器，其余
   照常（不要让一个坏端点拖垮整个网关）。
+- `stdio` 连接器等同本地代码执行：`serve-tool-gateway` 只启动
+  `--mcp-allow-command` 显式列出的命令（缺省为空 = 一个都不启动），未列入的连接器打印
+  `skipping mcp connector <id>` 并跳过；控制台的健康检查从不传白名单，因此探测
+  `stdio` 连接器只返回 `unconfigured`，不会执行本地代码。
 - 每次工具调用新建一个 MCP 会话，调用结束即关闭；`stdio` 子进程只继承 SDK 的默认
   环境变量，`http` 的 `auth_ref` 解析后作为 Bearer 头发送。
 - 调用失败（连接错误、超时、`isError`）分别映射为 `connector_unavailable` 与

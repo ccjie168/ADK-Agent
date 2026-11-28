@@ -1870,6 +1870,12 @@ def main(argv: list[str] | None = None) -> None:
         help="directory of registered connectors to expose as tools",
     )
     p_tools.add_argument(
+        "--mcp-allow-command",
+        action="append",
+        default=[],
+        help="stdio MCP connector command to allow; repeatable, empty allows none",
+    )
+    p_tools.add_argument(
         "--connector-tenant",
         default="local",
         help="tenant whose connectors are loaded (default: local)",
@@ -3022,7 +3028,15 @@ def main(argv: list[str] | None = None) -> None:
                 if mcp_spec.kind != "mcp" or not mcp_spec.enabled:
                     continue
                 try:
-                    specs.extend(asyncio.run(build_mcp_tools([mcp_spec], secrets=scoped_secrets)))
+                    specs.extend(
+                        asyncio.run(
+                            build_mcp_tools(
+                                [mcp_spec],
+                                secrets=scoped_secrets,
+                                allowed_commands=set(args.mcp_allow_command or []),
+                            )
+                        )
+                    )
                 except ValueError as exc:
                     print(f"invalid tool set: {exc}", file=sys.stderr)
                     raise SystemExit(1) from None

@@ -12,7 +12,8 @@
 ## 契约（先改）
 
 - `ConnectorSpec` 新增 `mcp_transport`/`mcp_command`/`mcp_args`；`kind` 决定形状：
-  `mcp` 必须有 transport（`stdio` 还要 command），不得有 `operations`；`http`/`openapi`
+  `mcp` 的 transport 可省略（省略即惰性，兼容旧标签记录），`stdio` 还要 command；
+  `mcp` 不得有 `operations`；`http`/`openapi`
   必须有 `methods`，`path_prefixes` 缺省 `["/"]`；非 `mcp` 连接器不得带 `mcp_*` 字段。
 - `base_url` 允许 `stdio://<name>` 作为 stdio 连接器的占位。
 - `docs/contracts/connectors.md` 增加「MCP 连接器」一节。
@@ -27,6 +28,10 @@
 - [ ] 连接器形状按 kind 校验 -> `test_mcp_connector_model_rules`
 - [ ] HTTP 连接器不产出 MCP 工具 -> `test_http_connectors_do_not_build_mcp_tools`
 - [ ] 发现工具 -> `test_discover_tools_lists_names`
+- [ ] stdio 命令未列入白名单时不启动 -> `test_stdio_commands_need_an_allowlist`
+- [ ] 健康检查不执行未列入白名单的 stdio 命令 -> `test_health_check_never_runs_a_stdio_command`
+- [ ] 列入白名单时健康检查会探测 -> `test_health_check_probes_an_allowed_stdio_command`
+- [ ] 没有 transport 的旧记录不连接、不产出工具 -> `test_transport_less_records_stay_inert`
 - [ ] `--full` 门禁通过
 
 ## 反例
