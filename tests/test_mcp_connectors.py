@@ -272,3 +272,12 @@ def test_health_check_reports_a_transport_less_record(monkeypatch):
     assert health.status == "unconfigured"
     assert health.reason == "no_transport"
     assert called == []
+
+
+def test_http_connector_tools_and_catalog_skip_mcp():
+    from adk_agent.tools import build_connector_tools, connector_tool_entries
+
+    spec = _stdio()
+
+    assert build_connector_tools([spec], secrets=None) == []  # type: ignore[arg-type]
+    assert connector_tool_entries([spec]) == []

@@ -5,7 +5,7 @@ SLICE-321 MCP 服务器即连接器（ADR-0047 切片 2）
       校验、`stdio://` 占位 URL）、`tools/mcp_connectors.py`（新）、
       `tools/connectors.py` 与 `tools/catalog.py`（跳过 mcp）、`tools/__init__.py`、
       `cli.py`（`serve-tool-gateway` 启动时发现）、`docs/contracts/connectors.md`、
-      新增 13 条用例
+      新增 14 条用例
 
 一、红绿说明
 
@@ -23,7 +23,7 @@ ImportError 或断言失败。
 
     $ python -m pytest tests/test_mcp_connectors.py -q
     ...........                                                      [100%]
-    13 passed in 1.80s
+    14 passed in 1.78s
 
 - `test_discover_tools_lists_names`：`list_tools` 结果投影成 `(name, description)`
 - `test_build_mcp_tools_prefixes_and_carries_risk`：工具名 `<connector>.<tool>`，
@@ -41,6 +41,7 @@ ImportError 或断言失败。
 - `test_transport_less_records_stay_inert`：没有 transport 的旧记录不连接、不产出工具
 - `test_health_check_reports_a_transport_less_record`：旧记录健康检查报
   `unconfigured/no_transport`
+- `test_http_connector_tools_and_catalog_skip_mcp`：HTTP 工具与目录都跳过 mcp 连接器
 
 连接器相关全套（含既有用例）：
 
@@ -52,8 +53,9 @@ ImportError 或断言失败。
 三、实现要点
 
 - `ConnectorSpec`：`methods` 改为列表并只在 `http`/`openapi` 必填，`path_prefixes`
-  缺省 `/`；`mcp` 必须有 `mcp_transport`（`stdio` 还要 `mcp_command`），不得有
-  `operations`；非 `mcp` 不得带 `mcp_*`；`base_url` 接受 `stdio://<name>`。
+  缺省 `/`；`mcp` 的 `mcp_transport` 可省略（省略即惰性，兼容旧标签记录），`stdio`
+  还要 `mcp_command` 且 `base_url` 必须是 `stdio://`，不得有 `operations`；非 `mcp`
+  不得带 `mcp_*`；`base_url` 接受 `stdio://<name>`。
 - `tools/mcp_connectors.py`：`_connect`（stdio / streamable http，http 的 `auth_ref`
   解析成 Bearer 头）、`discover_tools`（10 秒超时）、`call_tool`（30 秒超时、
   `structuredContent` 或文本投影、`isError` → `tool_error`）、`build_mcp_tools`
@@ -100,7 +102,7 @@ ImportError 或断言失败。
     ALL PASS
 
     $ python -m pytest -q
-    2514 passed, 106 skipped
+    2515 passed, 106 skipped
 
 六、首轮验证修正（REJECT 后）
 

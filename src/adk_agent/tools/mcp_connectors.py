@@ -142,7 +142,12 @@ def _handler(
 
 
 def command_allowed(spec: ConnectorSpec, allowed: Collection[str] | None) -> bool:
-    """Whether this connector may start its stdio command in this process."""
+    """Whether this connector may start its stdio command in this process.
+
+    ``None`` means unrestricted, for library callers and tests; every production
+    caller (the gateway, the health check) passes an explicit collection, and an
+    empty one allows no stdio command.
+    """
     if spec.mcp_transport != "stdio":
         return True
     if allowed is None:
