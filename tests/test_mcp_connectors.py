@@ -120,8 +120,16 @@ def test_tool_error_result_is_denied(monkeypatch):
 
 
 def test_mcp_connector_model_rules():
-    with pytest.raises(ValueError):
-        ConnectorSpec(connector_id="x", kind="mcp", base_url="stdio://x")
+    # Records written before SLICE-321 carry no transport: valid but inert.
+    legacy = ConnectorSpec(
+        connector_id="x",
+        kind="mcp",
+        base_url="https://label.example",
+        methods=["GET"],
+        path_prefixes=["/"],
+        mcp_args=[],
+    )
+    assert legacy.mcp_transport is None
     with pytest.raises(ValueError):
         ConnectorSpec(
             connector_id="x",

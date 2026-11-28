@@ -99,10 +99,15 @@ class ConnectorSpec(BaseModel):
     @model_validator(mode="after")
     def _kind_shape(self) -> ConnectorSpec:
         if self.kind == "mcp":
-            if self.mcp_transport is None:
-                raise ValueError("mcp connectors need mcp_transport")
-            if self.mcp_transport == "stdio" and not self.mcp_command:
-                raise ValueError("stdio mcp connectors need mcp_command")
+            # Records written before SLICE-321 carry no transport: they stay
+            # valid but expose no tools until one is declared.
+            if self.mcp_transport == "stdio":
+                if not self.mcp_command:
+                    raise ValueError("stdio mcp connectors need mcp_command")
+                if not self.base_url.startswith("stdio://"):
+                    raise ValueError("stdio mcp connectors need a stdio:// base_url")
+            if self.mcp_transport == "http" and self.base_url.startswith("stdio://"):
+                raise ValueError("http mcp connectors need an http(s) base_url")
             if self.operations:
                 raise ValueError("mcp connectors do not declare operations")
             return self

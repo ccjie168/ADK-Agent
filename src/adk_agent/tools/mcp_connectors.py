@@ -7,6 +7,7 @@ crashed server cannot wedge the gateway.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -68,17 +69,22 @@ async def discover_tools(
     spec: ConnectorSpec,
     *,
     secrets: SecretProvider | None = None,
-    timeout: float = _DISCOVERY_TIMEOUT,
+    timeout: float | None = None,
 ) -> list[tuple[str, str]]:
     """The server's tools as ``(name, description)`` pairs."""
-    try:
+    limit = timeout if timeout is not None else _DISCOVERY_TIMEOUT
+
+    async def _run() -> list[tuple[str, str]]:
         async with _connect(spec, secrets=secrets) as session:
-            result = await asyncio.wait_for(session.list_tools(), timeout)
+            result = await session.list_tools()
+        return [(tool.name, tool.description or "") for tool in result.tools]
+
+    try:
+        return await asyncio.wait_for(_run(), limit)
     except ConnectorDenied:
         raise
     except Exception:  # noqa: BLE001  # every failure is the same to the caller
         raise ConnectorDenied("connector_unavailable") from None
-    return [(tool.name, tool.description or "") for tool in result.tools]
 
 
 def _result_payload(result: Any) -> Any:
@@ -101,18 +107,26 @@ async def call_tool(
     arguments: dict[str, Any] | None = None,
     *,
     secrets: SecretProvider | None = None,
-    timeout: float = _CALL_TIMEOUT,
+    timeout: float | None = None,
 ) -> Any:
-    try:
+    limit = min(timeout if timeout is not None else _CALL_TIMEOUT, float(spec.timeout_seconds))
+
+    async def _run() -> Any:
         async with _connect(spec, secrets=secrets) as session:
-            result = await asyncio.wait_for(session.call_tool(tool_name, arguments or {}), timeout)
+            return await session.call_tool(tool_name, arguments or {})
+
+    try:
+        result = await asyncio.wait_for(_run(), limit)
     except ConnectorDenied:
         raise
     except Exception:  # noqa: BLE001
         raise ConnectorDenied("connector_unavailable") from None
     if getattr(result, "isError", False) or getattr(result, "is_error", False):
         raise ConnectorDenied("tool_error")
-    return _result_payload(result)
+    payload = _result_payload(result)
+    if len(json.dumps(payload, default=str)) > spec.max_response_bytes:
+        raise ConnectorDenied("response_too_large")
+    return payload
 
 
 def _handler(
@@ -121,7 +135,7 @@ def _handler(
     async def call(**kwargs: Any) -> Any:
         arguments = kwargs.get("arguments")
         if arguments is None:
-            arguments = {key: value for key, value in kwargs.items() if value is not None}
+            arguments = dict(kwargs)
         return await call_tool(spec, tool_name, arguments, secrets=secrets)
 
     return call

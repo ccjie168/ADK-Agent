@@ -77,3 +77,16 @@
 
 复用 ADR-0046 的适配层边界（MCP 客户端只在 `adapters/adk` 里碰 ADK）；连接器治理沿用
 ADR-0011 的工具授权与 ADR-0022 的安全评审。
+
+## 实现注记（2026-11-29，SLICE-321）
+
+决定 2 的实现有三处与原文不同，记录如下：
+
+- MCP 客户端直接用 `mcp` SDK（`tools/mcp_connectors.py`），没有用
+  `adapters.adk.mcp_tools`：后者构造的是给 agent 用的 ADK `McpToolset`，工具网关需要
+  自己的每次调用一个会话的客户端，两者不是同一层。
+- 出站白名单没有接 `check_url`：连接器没有 host 白名单字段，http 传输的目标只能是登记
+  时校验过的 https（或回环 http）`base_url`，调用方无法改目标。真要做白名单，需要先给
+  连接器加 `allowed_hosts`（后续项）。
+- 启动时的工具名冲突会拒绝启动并打印冲突 id，但**不记审计**（启动阶段没有可用的
+  Principal）；需要审计时要把注册/发现做成一次带 principal 的控制面动作（后续项）。

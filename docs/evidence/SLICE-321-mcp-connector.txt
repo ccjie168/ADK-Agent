@@ -13,7 +13,7 @@ SLICE-321 MCP 服务器即连接器（ADR-0047 切片 2）
 实现前 `tools/mcp_connectors.py` 与 `ConnectorSpec.mcp_transport` 都不存在，八条用例必然
 ImportError 或断言失败。
 
-实现中修了三处 SDK 适配问题：`mcp` 0.9 的 HTTP 客户端函数名是
+实现中修了三处 SDK 适配问题：`mcp`（锁文件的实际版本 2.3.0）的 HTTP 客户端函数名是
 `streamable_http_client` 且接受 `http_client` 而不是 `headers`（用
 `create_mcp_http_client(headers=...)` 传入，调用后 `aclose`）；它产出的是二元流组；
 `StdioServerParameters(env={})` 会让子进程没有 `SYSTEMROOT` 而起不来，改为 SDK 默认
@@ -96,7 +96,30 @@ ImportError 或断言失败。
     $ python -m pytest -q
     2509 passed, 106 skipped
 
-六、限制
+六、首轮验证修正（REJECT 后）
+
+首轮验证 REJECT，两个 B 与本切片范围内的 S/N 已修：
+
+- **B1**：`mcp_transport` 由必填改为可选。master 上 `kind="mcp"` 只是标签，控制台与
+  CLI 都能写出现存记录；升级后这些记录会因为缺 transport 而让 `list()` 整体失败、网关
+  起不来。现在缺 transport 的记录仍然合法但**不产出工具**（惰性），用例
+  `test_mcp_connector_model_rules` 断言这一点。
+- **B2**：`check_connector` 对 mcp 连接器读 `path_prefixes[0]` 会 `IndexError`。现在
+  mcp 走 `discover_tools` 健康检查（缺 transport 报 `unconfigured`），不再索引路径。
+- **S1**：连接与 `initialize` 阶段原先没有超时。`discover_tools`/`call_tool` 现在把整个
+  连接 + 握手 + 操作放进同一个 `wait_for`，卡死的服务器不会拖住网关启动。
+- **S2**：响应大小没有上限。`call_tool` 现在按连接器的 `max_response_bytes` 拒绝，
+  超限报 `response_too_large`；调用超时取 `min(30 秒, spec.timeout_seconds)`。
+- **N3**：`connectors register` 支持 `--mcp-transport/--mcp-command/--mcp-args`，
+  mcp 连接器不必再只用原始 POST 登记。
+- **N4**：`mcp_transport` 与 `base_url` 交叉校验（stdio 必须 `stdio://`，http 不得是
+  `stdio://`）。
+- **N5**：工具调用里值为 `null` 的参数不再被丢弃。
+
+决定 2 的三处实现偏差（MCP 客户端不用 `adapters.adk.mcp_tools`、没有 `check_url` 白名单、
+启动冲突不记审计）写进 ADR-0047 的「实现注记」。
+
+七、限制
 
 - MCP 工具不写进工具目录文件：目录仍是静态文件，MCP 工具只在网关启动时出现；控制台
   的 Tools 页看不到它们。要展示需要把发现结果落盘或在控制台做实时发现（后续项）。
@@ -108,6 +131,6 @@ ImportError 或断言失败。
 - `build_mcp_tools` 的失败是逐连接器跳过；发现成功但调用期不可达时，调用方拿到
   `connector_unavailable`，没有重试。
 
-七、范围外
+八、范围外
 
 - 插件入口（0047-3）。

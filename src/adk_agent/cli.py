@@ -2269,6 +2269,9 @@ def main(argv: list[str] | None = None) -> None:
     p_cl_register.add_argument("--data-classes", default="")
     p_cl_register.add_argument("--timeout-seconds", type=int, default=10)
     p_cl_register.add_argument("--max-response-bytes", type=int, default=1024 * 1024)
+    p_cl_register.add_argument("--mcp-transport", choices=["stdio", "http"], default=None)
+    p_cl_register.add_argument("--mcp-command", default=None)
+    p_cl_register.add_argument("--mcp-args", default="")
     _add_registry_client_args(p_cl_register)
 
     p_cl_disable = connectors_sub.add_parser("disable", help="disable a connector")
@@ -4018,6 +4021,9 @@ def main(argv: list[str] | None = None) -> None:
                     data_classes=cast("list[DataClass]", _split(args.data_classes)),
                     timeout_seconds=args.timeout_seconds,
                     max_response_bytes=args.max_response_bytes,
+                    mcp_transport=args.mcp_transport,
+                    mcp_command=args.mcp_command or None,
+                    mcp_args=_split(args.mcp_args or ""),
                 )
                 if credential_store is not None:
                     await _require_credential_binding(credential_store, spec)

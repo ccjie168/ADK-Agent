@@ -18,8 +18,9 @@ Status = Literal[
     "server_error",
     "unexpected_status",
     "unreachable",
+    "unconfigured",
 ]
-Reason = Literal["timeout", "connect_error"]
+Reason = Literal["timeout", "connect_error", "no_transport"]
 
 
 class ConnectorHealth(BaseModel):
@@ -71,7 +72,9 @@ async def check_connector(
 ) -> ConnectorHealth:
     import httpx
 
-    url = spec.base_url.rstrip("/") + spec.path_prefixes[0]
+    if spec.kind == "mcp":
+        return await _check_mcp(spec, max_timeout=max_timeout)
+    url = spec.base_url.rstrip("/") + (spec.path_prefixes[0] if spec.path_prefixes else "/")
     timeout = min(float(spec.timeout_seconds), max_timeout)
     started = time.perf_counter()
     owns_client = client is None
@@ -95,3 +98,18 @@ async def check_connector(
 
 
 __all__ = ["ConnectorHealth", "Status", "check_connector"]
+
+
+async def _check_mcp(spec: ConnectorSpec, *, max_timeout: float = 5.0) -> ConnectorHealth:
+    """An MCP connector is healthy when its server lists tools in time."""
+    from ..tools.mcp_connectors import discover_tools
+
+    started = time.perf_counter()
+    if spec.mcp_transport is None:
+        return _health(spec, "unconfigured", started=started, reason="no_transport")
+    timeout = min(float(spec.timeout_seconds), max_timeout)
+    try:
+        await discover_tools(spec, timeout=timeout)
+    except Exception:  # noqa: BLE001  # any failure means unreachable
+        return _health(spec, "unreachable", started=started, reason="connect_error")
+    return _health(spec, "healthy", started=started, status_code=200)
