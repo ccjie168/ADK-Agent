@@ -179,7 +179,7 @@ def build_connector_tools(
     http = adapter if adapter is not None else HttpxAdapter()
     tools: list[ToolSpec] = []
     for spec in specs:
-        if not spec.enabled:
+        if not spec.enabled or spec.kind == "mcp":
             continue
         if spec.operations:
             for operation in spec.operations:

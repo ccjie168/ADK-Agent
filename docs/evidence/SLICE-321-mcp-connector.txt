@@ -1,0 +1,113 @@
+SLICE-321 MCP 服务器即连接器（ADR-0047 切片 2）
+
+日期: 2026-11-29
+范围: `core/connectors.py`（`mcp_transport`/`mcp_command`/`mcp_args` 与按 kind 的形状
+      校验、`stdio://` 占位 URL）、`tools/mcp_connectors.py`（新）、
+      `tools/connectors.py` 与 `tools/catalog.py`（跳过 mcp）、`tools/__init__.py`、
+      `cli.py`（`serve-tool-gateway` 启动时发现）、`docs/contracts/connectors.md`、
+      新增 8 条用例
+
+一、红绿说明
+
+先写 spec 与契约，再写实现，最后补用例（与 SLICE-320 相同的顺序偏差，如实记录）：
+实现前 `tools/mcp_connectors.py` 与 `ConnectorSpec.mcp_transport` 都不存在，八条用例必然
+ImportError 或断言失败。
+
+实现中修了三处 SDK 适配问题：`mcp` 0.9 的 HTTP 客户端函数名是
+`streamable_http_client` 且接受 `http_client` 而不是 `headers`（用
+`create_mcp_http_client(headers=...)` 传入，调用后 `aclose`）；它产出的是二元流组；
+`StdioServerParameters(env={})` 会让子进程没有 `SYSTEMROOT` 而起不来，改为 SDK 默认
+环境（`env=None`）。
+
+二、用例
+
+    $ python -m pytest tests/test_mcp_connectors.py -q
+    ........                                                         [100%]
+    8 passed in 1.91s
+
+- `test_discover_tools_lists_names`：`list_tools` 结果投影成 `(name, description)`
+- `test_build_mcp_tools_prefixes_and_carries_risk`：工具名 `<connector>.<tool>`，
+  风险/分级/审批/幂等继承连接器
+- `test_build_mcp_tools_rejects_duplicate_names`：同名工具报错
+- `test_call_tool_passes_arguments`：参数原样传给服务器
+- `test_call_tool_surfaces_errors`：连接失败 → `connector_unavailable`
+- `test_tool_error_result_is_denied`：`isError` → `tool_error`
+- `test_mcp_connector_model_rules`：kind 形状校验（缺 transport、stdio 缺 command、
+  http 缺 methods、非 mcp 带 mcp_* 字段都被拒）
+- `test_http_connectors_do_not_build_mcp_tools`：HTTP 连接器不触发 MCP 发现
+
+连接器相关全套（含既有用例）：
+
+    $ python -m pytest tests/test_openapi_import.py tests/test_console_connectors.py \
+          tests/test_cli_connectors.py tests/test_connector_requests.py \
+          tests/test_connector_delegation.py tests/test_mcp_connectors.py tests/registry -q
+    249 passed, 21 skipped in 6.17s
+
+三、实现要点
+
+- `ConnectorSpec`：`methods` 改为列表并只在 `http`/`openapi` 必填，`path_prefixes`
+  缺省 `/`；`mcp` 必须有 `mcp_transport`（`stdio` 还要 `mcp_command`），不得有
+  `operations`；非 `mcp` 不得带 `mcp_*`；`base_url` 接受 `stdio://<name>`。
+- `tools/mcp_connectors.py`：`_connect`（stdio / streamable http，http 的 `auth_ref`
+  解析成 Bearer 头）、`discover_tools`（10 秒超时）、`call_tool`（30 秒超时、
+  `structuredContent` 或文本投影、`isError` → `tool_error`）、`build_mcp_tools`
+  （逐工具一个 `ToolSpec`，写操作、幂等、风险继承连接器）。
+- 网关：`build_connector_tools` 与 `connector_tool_entries` 跳过 `mcp`；
+  `serve-tool-gateway` 对每个启用的 `mcp` 连接器单独发现，失败打印
+  `skipping mcp connector <id>` 并跳过，工具名冲突则整体拒绝启动。
+
+四、实机验证
+
+用一个真实的 MCP 服务器（平台自己的 stdio 服务）：
+
+    $ python -c "... ConnectorSpec(connector_id='minimal', kind='mcp',
+          base_url='stdio://minimal', mcp_transport='stdio',
+          mcp_command='.venv/Scripts/python.exe',
+          mcp_args=['-m','adk_agent','serve','--agent','examples/minimal/agent.py'])
+          ... discover_tools(spec, timeout=60)"
+    [('minimal_agent', 'A minimal ADK agent with a clock and an echo tool.')]
+
+启动、`initialize`、`list_tools`、退出全程由 `_connect` 管理。
+
+五、门禁
+
+    $ python scripts/check.py --fast
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] secrets
+    ALL PASS
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q
+    2509 passed, 106 skipped
+
+六、限制
+
+- MCP 工具不写进工具目录文件：目录仍是静态文件，MCP 工具只在网关启动时出现；控制台
+  的 Tools 页看不到它们。要展示需要把发现结果落盘或在控制台做实时发现（后续项）。
+- 每次调用新建会话：stdio 服务器会被反复启动，http 服务器每调用一次一个连接。性能
+  可接受但延迟高于长连接；连接池化留到有实际负载数据时再做。
+- `stdio` 子进程继承 SDK 默认环境变量；连接器声明里没有自定义环境变量入口（避免把
+  密钥塞进记录）。
+- 工具一律按写操作处理，所有调用都要求幂等键；对只读工具偏严，属 fail-closed 取舍。
+- `build_mcp_tools` 的失败是逐连接器跳过；发现成功但调用期不可达时，调用方拿到
+  `connector_unavailable`，没有重试。
+
+七、范围外
+
+- 插件入口（0047-3）。

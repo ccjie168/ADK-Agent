@@ -2961,7 +2961,8 @@ def main(argv: list[str] | None = None) -> None:
             load_key_backend,
         )
         from .tools import FunctionRegistry, FunctionToolGateway
-        from .tools.connectors import build_connector_tools
+        from .tools.connectors import ConnectorDenied, build_connector_tools
+        from .tools.mcp_connectors import build_mcp_tools
         from .tools.service import build_tool_gateway_app
 
         sink = _audit_sink(args)
@@ -3012,12 +3013,22 @@ def main(argv: list[str] | None = None) -> None:
                     TenantSecretProvider(key_backend, credential_store, audit=sink),
                     inner,
                 )
-            specs.extend(
-                build_connector_tools(
-                    connector_specs,
-                    secrets=TenantScopedSecretProvider(inner, args.connector_tenant),
-                )
-            )
+            scoped_secrets = TenantScopedSecretProvider(inner, args.connector_tenant)
+            specs.extend(build_connector_tools(connector_specs, secrets=scoped_secrets))
+            for mcp_spec in connector_specs:
+                if mcp_spec.kind != "mcp" or not mcp_spec.enabled:
+                    continue
+                try:
+                    specs.extend(asyncio.run(build_mcp_tools([mcp_spec], secrets=scoped_secrets)))
+                except ValueError as exc:
+                    print(f"invalid tool set: {exc}", file=sys.stderr)
+                    raise SystemExit(1) from None
+                except ConnectorDenied as exc:
+                    print(
+                        f"skipping mcp connector {mcp_spec.connector_id}: "
+                        f"{getattr(exc, 'error_code', exc)}",
+                        file=sys.stderr,
+                    )
             try:
                 tool_registry = FunctionRegistry(specs)
             except ValueError as exc:

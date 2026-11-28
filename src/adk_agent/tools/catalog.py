@@ -82,7 +82,7 @@ def load_tool_catalog(path: str | Path) -> ToolCatalog:
 def connector_tool_entries(specs: Iterable[ConnectorSpec]) -> list[ToolEntry]:
     entries: list[ToolEntry] = []
     for spec in specs:
-        if not spec.enabled:
+        if not spec.enabled or spec.kind == "mcp":
             continue
         if spec.operations:
             for operation in spec.operations:
