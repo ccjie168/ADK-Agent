@@ -901,7 +901,20 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         后续项：MCP 工具不进静态目录；白名单按命令字符串匹配、不约束 `mcp_args`；
         `build_mcp_tools` 省略白名单时默认放行（生产入口都显式传）；启动发现固定 10 秒；
         响应上限是事后判定；带 `auth_ref` 的 http MCP 健康检查没有 secrets。
-        下一步：0047-3（entry-point 插件，默认关闭）。
+      - SLICE-322 插件入口（ADR-0047 切片 3）~~已合并 `b4a7cdc`~~（#390）：
+        `adk_agent.plugins` entry point 组；插件以实例的 `api` 属性声明版本，平台常量
+        `PLUGINS_API=1`，不匹配即拒绝并记失败。`plugins list` 只读枚举（不调用
+        `tools()`）；`serve-tool-gateway --plugins` 默认关闭，失败只发
+        `plugin.load_failed` 审计（只记入口点/插件名与原因码），不阻断启动；插件工具
+        风险下限 L3 且要求审批与幂等键，与 `--tools`/连接器/MCP 工具冲突即拒启动。
+        17 条用例。三轮验证（首轮：插件加载写成只在连接器分支内、`tools()` 阶段失败
+        从不审计、异常文本逃出；二轮回归：`elif plugin_specs:` 丢掉 `--tools`、只有
+        插件时崩溃、`tool_id` 抛错逃出；三轮 PASS 另修命名与证据粘贴）。门禁 2532/106。
+        证据 `docs/evidence/SLICE-322-plugins.txt`。
+        后续项：插件工具的 `ToolSpec` 子类 property 病理场景只由对抗脚本覆盖；`api=True`
+        会被当作等价于 1 接受；插件不隔离、不热加载；控制台不加载插件。
+        **ADR-0047（连接器导入、MCP 连接器与插件入口）至此全部交付。**
+        下一步：0048-1（场景模板模型与实例化）。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
