@@ -6,23 +6,23 @@
 ## 意图
 
 第三方可以在不改平台代码的前提下扩展工具源。插件通过 `adk_agent.plugins` entry point
-注册，声明自己实现的 `plugins_api`；平台默认不加载任何插件，只有显式 `--plugins`
+注册，声明自己实现的 `api` 版本；平台默认不加载任何插件，只有显式 `--plugins`
 时加载，加载失败只记审计、不阻断启动。插件产出的工具默认 L3（需要审批）且只能通过
 `secret://` 引用取密钥。
 
 ## 契约（先改）
 
-- `docs/contracts/plugins.md`（新）：entry point 组名、插件对象形状、`plugins_api`
-  版本、失败语义、工具风险下限。
+- `docs/contracts/plugins.md`（新）：entry point 组名、插件对象形状、`api` 版本、
+  失败语义、工具风险下限。
 - `core.plugins`：`PLUGINS_API = 1`、`PLUGIN_GROUP = "adk_agent.plugins"`、
-  `PluginError`、`Plugin`（name/version/api/tools）。
+  `PluginError`、`Plugin`（name/version/api/tools）；插件用 `api` 属性声明版本。
 - CLI：`adk-agent plugins list`（JSON，含失败项与原因）；`serve-tool-gateway --plugins`
   （默认关闭）。
 
 ## 完成判据
 
 - [ ] 入口点按组加载并把 `tools()` 变成工具 -> `test_loader_reads_entry_points`
-- [ ] `plugins_api` 不匹配即拒绝该插件 -> `test_api_mismatch_is_rejected`
+- [ ] `api` 不匹配即拒绝该插件 -> `test_api_mismatch_is_rejected`
 - [ ] 加载失败不阻断其它插件 -> `test_failed_plugin_does_not_block_others`
 - [ ] 插件工具风险被抬到 L3 且要求审批 -> `test_plugin_tools_are_raised_to_l3`
 - [ ] 已声明 L4 的工具保持 L4 -> `test_high_risk_plugin_tools_are_kept`

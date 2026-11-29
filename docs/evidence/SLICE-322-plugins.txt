@@ -3,7 +3,7 @@ SLICE-322 插件入口（ADR-0047 切片 3）
 日期: 2026-11-29
 范围: `core/plugins.py`（新）、`plugins.py` 加载器（新）、`cli.py`（`plugins list`、
       `serve-tool-gateway --plugins`、失败审计）、`docs/contracts/plugins.md`（新）、
-      `examples/plugins/demo_plugin.py`（新）、新增 12 条用例
+      `examples/plugins/demo_plugin.py`（新）、新增 17 条用例
 
 一、红绿说明
 
@@ -87,9 +87,10 @@ SLICE-322 插件入口（ADR-0047 切片 3）
   工具冲突仍走 `invalid tool set` 拒绝启动。
 - **B2**：`tools()` 阶段的失败原先在审计循环之后才追加，永远不会被打印或审计。现在先
   跑 `plugin_tools()` 再统一打印与审计；用例 `test_tools_phase_failures_are_audited`。
-- **S1**：非法条目（解包抛非 TypeError/ValueError、ToolSpec 属性抛错）会带异常文本冲出
-  启动流程。现在任何逐条异常都收敛为 `invalid_tool`/类型名；用例
-  `test_plugin_item_errors_never_escape`。
+- **S1**：非法条目（解包抛非 TypeError/ValueError、`ToolSpec` 属性抛错、`tool_id`
+  不可哈希）会带异常文本冲出启动流程。现在任何逐条异常都收敛为
+  `invalid_tool`/类型名；用例 `test_plugin_item_errors_never_escape` 覆盖 `__iter__`
+  抛错这条路径，验证代理另行用对抗脚本确认了属性抛错与不可哈希 id 两条。
 - 第二轮又抓到 B1 回归：上一版的 `elif plugin_specs:` 分支丢掉了 `--tools`。现在
   「有 `--tools` 或有插件」都合并 `file_specs + plugin_specs` 再建注册表；只有插件时也
   能起（空注册表也合法）；守卫提示加上 `--plugins`。用例
@@ -106,7 +107,7 @@ SLICE-322 插件入口（ADR-0047 切片 3）
 - 插件是进程内代码，不隔离、不热加载；只在 `serve-tool-gateway --plugins` 时加载，
   控制台与控制面不加载。
 - 插件的「连接器执行方式」与「compose 模板」两个扩展点还没有落地：本切片只实现了
-  工具源，契约里也按这个范围写。后续要加时先扩 `plugins_api` 的语义。
+  工具源，契约里也按这个范围写。后续要加时先扩 `api` 版本（`PLUGINS_API`）的语义。
 - 失败审计依赖启动时传入的 `sink`；没有 `--audit-file` 时只打印 stderr。
 - `plugins list` 不执行插件代码（只 `load()` 工厂），因此看不到工具数量。
 
