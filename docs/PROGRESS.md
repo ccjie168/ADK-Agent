@@ -1068,7 +1068,8 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         守卫用例标注与 `check_specs.py` 校验另起一个 micro 切片；其余从 ROADMAP 候选
         与缺口清单选。
       - SLICE-336 流程文档三档与失败态（docs-only，#426）：`slice-checklist.md` 写入
-        `docs-only`/`micro`/`full` 三档与豁免边界（门禁、精确 add、独立验证永不豁免），
+        `docs-only`/`micro`/`full` 三档与豁免边界（门禁、精确 add、独立验证、
+        PROGRESS 记录永不豁免），
         `docs/specs/_template.md` 增加 `风险级别` 字段与 high 档的 STRIDE/数据流图要求，
         本文件增加 `blocked`/`needs-spec`/`needs-reverify` 状态定义。契约章节的守护用例
         标注与 `check_specs.py` 校验另起一个 micro 切片。
