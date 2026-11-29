@@ -5,7 +5,7 @@ enforces the rule in the gate's layering step.
 """
 
 from .agents import BaseAgent, InvocationContext, LlmAgent
-from .llm import BaseLlm
+from .llm import BaseLlm, LlmRequest, LlmResponse
 from .runner import Runner, RunnerFacade, as_runner, build_runner, make_runner, run_config
 from .sessions import (
     database_session_service,
@@ -21,6 +21,8 @@ __all__ = [
     "BaseToolset",
     "InvocationContext",
     "LlmAgent",
+    "LlmRequest",
+    "LlmResponse",
     "Runner",
     "RunnerFacade",
     "as_runner",

@@ -46,6 +46,9 @@ adk-agent = "adk_agent.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/adk_agent"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"templates/scenarios" = "adk_agent/scenario_templates"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

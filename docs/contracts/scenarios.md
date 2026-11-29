@@ -189,7 +189,7 @@ version)`：
 
 | 错误码 | 文案 |
 | --- | --- |
-| `scenarios_not_configured` | 控制台没有开启场景功能，请用 `--scenarios-dir` 启动 |
+| `scenarios_not_configured` | 控制台没有开启场景功能，请用 --scenarios-dir 启动 |
 | `scenario_not_found` | 找不到这个场景，刷新后再试 |
 | `scenario_invalid` | 场景模板有误，请联系管理员 |
 | `scenario_conflict` | 这个版本之前安装失败被退役，请升级场景版本 |

@@ -20,13 +20,17 @@
 
 ## 完成判据
 
-- [ ] `demo --no-serve` 写好演示数据并打印步骤 -> `test_demo_prepares_and_prints_steps`
-- [ ] 演示环境里的场景已实例化、连接器已启用、凭据已写 -> `test_demo_seed_state`
-- [ ] 非回环地址拒绝 -> `test_demo_refuses_non_loopback`
-- [ ] 演示 mock 外部系统可访问 -> `test_demo_mock_connector_responds`
-- [ ] 场景页把已知错误码翻成人话 -> `test_scenarios_view_maps_error_codes`
-- [ ] 手册含五分钟演示 -> `test_guide_covers_the_demo`
-- [ ] `--full` 门禁通过
+- [x] `demo --no-serve` 写好演示数据并打印步骤 -> `test_demo_prepares_and_prints_steps`
+- [x] 演示环境里的场景已实例化、连接器已启用、凭据已写、KEK 与审计落盘 ->
+  `test_demo_seed_state`
+- [x] 演示对话不离开本机（进程内确定性模型）-> `test_demo_agents_stay_local`
+- [x] 模板随 wheel 打包且 Docker 构建上下文包含模板 -> `test_demo_templates_are_packaged`
+- [x] 控制台按默认租户列出演示场景并显示已安装、ready -> `test_demo_console_lists_installed_scenarios`
+- [x] 非回环地址拒绝 -> `test_demo_refuses_non_loopback`
+- [x] 演示 mock 外部系统可访问 -> `test_demo_mock_connector_responds`
+- [x] 场景页把已知错误码翻成人话 -> `test_scenarios_view_maps_error_codes`
+- [x] 手册含五分钟演示 -> `test_guide_covers_the_demo`
+- [x] `--full` 门禁通过
 
 ## 反例
 
@@ -36,7 +40,8 @@
 
 1. **数据**：演示数据在临时目录；演示密钥是随机生成的假值，只写入演示目录。
 2. **调用方**：本机操作员；命令只绑定回环地址。
-3. **信任边界**：mock 外部系统只在回环监听；不访问任何真实外部服务。
+3. **信任边界**：mock 外部系统只在回环监听；演示 agent 用进程内确定性模型，
+   不访问任何真实外部服务或模型通道。
 4. **恶意输入**：`--dir` 由用户指定但只用于创建/写入演示数据；不对已存在目录做删除。
 5. **失败是否泄露信息**：错误只打印固定说明与路径。
 

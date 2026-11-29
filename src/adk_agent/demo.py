@@ -14,16 +14,33 @@ import socket
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from google.genai import types
+
+from .adapters.adk import BaseLlm, LlmRequest, LlmResponse
 
 # The console principal defaults to tenant "local"; seed there so the Scenarios
 # view shows the records as installed.
 _DEMO_TENANT = "local"
 _DEMO_SECRET = "demo-token"  # nosec B105  # pragma: allowlist secret
+_DEMO_REPLY = "这是演示环境的模拟回复，不会调用任何外部模型。"
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+class DemoLlm(BaseLlm):
+    """A deterministic in-process model so the demo never leaves the machine."""
+
+    model: str = "demo-offline"
+
+    async def generate_content_async(
+        self, llm_request: LlmRequest, stream: bool = False
+    ) -> AsyncGenerator[LlmResponse, None]:
+        del llm_request, stream
+        yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=_DEMO_REPLY)]))
 
 
 class DemoError(Exception):
@@ -54,8 +71,13 @@ def _write_keys(root: Path) -> None:
         )
 
 
-def _ensure_kek() -> None:
+def _ensure_kek(root: Path) -> None:
+    """Use the KEK already in the demo dir, or create one and keep it there."""
     if os.environ.get("ADK_SECRET_KEKS") or os.environ.get("ADK_SECRET_KEKS_FILE"):
+        return
+    path = root / "kek.json"
+    if path.is_file():
+        os.environ["ADK_SECRET_KEKS"] = path.read_text(encoding="utf-8").strip()
         return
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -65,9 +87,9 @@ def _ensure_kek() -> None:
         serialization.PrivateFormat.Raw,
         serialization.NoEncryption(),
     )
-    os.environ["ADK_SECRET_KEKS"] = json.dumps(
-        {"active": "demo", "keys": {"demo": base64.b64encode(raw).decode("ascii")}}
-    )
+    ring = json.dumps({"active": "demo", "keys": {"demo": base64.b64encode(raw).decode("ascii")}})
+    path.write_text(ring + "\n", encoding="utf-8")
+    os.environ["ADK_SECRET_KEKS"] = ring
 
 
 def _mock_app() -> Any:
@@ -120,11 +142,24 @@ def start_mock(port: int | None = None) -> tuple[Any, int]:
     return server, chosen
 
 
+def _template_source() -> Path:
+    """The built-in templates: packaged data first, then a source checkout."""
+    candidates = (
+        Path(__file__).resolve().parent / "scenario_templates",
+        Path(__file__).resolve().parents[2] / "templates" / "scenarios",
+        Path.cwd() / "templates" / "scenarios",
+    )
+    for candidate in candidates:
+        if (candidate / "support-ticket.json").is_file():
+            return candidate
+    raise DemoError("demo templates were not found; reinstall the package")
+
+
 def _demo_templates(root: Path, mock_port: int) -> Path:
     """Copy the built-in templates with every connector pointed at the mock."""
     templates = root / "templates"
     templates.mkdir(parents=True, exist_ok=True)
-    repo_templates = Path(__file__).resolve().parents[2] / "templates" / "scenarios"
+    repo_templates = _template_source()
     for name in ("support-ticket", "contract-review"):
         data = json.loads((repo_templates / f"{name}.json").read_text(encoding="utf-8"))
         for connector in data["connectors"]:
@@ -139,6 +174,7 @@ def _demo_templates(root: Path, mock_port: int) -> Path:
 
 async def prepare(root: Path, *, mock_port: int) -> dict[str, Any]:
     """Seed the demo tenant: keys, scenarios, credentials, enabled connectors."""
+    from .audit import JsonlAuditSink
     from .core.credentials import CredentialBinding, parse_credential_ref
     from .registry import (
         FileAgentLifecycleStore,
@@ -154,7 +190,7 @@ async def prepare(root: Path, *, mock_port: int) -> dict[str, Any]:
     from .secretstore import credential_aad, load_key_backend
 
     root.mkdir(parents=True, exist_ok=True)
-    _ensure_kek()
+    _ensure_kek(root)
     _write_keys(root)
     templates = _demo_templates(root, mock_port)
     private_key = load_private_key(root / "publisher.pem")
@@ -185,6 +221,7 @@ async def prepare(root: Path, *, mock_port: int) -> dict[str, Any]:
             builder_key_id="demo-builder",
             lifecycle=lifecycle,
             templates_dir=templates,
+            audit=JsonlAuditSink(root / "audit.jsonl"),
         )
         installed.append(record.template_id)
         for connector in template.connectors:
@@ -220,25 +257,25 @@ async def prepare(root: Path, *, mock_port: int) -> dict[str, Any]:
 def demo_agents() -> dict[str, Any]:
     from .adapters.adk import LlmAgent
 
-    model = os.environ.get("ADK_AGENT_MODEL", "gemini:gemini-2.5-flash")
     return {
         "support_triage": LlmAgent(
             name="support_triage",
-            model=model,
+            model=DemoLlm(),
             instruction="你是客服工单分诊助手。",
         ),
         "contract_reviewer": LlmAgent(
             name="contract_reviewer",
-            model=model,
+            model=DemoLlm(),
             instruction="你是合同审阅助手。",
         ),
     }
 
 
-def summary(root: Path, port: int) -> dict[str, Any]:
+def summary(root: Path, port: int, host: str = "127.0.0.1") -> dict[str, Any]:
+    shown = f"[{host}]" if ":" in host else host
     return {
         "dir": str(root),
-        "url": f"http://127.0.0.1:{port}/",
+        "url": f"http://{shown}:{port}/",
         "token": _DEMO_SECRET,
         "steps": [
             "打开上面的地址，登录框里填 demo-token",
@@ -264,12 +301,12 @@ def run_demo(
         import asyncio
 
         asyncio.run(prepare(base, mock_port=mock_port))
-        info = summary(base, port)
+        info = summary(base, port, host)
         if announce is not None:
             announce(info)
         if not serve:
             return info
-        from .audit import JsonlAuditSink
+        from .audit import FileAuditQuery, JsonlAuditSink
         from .console import run_console
         from .registry import (
             FileAgentLifecycleStore,
@@ -284,7 +321,7 @@ def run_demo(
 
         run_console(
             demo_agents(),
-            host="127.0.0.1",
+            host=host,
             port=port,
             auth_token=None,
             allow_unauthenticated=True,
@@ -298,6 +335,7 @@ def run_demo(
             scenarios=FileScenarioStore(base / "scenarios"),
             scenario_templates=str(base / "templates"),
             audit_sink=JsonlAuditSink(base / "audit.jsonl"),
+            audit_query=FileAuditQuery(base / "audit.jsonl"),
             ui="vue",
             compose_key=load_private_key(base / "publisher.pem"),
             compose_key_id="demo-publisher",
