@@ -43,6 +43,29 @@ const READINESS: Record<ScenarioConnector["state"], string> = {
   missing: "未登记",
 };
 
+const ERROR_COPY: Record<string, string> = {
+  scenarios_not_configured: "控制台没有开启场景功能，请用 --scenarios-dir 启动",
+  scenario_not_found: "找不到这个场景，刷新后再试",
+  scenario_invalid: "场景模板有误，请联系管理员",
+  scenario_conflict: "这个版本之前安装失败被退役，请升级场景版本",
+  connector_conflict: "已有同名但定义不同的连接器，请管理员检查",
+  scenario_store_unavailable: "场景记录暂时不可读，请稍后重试",
+  scenario_instantiate_failed: "安装失败，请查看控制台日志后重试",
+  invalid_connector: "场景里的外部系统配置不完整，请联系管理员",
+  credential_conflict: "该密钥名称已被别的引用占用，请联系管理员",
+  credential_disabled: "这把密钥被管理员停用了，请联系管理员重新启用",
+  secret_backend_unavailable: "控制台没有配置密钥后端，无法保存密钥",
+  credential_store_unavailable: "密钥库暂时不可用，请稍后重试",
+  connector_not_found: "场景还没有安装，先点「一键安装」",
+  unsafe_tenant: "租户名不合法，请联系管理员",
+  invalid_request: "请求不合法（密钥为空、含换行或过长）",
+};
+
+function humanError(code: string | undefined, status: number): string {
+  if (!code) return `操作失败（${status}）`;
+  return ERROR_COPY[code] ?? `操作失败（${code}）`;
+}
+
 const auth = useAuthStore();
 const router = useRouter();
 const items = ref<ScenarioItem[]>([]);
@@ -80,7 +103,7 @@ async function instantiate(item: ScenarioItem) {
     });
     const data = (await response.json()) as { error?: string };
     if (!response.ok) {
-      notice.value = `实例化失败：${data.error ?? response.status}`;
+      notice.value = `实例化失败：${humanError(data.error, response.status)}`;
       return;
     }
     notice.value = `${item.title} 已安装`;
@@ -117,7 +140,7 @@ async function provision(item: ScenarioItem) {
       );
       const data = (await response.json()) as { error?: string };
       if (!response.ok) {
-        notice.value = `密钥保存失败：${data.error ?? response.status}`;
+        notice.value = `密钥保存失败：${humanError(data.error, response.status)}`;
         return;
       }
     }

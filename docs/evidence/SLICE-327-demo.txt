@@ -1,0 +1,104 @@
+SLICE-327 演示模式与人话错误（ADR-0050 切片 2）
+
+日期: 2026-11-29
+范围: 新增 `src/adk_agent/demo.py`、`cli.py` 的 `demo` 子命令、
+      `web/src/views/ScenariosView.vue` 错误文案映射、`web/dist/`（重建）、
+      `docs/guides/scenarios.md`（五分钟演示）、`docs/contracts/scenarios.md`
+      （错误文案表）、新增 6 条用例（4 演示 + 1 指南 + 1 前端源码/产物）
+
+一、红绿说明
+
+先写 spec 与契约，再写用例：实现前没有 `demo` 子命令（参数解析直接报错），
+`ScenariosView` 把英文错误码原样拼进提示。实现后逐条转绿。
+
+二、用例
+
+    $ python -m pytest tests/test_demo.py tests/test_scenarios_guide.py \
+        tests/test_console_vue_scenarios.py -q
+    .................                                                        [100%]
+    17 passed in 2.62s
+
+新增：
+
+- `test_demo_prepares_and_prints_steps`：`demo --no-serve` 写好场景记录与模板，
+  打印地址、演示令牌与三个步骤
+- `test_demo_seed_state`：演示环境里两个场景已实例化、连接器已启用、凭据绑定已写，
+  连接器 `base_url` 指向 mock
+- `test_demo_refuses_non_loopback`：`--host 0.0.0.0` 退出 1 并说明只允许回环地址
+- `test_demo_mock_connector_responds`：mock 外部系统的 `/tickets` 可访问
+- `test_scenarios_view_maps_error_codes`：视图含 15 个错误码的文案映射，两个失败
+  分支都走 `humanError`，产物里也是中文文案
+- `test_guide_covers_the_demo`：手册含五分钟演示与 `demo` 的全部参数
+
+三、实现要点
+
+- `adk-agent demo` 只接受回环 `--host`（`127.0.0.1`、`localhost`、`::1`）；缺省端口
+  8000，`--dir` 缺省临时目录，`--no-serve` 只准备并打印后退出。
+- 准备阶段在演示目录生成签名密钥、KEK（未配置时随机生成，只写进程环境）、两个模板
+  副本（连接器指向本机 mock）、注册表、工件、连接器、凭据、术语、生命周期、场景
+  记录；两个场景按正常 `instantiate` 路径安装，再写凭据绑定并 `enable` 连接器。
+- mock 外部系统是进程内 uvicorn（只监听 127.0.0.1 的随机端口），提供 `/tickets`、
+  `/contracts` 的 GET/POST 与 `/healthz`。
+- 前端把 `scenarios_not_configured`、`credential_disabled` 等 15 个固定错误码映射为
+  可操作文案；未知码显示「操作失败（错误码）」，保留码便于反馈。
+
+四、实机验证
+
+    $ PYTHONIOENCODING=utf-8 python -m adk_agent demo \
+        --dir C:/Users/Jie/AppData/Local/Temp/u327-demo-2 --port 8000 --no-serve
+    {"dir": "C:\\Users\\Jie\\AppData\\Local\\Temp\\u327-demo-2",
+     "url": "http://127.0.0.1:8000/", "token": "demo-token",
+     "steps": ["打开上面的地址，登录框里填 demo-token",
+               "进入「场景」点「开始使用」：场景与演示密钥都已备好",
+               "点「开始对话」试运行；审批与记录在「审批」「查看记录」里"]}
+
+起完整控制台后实际请求（admin 主体）：
+
+    $ adk-agent demo --dir ... --port 8104
+    $ GET /api/scenarios
+    [('contract-review', ['ready'], True), ('support-ticket', ['ready'], True)]
+    $ POST /api/scenarios/support-ticket/connectors/ticket-system/provision
+    200 {"connector_id":"ticket-system","state":"ready"}
+    $ GET /
+    200（Vue 控制台页面）
+
+五、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2612 passed, 106 skipped
+
+`--fast` 同样是 ALL PASS。
+
+首轮 `--fast`：format 与 lint 失败（`tests/test_demo.py` 一行过长；
+`Callable` 应从 `collections.abc` 导入）。已格式化并改导入，重跑通过。bandit 对
+`_DEMO_SECRET` 报 B105，已加 `# nosec B105` 并在行尾保留 detect-secrets 的
+`pragma: allowlist secret`，单文件 bandit 与 detect-secrets 均无命中。
+
+实机验证还抓到一个真实缺陷：控制台主体默认租户是 `local`，而演示数据原先装在
+`demo` 租户，`/api/scenarios` 因此把两个场景显示成未安装（连接器却是 ready）。
+改为把演示记录装在 `local`，用例断言 `record.tenant == "local"`；重起后两个场景均显
+示已安装且 ready。
+
+六、限制
+
+- 演示对话仍走真实模型通道，需要配置模型密钥；本切片只保证场景、凭据、
+  外部系统与界面流程可离线演示。
+- 演示数据不自动清理，重复使用同一 `--dir` 会复用已安装记录。
+- mock 只覆盖两个内置模板用到的 `/tickets`、`/contracts` 路径。
+
+七、范围外
+
+- 0050-3 导航与只读 business 角色。
+- 生产环境的演示数据清理与升级。

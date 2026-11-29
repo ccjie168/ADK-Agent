@@ -2393,6 +2393,18 @@ def main(argv: list[str] | None = None) -> None:
     )
     _add_audit_args(p_sc_inst)
 
+    p_demo = sub.add_parser("demo", help="run a loopback demo console with seeded scenarios")
+    p_demo.add_argument(
+        "--dir", default=None, help="demo data directory (defaults to a temporary directory)"
+    )
+    p_demo.add_argument("--port", type=int, default=8000, help="console port (defaults to 8000)")
+    p_demo.add_argument(
+        "--host", default="127.0.0.1", help="bind address; only loopback addresses are allowed"
+    )
+    p_demo.add_argument(
+        "--no-serve", action="store_true", help="prepare the data, print the steps and exit"
+    )
+
     p_credentials = sub.add_parser(
         "credentials", help="manage tenant credential reference bindings"
     )
@@ -3591,6 +3603,20 @@ def main(argv: list[str] | None = None) -> None:
             print(f"invalid audit file: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
         print(f"ok {count} records")
+    elif args.cmd == "demo":
+        from .demo import DemoError, run_demo
+
+        try:
+            run_demo(
+                root=args.dir,
+                port=args.port,
+                serve=not args.no_serve,
+                host=args.host,
+                announce=lambda info: print(json.dumps(info, ensure_ascii=False)),
+            )
+        except DemoError as exc:
+            print(f"demo failed: {exc}", file=sys.stderr)
+            raise SystemExit(1) from None
     elif args.cmd == "console":
         _configure_model_providers(args)
         compose_flags = (

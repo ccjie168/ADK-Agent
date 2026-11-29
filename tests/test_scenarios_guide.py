@@ -74,3 +74,14 @@ def test_guide_flags_exist_in_help(capsys):
         "--audit-file",
     ):
         assert flag in console, flag
+
+
+def test_guide_covers_the_demo(capsys):
+    text = _GUIDE.read_text(encoding="utf-8")
+
+    for token in ("五分钟演示", "adk-agent demo", "--no-serve", "--port", "127.0.0.1:8000"):
+        assert token in text, token
+
+    demo = _help(capsys, ["demo"])
+    for flag in ("--dir", "--port", "--host", "--no-serve"):
+        assert flag in demo, flag
