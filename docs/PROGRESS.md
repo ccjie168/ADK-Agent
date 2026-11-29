@@ -1077,7 +1077,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         各加 `## 守护用例`；`scripts/check_specs.py` 校验缺失、空引用与不存在的用例名，
         契约正文与围栏里的假标题不算守护；README 写明规则。11 条新用例；门禁 2681/106。
         证据 `docs/evidence/SLICE-337-contract-guards.txt`。
-      - SLICE-338 控制台按请求读取 `index.html`（micro）：8000/8102 演示进程在 `web/dist`
+      - SLICE-338 控制台按请求读取 `index.html`（micro，#428）：8000/8102 演示进程在 `web/dist`
         重建后仍返回旧壳，引用已删除的哈希资源导致白屏；`build_console_app` 改为每次
         `GET /` 与 `/auth/callback` 读取当前 `index.html`，legacy 壳不变。先红后绿；
         门禁 2682/106。证据 `docs/evidence/SLICE-338-console-shell.txt`。
