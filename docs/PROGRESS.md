@@ -885,6 +885,23 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         只在网关启动时报 `duplicate tool_id`；`--registry-url` 的 CLI 只显示 409 文本；
         连接器申请批准路径的 409 分支还没有用例。
         下一步：0047-2（MCP 连接器种类）。
+      - SLICE-321 MCP 服务器即连接器（ADR-0047 切片 2）~~已合并 `8388a78`~~（#388）：
+        `kind=mcp` 连接器声明 `mcp_transport`（stdio/http）与 `mcp_command`/`mcp_args`；
+        `serve-tool-gateway` 启动时对每个启用的 MCP 连接器 `list_tools`，按
+        `<connector-id>.<tool>` 注册工具，风险/审批/幂等继承连接器；每次调用新建会话，
+        发现 10 秒、调用取 `min(30 秒, timeout_seconds)`，响应按 `max_response_bytes`
+        拒绝；连接失败 `connector_unavailable`、`isError` `tool_error`。没有 transport
+        的旧标签记录保持合法但惰性（不连接、不产出工具），健康检查对 mcp 走发现探测。
+        **用户 2026-11-29 拍板**：stdio 连接器等同本地代码执行，接受但加命令白名单——
+        `serve-tool-gateway --mcp-allow-command`（可重复，缺省为空 = 不启动任何 stdio），
+        控制台健康检查从不传白名单。14 条用例。三轮验证（首轮 2 个 B：旧记录失效、
+        mcp 健康检查 IndexError，另有超时/限额/ADR 偏差/stdio 风险；二轮发现旧记录仍被
+        当 http 探测；三轮 PASS，N 项记录）。门禁 2515/106。
+        证据 `docs/evidence/SLICE-321-mcp-connector.txt`。
+        后续项：MCP 工具不进静态目录；白名单按命令字符串匹配、不约束 `mcp_args`；
+        `build_mcp_tools` 省略白名单时默认放行（生产入口都显式传）；启动发现固定 10 秒；
+        响应上限是事后判定；带 `auth_ref` 的 http MCP 健康检查没有 secrets。
+        下一步：0047-3（entry-point 插件，默认关闭）。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
