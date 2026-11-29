@@ -26,6 +26,7 @@ export const NAV_GROUPS: NavGroup[] = [
       {
         items: [
           { to: "/", label: "总览", icon: "home", capabilities: ["ops.read"] },
+          { to: "/scenarios", label: "场景", icon: "plans", capabilities: ["runs.read"] },
           { to: "/agents", label: "Agent", icon: "agent", capabilities: ["registry.read"] },
           { to: "/registry", label: "注册表", icon: "registry", capabilities: ["registry.read"] },
         ],

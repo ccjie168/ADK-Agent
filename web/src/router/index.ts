@@ -21,6 +21,7 @@ import RagView from "../views/RagView.vue";
 import RegistryView from "../views/RegistryView.vue";
 import RolesView from "../views/RolesView.vue";
 import RunsView from "../views/RunsView.vue";
+import ScenariosView from "../views/ScenariosView.vue";
 import SecurityView from "../views/SecurityView.vue";
 import SemanticsView from "../views/SemanticsView.vue";
 import SessionsView from "../views/SessionsView.vue";
@@ -49,6 +50,7 @@ const routes = [
   { path: "/quota", name: "quota", component: QuotaView },
   { path: "/rag", name: "rag", component: RagView },
   { path: "/runs", name: "runs", component: RunsView },
+  { path: "/scenarios", name: "scenarios", component: ScenariosView },
   { path: "/security", name: "security", component: SecurityView },
   { path: "/semantics", name: "semantics", component: SemanticsView },
   { path: "/sessions", name: "sessions", component: SessionsView },
