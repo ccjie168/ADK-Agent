@@ -49,6 +49,18 @@
 - 占位与同 id 的已有连接器定义不同即实例化失败（`ConnectorConflict`）；定义相同则
   复用已有记录。
 
+### connectors 的 OpenAPI 来源（SLICE-325）
+
+`connectors` 的每一项可以带 `openapi_spec`（模板目录内的相对路径，如
+`openapi/contract-review.json`）。设置时：
+
+- 实例化读取该文档并调用 `import_openapi` 生成连接器：逐 `operationId` 一个工具、
+  方法/路径/风险/分级来自文档；模板里的 `base_url` 可覆盖文档的 `servers[0].url`。
+- 占位仍以 `enabled=false`、`tenant=null` 登记；`auth_ref` 取模板里的 `secret://`
+  引用。
+- `openapi_spec` 必须是相对路径，`..`、绝对路径或解析后越出模板目录都会被拒绝。
+- 不带 `openapi_spec` 时按字段直接生成单条连接器（见上）。
+
 ### requires
 
 - `min_platform_version` 必须是纯数字点分版本；高于平台 `adk_agent.__version__`

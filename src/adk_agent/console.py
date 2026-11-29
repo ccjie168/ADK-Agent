@@ -4911,6 +4911,7 @@ def build_console_app(
                 builder_key_id=cast("str", compose_builder_key_id),
                 lifecycle=lifecycle,
                 audit=audit,
+                templates_dir=scenario_templates,
             )
         except ScenarioInstantiateConflict:
             return JSONResponse({"error": "scenario_conflict"}, status_code=409)

@@ -25,6 +25,7 @@ from .core.scenarios import (
 from .registry.artifacts import artifact_digest
 from .runtime.execution import dev_agent_ref
 from .semantics import ConceptScheme
+from .tools import OpenApiImportError, import_openapi
 
 _SAFE_ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
 
@@ -80,7 +81,8 @@ class ScenarioTemplate(BaseModel):
         if len(set(connector_ids)) != len(connector_ids):
             raise ValueError("connector ids must be unique")
         for connector in self.connectors:
-            connector.to_spec(None)
+            if connector.openapi_spec is None:
+                connector.to_spec(None)
         for agent in self.agents:
             unknown = sorted(set(agent.tools) - COMPOSE_TOOLS)
             if unknown:
@@ -154,6 +156,34 @@ def instantiation_event(record: InstantiatedScenario) -> AuditEvent:
     )
 
 
+def _connector_spec(connector: ScenarioConnector, templates_dir: Any) -> Any:
+    """The placeholder for one template connector, expanding an OpenAPI document."""
+    if connector.openapi_spec is None:
+        return connector.to_spec(None)
+    if templates_dir is None:
+        raise InvalidScenario(
+            f"connector {connector.connector_id} needs an OpenAPI document but no "
+            "template directory was given"
+        )
+    base = Path(templates_dir).resolve()
+    path = (base / connector.openapi_spec).resolve()
+    if not path.is_relative_to(base):
+        raise InvalidScenario(f"openapi_spec {connector.openapi_spec!r} escapes the template dir")
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise InvalidScenario(f"openapi_spec {connector.openapi_spec!r} is unreadable") from None
+    try:
+        imported = import_openapi(document, connector.connector_id, base_url=connector.base_url)
+    except OpenApiImportError as exc:
+        raise InvalidScenario(
+            f"openapi_spec {connector.openapi_spec!r} was rejected ({exc.code})"
+        ) from None
+    return imported.connector.model_copy(
+        update={"tenant": None, "enabled": False, "auth_ref": connector.auth_ref}
+    )
+
+
 async def instantiate(
     template: ScenarioTemplate,
     *,
@@ -169,6 +199,7 @@ async def instantiate(
     builder_key_id: str,
     lifecycle: Any = None,
     audit: Any = None,
+    templates_dir: Any = None,
     now: datetime | None = None,
 ) -> InstantiatedScenario:
     """Install a template into ``tenant``: placeholders, terms, agents, record."""
@@ -214,7 +245,7 @@ async def instantiate(
                 )
 
     for connector in template.connectors:
-        await connectors.add(connector.to_spec(None))
+        await connectors.add(_connector_spec(connector, templates_dir))
     if template.terminology is not None:
         await terminology.put(tenant, template.terminology)
 

@@ -2320,6 +2320,14 @@ def main(argv: list[str] | None = None) -> None:
     p_cl_disable.add_argument("--id", required=True)
     _add_registry_client_args(p_cl_disable)
 
+    p_cl_enable = connectors_sub.add_parser(
+        "enable", help="enable a disabled connector with a secret reference"
+    )
+    p_cl_enable.add_argument("--connectors-dir", default=None)
+    p_cl_enable.add_argument("--id", required=True)
+    p_cl_enable.add_argument("--auth-ref", dest="auth_ref", required=True)
+    _add_registry_client_args(p_cl_enable)
+
     p_cl_import = connectors_sub.add_parser(
         "import-openapi", help="register a connector and its tools from an OpenAPI document"
     )
@@ -3508,6 +3516,7 @@ def main(argv: list[str] | None = None) -> None:
                             else _lifecycle_source(args, registry)
                         ),
                         audit=_audit_sink(args),
+                        templates_dir=args.templates_dir,
                     )
                 )
             except (
@@ -4181,6 +4190,16 @@ def main(argv: list[str] | None = None) -> None:
                     return await check_connector(spec)
                 if args.connectors_cmd == "disable":
                     return await store.disable(args.id, by="cli")
+                if args.connectors_cmd == "enable":
+                    enable = getattr(store, "enable", None)
+                    if enable is None:
+                        print(
+                            "connectors enable needs --connectors-dir; the registry "
+                            "service has no enable endpoint",
+                            file=sys.stderr,
+                        )
+                        raise SystemExit(1)
+                    return await enable(args.id, auth_ref=args.auth_ref, by="cli")
                 if args.connectors_cmd == "import-openapi":
                     from .tools import (
                         ToolCatalog,

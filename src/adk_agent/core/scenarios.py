@@ -17,6 +17,7 @@ _SAFE_ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
 # ADK agent names (compose validates the same shape); plan step ids stay looser.
 _ADK_NAME = r"^[A-Za-z_][A-Za-z0-9_]{0,63}$"
 _SECRET_REF = r"^secret://"  # nosec B105  # URI scheme, not a credential
+_SPEC_PATH = r"^[A-Za-z0-9][A-Za-z0-9._/-]*\.json$"
 _VERSION = r"^\d+(\.\d+)*$"
 _MAX_RESPONSE = 8 * 1024 * 1024
 KNOWN_CAPABILITIES = frozenset(
@@ -95,7 +96,8 @@ class ScenarioConnector(BaseModel):
 
     connector_id: str = Field(pattern=_SAFE_ID)
     kind: ConnectorKind
-    base_url: str = Field(min_length=1)
+    base_url: str | None = Field(default=None, min_length=1)
+    openapi_spec: str | None = Field(default=None, pattern=_SPEC_PATH)
     auth_ref: str | None = Field(default=None, pattern=_SECRET_REF)
     methods: list[HttpMethod] = Field(default_factory=_default_methods)
     path_prefixes: list[str] = Field(default_factory=list)
@@ -104,8 +106,20 @@ class ScenarioConnector(BaseModel):
     timeout_seconds: int = Field(default=10, ge=1, le=60)
     max_response_bytes: int = Field(default=1024 * 1024, ge=1, le=_MAX_RESPONSE)
 
+    @model_validator(mode="after")
+    def _source(self) -> ScenarioConnector:
+        if self.openapi_spec is not None:
+            if self.openapi_spec.startswith("/") or ".." in self.openapi_spec.split("/"):
+                raise ValueError("openapi_spec must be relative and stay inside the template dir")
+            return self
+        if not self.base_url:
+            raise ValueError("a connector needs base_url or openapi_spec")
+        return self
+
     def to_spec(self, tenant: str | None) -> ConnectorSpec:
         """The disabled placeholder this declaration registers."""
+        if self.base_url is None:
+            raise ValueError("openapi-backed connectors are built from their document")
         return ConnectorSpec(
             connector_id=self.connector_id,
             tenant=tenant,

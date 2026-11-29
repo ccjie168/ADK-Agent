@@ -9,8 +9,12 @@
       "name": "contract_reviewer",
       "description": "合同条款审阅助手",
       "instruction": "你是合同审阅助手。先抽取订立方、期限、付款与违约条款，再按术语表标注风险等级并给出修改建议。任何对外结论都只给草稿，等待法务审批。",
-      "tools": ["ping"],
-      "data_classes": ["confidential"]
+      "tools": [
+        "ping"
+      ],
+      "data_classes": [
+        "confidential"
+      ]
     }
   ],
   "plan": {
@@ -26,14 +30,18 @@
         "id": "risk",
         "agent": "contract_reviewer",
         "input": "根据抽取结果标注风险点",
-        "depends_on": ["extract"],
+        "depends_on": [
+          "extract"
+        ],
         "approval": false
       },
       {
         "id": "publish",
         "agent": "contract_reviewer",
         "input": "汇总审阅意见并给出修改建议",
-        "depends_on": ["risk"],
+        "depends_on": [
+          "risk"
+        ],
         "approval": true
       }
     ]
@@ -42,11 +50,12 @@
     {
       "connector_id": "contract-store",
       "kind": "openapi",
+      "openapi_spec": "openapi/contract-review.json",
       "base_url": "https://contracts.example.invalid",
       "auth_ref": "secret://contract-review/contract-store-token",
-      "methods": ["GET", "POST"],
-      "path_prefixes": ["/contracts"],
-      "data_classes": ["confidential"],
+      "data_classes": [
+        "confidential"
+      ],
       "risk_level": "L3"
     }
   ],
@@ -55,24 +64,50 @@
     "concepts": [
       {
         "concept_id": "contract",
-        "pref_labels": [{"value": "合同", "language": "zh"}]
+        "pref_labels": [
+          {
+            "value": "合同",
+            "language": "zh"
+          }
+        ]
       },
       {
         "concept_id": "liability",
-        "pref_labels": [{"value": "违约责任", "language": "zh"}],
-        "broader": ["contract"]
+        "pref_labels": [
+          {
+            "value": "违约责任",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "contract"
+        ]
       },
       {
         "concept_id": "payment-term",
-        "pref_labels": [{"value": "付款条款", "language": "zh"}],
-        "broader": ["contract"]
+        "pref_labels": [
+          {
+            "value": "付款条款",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "contract"
+        ]
       }
     ],
     "mappings": []
   },
-  "examples": ["供应商发来的三年期框架合同，请标出违约与付款风险", "审阅这份合同能否签署"],
+  "examples": [
+    "供应商发来的三年期框架合同，请标出违约与付款风险",
+    "审阅这份合同能否签署"
+  ],
   "requires": {
     "min_platform_version": "0.1.0",
-    "capabilities": ["compose.signing", "connectors.openapi", "terminology"]
+    "capabilities": [
+      "compose.signing",
+      "connectors.openapi",
+      "terminology"
+    ]
   }
 }

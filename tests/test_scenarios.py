@@ -72,6 +72,7 @@ def _instantiate(tmp_path, template, tenant="acme", key=None, **kwargs):
             key_id="publisher-1",
             builder_key=key,
             builder_key_id="builder-1",
+            templates_dir=_TEMPLATES,
             **kwargs,
         )
     )
@@ -147,6 +148,45 @@ def test_template_requiring_a_newer_platform_is_rejected(tmp_path):
 
     with pytest.raises(PlatformTooOld):
         load_templates(tmp_path)
+
+
+def test_template_openapi_spec_is_imported(tmp_path):
+    template = load_template(_TEMPLATES, "contract-review")
+
+    _, stores = _instantiate(tmp_path, template)
+
+    spec = asyncio.run(stores.connectors.get("contract-store"))
+    assert spec is not None
+    assert spec.kind == "openapi"
+    assert spec.enabled is False
+    assert spec.tenant is None
+    assert spec.auth_ref == "secret://contract-review/contract-store-token"
+    assert {operation.tool_id for operation in spec.operations} == {
+        "contract-store.list",
+        "contract-store.create",
+        "contract-store.get",
+    }
+    create = next(op for op in spec.operations if op.tool_id == "contract-store.create")
+    assert create.risk_level == "L3"
+    assert create.write is True
+
+
+def test_template_openapi_spec_cannot_escape_the_directory():
+    raw = _raw("contract-review")
+    raw["connectors"][0]["openapi_spec"] = "../evil.json"
+
+    with pytest.raises(ValidationError):
+        ScenarioTemplate.model_validate(raw)
+
+
+def test_contract_review_uses_the_openapi_document():
+    template = load_template(_TEMPLATES, "contract-review")
+
+    assert template.connectors[0].openapi_spec == "openapi/contract-review.json"
+    document = json.loads(
+        (_TEMPLATES / "openapi" / "contract-review.json").read_text(encoding="utf-8")
+    )
+    assert "/contracts" in document["paths"]
 
 
 def test_placeholder_connectors_are_registered_disabled(tmp_path):

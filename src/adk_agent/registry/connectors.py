@@ -21,6 +21,17 @@ from .paths import safe_join
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
 
 
+def _enabled_spec(spec: ConnectorSpec, auth_ref: str) -> ConnectorSpec:
+    if not auth_ref.startswith("secret://"):
+        raise ValueError("--auth-ref must be a secret:// reference")
+    payload = spec.model_dump(mode="json")
+    payload.update({"auth_ref": auth_ref, "enabled": True})
+    try:
+        return ConnectorSpec.model_validate(payload)
+    except ValueError as exc:
+        raise ValueError(f"connector cannot be enabled with that auth reference: {exc}") from None
+
+
 def _definition(spec: ConnectorSpec) -> dict:
     payload = spec.model_dump(mode="json")
     payload.pop("enabled", None)
@@ -114,6 +125,29 @@ class FileConnectorStore:
                 tmp_path = Path(tmp.name)
             os.replace(tmp_path, path)
             return disabled
+
+    async def enable(self, connector_id: str, *, auth_ref: str, by: str) -> ConnectorSpec:
+        path = self._path(connector_id)
+        with self._lock:
+            if not path.is_file():
+                raise ConnectorNotFound(f"connector not found: {connector_id}")
+            spec = ConnectorSpec.model_validate_json(path.read_text(encoding="utf-8"))
+            updated = _enabled_spec(spec, auth_ref)
+            if updated == spec:
+                return spec
+            payload = json.dumps(updated.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+            with tempfile.NamedTemporaryFile(
+                "w", encoding="utf-8", dir=path.parent, delete=False
+            ) as tmp:
+                tmp.write(payload)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+                tmp_path = Path(tmp.name)
+            try:
+                os.replace(tmp_path, path)
+            finally:
+                tmp_path.unlink(missing_ok=True)
+            return updated
 
     def _resolve_existing(self, path: Path, spec: ConnectorSpec) -> ConnectorSpec:
         existing = ConnectorSpec.model_validate_json(path.read_text(encoding="utf-8"))
