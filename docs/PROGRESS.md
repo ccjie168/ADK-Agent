@@ -947,6 +947,22 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         后续项：实例化请求体里 130 字符租户返回 `scenario_invalid` 而不是
         `unsafe_tenant`（GET 是后者）；前端仍是源码检查，没有渲染层测试。
         下一步：0048-3（手册与合同审阅模板接入 OpenAPI 导入）。
+      - SLICE-325 场景手册与 OpenAPI 连接器（ADR-0048 切片 3）~~已合并 `35763b0`~~（#396）：
+        `ScenarioConnector.openapi_spec` 让模板从仓库 OpenAPI 文档生成连接器（合同审阅
+        模板展开 `contract-store.list/create/get`，操作级风险/分级来自 `x-*`）；
+        `connectors enable --id --auth-ref` 启用禁用占位（文件与 Postgres 存储都有，
+        已启用时原样返回、不改写引用，非 `secret://` 拒绝）；`docs/guides/scenarios.md`
+        是从模板到试运行的完整演练（凭据步骤、`--connector-tenant` 与引用租户段一致、
+        启用后重启网关、排错表、限制）。10 条用例。**四轮验证**（首轮 REJECT：手册
+        凭据命令按原样必失败、enable 静默改写引用、Postgres 把非法引用包成 503；
+        二/三轮证据数字与实机转录未同步；四轮 PASS）。门禁 2592/106。
+        证据 `docs/evidence/SLICE-325-scenarios-guide.txt`。
+        后续项：OpenAPI 连接器的连接器级风险/分级取导入默认，模板值不覆盖文档；
+        Postgres 的 `enable` 没有带库用例；控制面没有启用端点；已启用连接器再 enable
+        时 `--auth-ref` 被静默忽略（契约行为）。
+        **ADR-0048（场景模板与业务视图）至此全部交付**：模板与实例化、业务视图、
+        手册与 OpenAPI 连接器。
+        下一步：ADR 队列已空；缺口清单只剩非 ADR 残余项，等用户定优先级。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
