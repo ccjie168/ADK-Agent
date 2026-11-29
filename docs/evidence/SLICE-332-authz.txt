@@ -59,13 +59,25 @@ SLICE-332 鉴权矩阵与前端扫描（ADR-0052 切片 1）
 
 `--fast` 同样是 ALL PASS（2643 / 106）。
 
-五、限制
+五、验证修正（首轮 REJECT）
+
+- **B1（条件路由漏登记且用例假绿）**：默认 app 不注册 `/api/policy`，分类用例只枚举
+  默认路由。现在分类与匿名用例都构造带 `policy_file` 的 app，矩阵补
+  `GET/PUT /api/policy`，低权限用例也覆盖它。新增条件路由仍会因未登记而失败。
+- **S1（矩阵能力与服务端不一致）**：7 条路由的能力列与实际 handler 对齐：
+  `/api/agents`、`/api/tenants`、`/api/ask-ai`、`/api/connector-requests`（POST）、
+  `/api/semantics/route` 标为 `authenticated`（服务端无显式能力检查，租户过滤仍在）；
+  `/api/compose/templates` 与 `/api/compose/preview` 改为 `registry.publish`。
+- **N1（CI 断言过弱）**：CodeQL 用例改为断言矩阵、语言行与 `languages: ${{ matrix.language }}`；
+  CI 用例改为断言 `frontend-audit` job 与两条 `--prefix web` 命令。
+
+六、限制
 
 - 矩阵覆盖的是认证与能力门控；跨租户只抽样了注册表读，其余租户过滤仍靠既有用例。
 - `npm audit` 只拦 high/critical，低危与 moderate 不阻塞。
 - CodeQL JS 对 Vue 单文件组件的抽取深度取决于官方支持，报告里可能只有部分片段。
 
-六、范围外
+七、范围外
 
 - 0052-2 Agent 对抗性回归。
 - 0052-3 平台扫描与依赖更新。

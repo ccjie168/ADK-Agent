@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -17,19 +18,19 @@ AUTH = {"Authorization": "Bearer secret"}
 
 # (method, path pattern, required capability or "authenticated").
 MATRIX = [
-    ("GET", r"/api/agents", "registry.read"),
+    ("GET", r"/api/agents", "authenticated"),
     ("GET", r"/api/approvals", "approvals.read"),
     ("GET", r"/api/approvals/history", "approvals.read"),
     ("POST", r"/api/approvals/\{[^}]+\}", "approvals.decide"),
-    ("POST", r"/api/ask-ai", "runs.read"),
+    ("POST", r"/api/ask-ai", "authenticated"),
     ("GET", r"/api/audit", "audit.read"),
     ("POST", r"/api/chat", "chat.run"),
     ("POST", r"/api/chat/stream", "chat.run"),
     ("POST", r"/api/compose", "registry.compose"),
-    ("POST", r"/api/compose/preview", "registry.compose"),
-    ("GET", r"/api/compose/templates", "registry.compose"),
+    ("POST", r"/api/compose/preview", "registry.publish"),
+    ("GET", r"/api/compose/templates", "registry.publish"),
     ("GET", r"/api/connector-requests", "connectors.read"),
-    ("POST", r"/api/connector-requests", "connectors.manage"),
+    ("POST", r"/api/connector-requests", "authenticated"),
     ("POST", r"/api/connector-requests/\{[^}]+\}/decide", "connectors.manage"),
     ("GET", r"/api/connectors", "connectors.read"),
     ("POST", r"/api/connectors", "connectors.manage"),
@@ -54,6 +55,8 @@ MATRIX = [
     ("POST", r"/api/peers", "peers.manage"),
     ("POST", r"/api/peers/\{[^}]+\}/disable", "peers.manage"),
     ("POST", r"/api/peers/\{[^}]+\}/grants", "peers.manage"),
+    ("GET", r"/api/policy", "policy.read"),
+    ("PUT", r"/api/policy", "policy.update"),
     ("DELETE", r"/api/peers/\{[^}]+\}/grants/\{[^}]+\}", "peers.manage"),
     ("GET", r"/api/plans", "runs.read"),
     ("GET", r"/api/quota", "ops.read"),
@@ -75,9 +78,9 @@ MATRIX = [
     ("POST", r"/api/scenarios/\{[^}]+\}/instantiate", "registry.compose"),
     ("GET", r"/api/security", "ops.read"),
     ("GET", r"/api/semantics", "ops.read"),
-    ("POST", r"/api/semantics/route", "ops.read"),
+    ("POST", r"/api/semantics/route", "authenticated"),
     ("GET", r"/api/sessions", "sessions.read"),
-    ("GET", r"/api/tenants", "ops.read"),
+    ("GET", r"/api/tenants", "authenticated"),
     ("GET", r"/api/tool-grants", "grants.read"),
     ("POST", r"/api/tool-grants", "grants.request"),
     ("GET", r"/api/tool-grants/usage", "grants.read"),
@@ -100,6 +103,7 @@ LOW_PRIVILEGE_DENIED = [
     "/api/security",
     "/api/tool-grants",
     "/api/model-config",
+    "/api/policy",
 ]
 
 
@@ -109,7 +113,18 @@ def _agents() -> dict[str, LlmAgent]:
 
 def _app(roles: list[str], root: Path | None = None):
     registry = FileAgentRegistry(root / "registry") if root is not None else None
-    return build_console_app(_agents(), auth_token="secret", roles=roles, registry=registry)
+    policy_file = None
+    if root is not None:
+        policy = root / "policy.json"
+        policy.write_text(json.dumps({"version": "1", "bindings": []}), encoding="utf-8")
+        policy_file = str(policy)
+    return build_console_app(
+        _agents(),
+        auth_token="secret",
+        roles=roles,
+        registry=registry,
+        policy_file=policy_file,
+    )
 
 
 def _api_routes(app) -> list[tuple[str, str]]:
@@ -130,8 +145,8 @@ def _classified(method: str, path: str) -> bool:
     )
 
 
-def test_every_api_route_is_classified():
-    with TestClient(_app(["admin"])) as client:
+def test_every_api_route_is_classified(tmp_path):
+    with TestClient(_app(["admin"], tmp_path)) as client:
         routes = _api_routes(client.app)
 
     assert routes
@@ -139,8 +154,8 @@ def test_every_api_route_is_classified():
     assert missing == []
 
 
-def test_anonymous_is_rejected():
-    with TestClient(_app(["admin"])) as client:
+def test_anonymous_is_rejected(tmp_path):
+    with TestClient(_app(["admin"], tmp_path)) as client:
         routes = _api_routes(client.app)
         failures = []
         for method, path in routes:
@@ -152,8 +167,8 @@ def test_anonymous_is_rejected():
     assert failures == []
 
 
-def test_low_privilege_cannot_read_admin_panels():
-    with TestClient(_app(["requester"])) as client:
+def test_low_privilege_cannot_read_admin_panels(tmp_path):
+    with TestClient(_app(["requester"], tmp_path)) as client:
         for path in LOW_PRIVILEGE_DENIED:
             response = client.get(path, headers=AUTH)
             assert response.status_code == 403, path
@@ -174,14 +189,18 @@ def test_cross_tenant_reads_are_forbidden(tmp_path):
 def test_codeql_scans_typescript():
     workflow = (ROOT / ".github" / "workflows" / "codeql.yml").read_text(encoding="utf-8")
 
-    assert "javascript-typescript" in workflow
+    assert "matrix:" in workflow
+    assert "[python, javascript-typescript]" in workflow
+    assert "languages: ${{ matrix.language }}" in workflow
     assert '"web/**"' in workflow
 
 
 def test_ci_runs_npm_audit():
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
-    assert "npm audit" in workflow
+    assert "frontend-audit:" in workflow
+    assert "npm ci --prefix web --ignore-scripts" in workflow
+    assert "npm audit --prefix web" in workflow
     assert "--audit-level=high" in workflow
 
 
