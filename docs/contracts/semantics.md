@@ -89,3 +89,7 @@ MVP 不引入 RLS。存储不可用（坏 DSN、驱动缺失）统一抛 `Concep
 
 - `adk_agent.semantics` 依赖 `adk_agent.core`；`core` 不得反向依赖 `semantics`（`.importlinter` 的
   `core-isolation` 已把 `adk_agent.semantics` 列入 forbidden）。
+
+## 守护用例
+
+- `tests/test_semantics_model.py::test_scheme_rejects_cycle_in_broader`

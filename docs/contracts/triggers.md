@@ -53,3 +53,7 @@
 - `--webhook-token-env` 给出环境变量名；变量缺失或值短于 16 字符退出 1，不写存储。
 - 成功输出记录 JSON；webhook 记录只显示 `webhook_token_hash`。失败 stderr 输出原因并退出 1。
 - CLI 直接写存储，不产生审计，与现有管理命令一致。
+
+## 守护用例
+
+- `tests/test_triggers.py::test_schedule_requires_interval`

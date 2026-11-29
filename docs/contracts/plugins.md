@@ -40,3 +40,7 @@
 
 `examples/plugins/demo_plugin.py` 是一个只读示例：一个返回平台时间的工具，风险 L2
 （会被抬到 L3）。测试里用伪造的 entry point 代替安装。
+
+## 守护用例
+
+- `tests/test_plugins.py::test_api_mismatch_is_rejected`
