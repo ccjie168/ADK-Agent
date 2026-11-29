@@ -1,0 +1,59 @@
+SLICE-335 被动 DAST baseline（ADR-0052 切片 4）
+
+日期: 2026-11-30
+范围: 新增 `.github/workflows/dast.yml`、`tests/security/test_dast.py`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写 spec 与用例。实现前没有 DAST 工作流；补上后三条用例转绿。
+
+二、用例
+
+    $ python -m pytest tests/security/test_dast.py -q
+    3 passed
+
+- `test_zap_baseline_runs_nightly_against_the_demo`：每周计划 + 手动触发，先起
+  demo 并等 `/healthz`，再跑 `zap-baseline.py`，报告上传 artifact
+- `test_zap_image_is_digest_pinned`：`zaproxy:2.16.0@sha256:391f66...`
+- `test_dast_is_passive_only`：只用 baseline（`-I`），没有 full/API 主动扫描
+
+三、实现要点
+
+- 工作流装运行依赖、起 `adk-agent demo`（回环 8080），用 `--network host` 让 ZAP
+  容器访问回环地址。
+- 镜像按 digest 固定；baseline 只做被动检查，报告 `zap-report.html` 作为 artifact。
+- 本地用同一镜像扫过本机 demo：`FAIL-NEW: 0`、`WARN-NEW: 9`（缺失安全头、
+  Spectre 站点隔离等）、`PASS: 58`，`-I` 下退出 0；报告路径与工作流一致。
+- 不引入新的 Python/JS 依赖；不改变产品代码。
+
+四、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2667 passed, 106 skipped
+
+`--fast` 同样是 ALL PASS（2667 / 106）。
+
+五、限制
+
+- 只扫匿名可见的 demo 页面；登录后的 API 不在本 baseline 内。
+- 9 条 WARN 暂不阻塞（缺少 CSP、X-Content-Type-Options、Permissions-Policy、
+  frame 保护与站点隔离）；ADR-0052 的阻塞阈值只覆盖确定性 FAIL。
+- 工作流尚未在 GitHub 上真正跑过一次；本地等价扫描 0 FAIL。
+
+六、范围外
+
+- 主动扫描与登录态扫描。
+- 生产或多租户环境。
