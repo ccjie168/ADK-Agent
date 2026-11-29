@@ -194,11 +194,21 @@ async def instantiate(
     }
     for agent, data in built:
         key = (agent.name, template.version)
-        if key in published_versions and published_versions[key] != artifact_digest(data):
+        if key not in published_versions:
+            continue
+        if published_versions[key] != artifact_digest(data):
             raise ScenarioInstantiateConflict(
                 f"{tenant}/{agent.name}@{template.version} is already published "
                 "with a different artifact"
             )
+        if lifecycle is not None:
+            state = await lifecycle.get(tenant, agent.name, template.version)
+            if state.status == "retired":
+                raise ScenarioInstantiateConflict(
+                    f"{tenant}/{agent.name}@{template.version} is retired by an earlier "
+                    "instantiation; publish a new template version or clear its "
+                    "lifecycle state"
+                )
 
     for connector in template.connectors:
         await connectors.add(connector.to_spec(None))
@@ -219,28 +229,35 @@ async def instantiate(
     stored: InstantiatedScenario | None = None
 
     async def compensate() -> None:
-        """Retire what this run published, then drop the record if one was written."""
-        if lifecycle is not None:
-            after = await registry.list(tenant)
-            for agent in template.agents:
-                if (agent.name, template.version) in published_versions:
-                    continue
-                if not any(
-                    current.manifest.id == agent.name
-                    and current.manifest.version == template.version
-                    for current in after
-                ):
-                    continue
-                await lifecycle.set(
-                    tenant,
-                    agent.name,
-                    template.version,
-                    status="retired",
-                    changed_by="scenario_installer",
-                    reason=f"scenario {template.id}@{template.version} failed",
-                )
+        """Drop the record, and retire only a genuinely partial agent set.
+
+        When every template agent now exists in the registry the set is complete:
+        a retry republishes idempotently, fills in missing artifacts and writes
+        the record, so retiring would turn a transient failure into a permanent
+        one (retirement is terminal). A partial set is retired instead so no
+        half-live agents remain; such a version fails closed on retry.
+        """
         if stored is not None:
             await scenario_store.remove(tenant, template.id, template.version)
+        if lifecycle is None:
+            return
+        after = {
+            (record.manifest.id, record.manifest.version) for record in await registry.list(tenant)
+        }
+        ours = [(agent.name, template.version) for agent in template.agents]
+        if all(key in after for key in ours):
+            return
+        for name, version in ours:
+            if (name, version) not in after or (name, version) in published_versions:
+                continue
+            await lifecycle.set(
+                tenant,
+                name,
+                version,
+                status="retired",
+                changed_by="scenario_installer",
+                reason=f"scenario {template.id}@{template.version} failed",
+            )
 
     try:
         for agent in template.agents:

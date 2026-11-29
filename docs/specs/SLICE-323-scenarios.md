@@ -52,14 +52,17 @@
 - [ ] 未知模板报找不到 -> `test_unknown_template_is_reported`
 - [ ] 模板要求更高平台版本即拒绝 -> `test_template_requiring_a_newer_platform_is_rejected`
 - [ ] 已发布同版本且 artifact digest 相同即复用，不误报冲突 -> `test_instantiate_reuses_an_identical_existing_version`
-- [ ] artifact 存储写入失败时把已发布的退役 -> `test_instantiate_retires_agent_when_artifact_store_fails`
-- [ ] 记录写入失败时把已发布的退役 -> `test_instantiate_retires_agents_when_record_write_fails`
-- [ ] 审计失败时撤回记录并退役 -> `test_instantiate_retracts_record_when_audit_fails`
+- [ ] artifact 写入失败后重试能补完，agent 仍可用 -> `test_instantiate_retry_completes_after_an_artifact_failure`
+- [ ] 记录写入失败后重试能补完 -> `test_instantiate_retry_completes_after_a_record_failure`
+- [ ] 审计失败撤回记录，重试重新安装并补审计 -> `test_instantiate_retracts_record_when_audit_fails`
+- [ ] 部分发布失败退役后，重试明确报告 retired -> `test_instantiate_retry_after_a_partial_failure_reports_the_retired_version`
+- [ ] 已退役版本 fail-closed -> `test_instantiate_fails_closed_on_a_retired_version`
 - [ ] 记录存储 `list` 拒绝不安全租户 -> `test_scenario_store_list_rejects_unsafe_tenant`
 - [ ] 非 ADK 安全的 agent 名在加载期即拒绝 -> `test_template_rejects_non_adk_agent_name`
 - [ ] 模板声明 compose 不能授予的工具即拒绝 -> `test_template_rejects_tools_compose_cannot_grant`
 - [ ] CLI 存储错误退出 1 且无 traceback -> `test_cli_scenario_instantiate_reports_store_errors`
 - [ ] CLI 接受 `--lifecycle-dir` -> `test_cli_scenario_instantiate_accepts_lifecycle_dir`
+- [ ] CLI 真的读取 `--lifecycle-dir` -> `test_cli_scenario_instantiate_reads_lifecycle_dir`
 - [ ] `--full` 门禁通过
 
 ## 反例

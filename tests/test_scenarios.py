@@ -15,6 +15,7 @@ from adk_agent.registry import FileAgentRegistry, FileArtifactStore, FileConnect
 from adk_agent.registry.scenarios import FileScenarioStore, ScenarioConflict
 from adk_agent.registry.terminology import FileConceptSchemeStore
 from adk_agent.scenarios import (
+    ScenarioInstantiateConflict,
     ScenarioTemplate,
     instantiate,
     load_template,
@@ -498,11 +499,17 @@ def test_instantiate_reuses_an_identical_existing_version(tmp_path):
     assert len(asyncio.run(stores.registry.list("acme"))) == 1
 
 
-def test_instantiate_retires_agent_when_artifact_store_fails(tmp_path):
+def _lifecycle(tmp_path):
+    from adk_agent.registry import FileAgentLifecycleStore
+
+    return FileAgentLifecycleStore(tmp_path / "lifecycle")
+
+
+def test_instantiate_retry_completes_after_an_artifact_failure(tmp_path):
     template = load_template(_TEMPLATES, "support-ticket")
     key = _key(tmp_path)[0]
     stores = _Stores(tmp_path)
-    lifecycle = _LifecycleSpy()
+    lifecycle = _lifecycle(tmp_path)
 
     with pytest.raises(RuntimeError):
         _run_instantiate(
@@ -513,17 +520,26 @@ def test_instantiate_retires_agent_when_artifact_store_fails(tmp_path):
             lifecycle=lifecycle,
         )
 
-    assert lifecycle.calls == [("support_triage", "retired")]
+    # The agent set is complete, so compensation keeps it usable and a retry
+    # fills in the missing artifact and the record.
+    state = asyncio.run(lifecycle.get("acme", "support_triage", "1.0.0"))
+    assert state.status == "published"
     assert asyncio.run(stores.scenarios.list("acme")) == []
 
+    record = _run_instantiate(stores, template, key, lifecycle=lifecycle)
 
-def test_instantiate_retires_agents_when_record_write_fails(tmp_path):
+    state = asyncio.run(lifecycle.get("acme", "support_triage", "1.0.0"))
+    assert state.status == "published"
+    assert asyncio.run(stores.scenarios.list("acme")) == [record]
+
+
+def test_instantiate_retry_completes_after_a_record_failure(tmp_path):
     from adk_agent.registry.scenarios import ScenarioStoreUnavailable
 
     template = load_template(_TEMPLATES, "support-ticket")
     key = _key(tmp_path)[0]
     stores = _Stores(tmp_path)
-    lifecycle = _LifecycleSpy()
+    lifecycle = _lifecycle(tmp_path)
 
     with pytest.raises(ScenarioStoreUnavailable):
         _run_instantiate(
@@ -534,19 +550,79 @@ def test_instantiate_retires_agents_when_record_write_fails(tmp_path):
             lifecycle=lifecycle,
         )
 
-    assert lifecycle.calls == [("support_triage", "retired")]
+    record = _run_instantiate(stores, template, key, lifecycle=lifecycle)
+
+    state = asyncio.run(lifecycle.get("acme", "support_triage", "1.0.0"))
+    assert state.status == "published"
+    assert asyncio.run(stores.scenarios.list("acme")) == [record]
 
 
 def test_instantiate_retracts_record_when_audit_fails(tmp_path):
     template = load_template(_TEMPLATES, "support-ticket")
     key = _key(tmp_path)[0]
     stores = _Stores(tmp_path)
-    lifecycle = _LifecycleSpy()
+    lifecycle = _lifecycle(tmp_path)
 
     with pytest.raises(RuntimeError, match="audit is down"):
         _run_instantiate(stores, template, key, audit=_ExplodingSink(), lifecycle=lifecycle)
 
-    assert lifecycle.calls == [("support_triage", "retired")]
+    assert asyncio.run(stores.scenarios.list("acme")) == []
+    record = _run_instantiate(stores, template, key, lifecycle=lifecycle)
+    assert asyncio.run(stores.scenarios.list("acme")) == [record]
+
+
+def test_instantiate_retry_after_a_partial_failure_reports_the_retired_version(tmp_path):
+    from adk_agent.registry import RegistryConflict
+
+    raw = _raw()
+    raw["agents"].append(
+        {"name": "support_escalation", "instruction": "升级处理。", "tools": ["ping"]}
+    )
+    raw["plan"]["steps"].append(
+        {"id": "escalate", "agent": "support_escalation", "depends_on": ["reply"]}
+    )
+    template = ScenarioTemplate.model_validate(raw)
+    key = _key(tmp_path)[0]
+    stores = _Stores(tmp_path)
+    lifecycle = _lifecycle(tmp_path)
+
+    with pytest.raises(RegistryConflict):
+        _run_instantiate(
+            stores,
+            template,
+            key,
+            lifecycle=lifecycle,
+            registry=_SecondPublishFails(stores.registry),
+        )
+
+    state = asyncio.run(lifecycle.get("acme", "support_triage", "1.0.0"))
+    assert state.status == "retired"
+    assert asyncio.run(stores.scenarios.list("acme")) == []
+
+    with pytest.raises(ScenarioInstantiateConflict, match="retired"):
+        _run_instantiate(stores, template, key, lifecycle=lifecycle)
+
+
+def test_instantiate_fails_closed_on_a_retired_version(tmp_path):
+    template = load_template(_TEMPLATES, "support-ticket")
+    key = _key(tmp_path)[0]
+    stores = _Stores(tmp_path)
+    lifecycle = _lifecycle(tmp_path)
+    first = _run_instantiate(stores, template, key, lifecycle=lifecycle)
+    asyncio.run(
+        lifecycle.set(
+            "acme",
+            "support_triage",
+            "1.0.0",
+            status="retired",
+            changed_by="ops",
+            reason="maintenance",
+        )
+    )
+    asyncio.run(stores.scenarios.remove("acme", first.template_id, first.template_version))
+
+    with pytest.raises(ScenarioInstantiateConflict, match="retired"):
+        _run_instantiate(stores, template, key, lifecycle=lifecycle)
     assert asyncio.run(stores.scenarios.list("acme")) == []
 
 
@@ -618,6 +694,64 @@ def test_cli_scenario_instantiate_reports_store_errors(tmp_path, capsys, monkeyp
     err = capsys.readouterr().err
     assert "scenario failed:" in err
     assert "Traceback" not in err
+
+
+@needs_crypto
+def test_cli_scenario_instantiate_reads_lifecycle_dir(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("ARTIFACT_URL", raising=False)
+    monkeypatch.setenv("ADK_AGENT_MODEL", "gemini:gemini-2.5-pro")
+    _, key_path = _key(tmp_path)
+    lifecycle_dir = tmp_path / "lifecycle"
+    argv = [
+        "scenario",
+        "instantiate",
+        "support-ticket",
+        "--tenant",
+        "acme",
+        "--templates-dir",
+        str(_TEMPLATES),
+        "--registry",
+        str(tmp_path / "registry"),
+        "--artifact-dir",
+        str(tmp_path / "artifacts"),
+        "--key",
+        str(key_path),
+        "--key-id",
+        "publisher-1",
+        "--builder-key",
+        str(key_path),
+        "--builder-key-id",
+        "builder-1",
+        "--connectors-dir",
+        str(tmp_path / "connectors"),
+        "--terminology-dir",
+        str(tmp_path / "terminology"),
+        "--scenarios-dir",
+        str(tmp_path / "scenarios"),
+        "--lifecycle-dir",
+        str(lifecycle_dir),
+    ]
+    from adk_agent.cli import main
+    from adk_agent.registry import FileAgentLifecycleStore
+
+    main(argv)
+    capsys.readouterr()
+    asyncio.run(
+        FileAgentLifecycleStore(lifecycle_dir).set(
+            "acme",
+            "support_triage",
+            "1.0.0",
+            status="retired",
+            changed_by="ops",
+            reason="maintenance",
+        )
+    )
+    (tmp_path / "scenarios" / "acme" / "support-ticket" / "1.0.0.json").unlink()
+
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+    assert exc.value.code == 1
+    assert "retired" in capsys.readouterr().err
 
 
 def test_cli_scenario_instantiate_accepts_lifecycle_dir(capsys):

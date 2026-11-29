@@ -5,7 +5,7 @@ SLICE-323 场景模板与实例化（ADR-0048 切片 1）
       `cli.py`（`scenario list|instantiate`）、`compose/__init__.py`（导出
       `COMPOSE_TOOLS`）、`templates/scenarios/`（两个内置模板，新）、
       `docs/contracts/scenarios.md`（新）、`docs/contracts/connectors.md`（补占位说明）、
-      新增 28 条用例
+      新增 31 条用例
 
 一、红绿说明
 
@@ -18,8 +18,8 @@ SLICE-323 场景模板与实例化（ADR-0048 切片 1）
 二、用例
 
     $ python -m pytest tests/test_scenarios.py -q
-    ............................                                     [100%]
-    28 passed in 2.50s
+    ...............................                                  [100%]
+    31 passed in 2.74s
 
 模板校验：
 - `test_template_rejects_real_credentials`：`auth_ref` 不是 `secret://`
@@ -45,10 +45,14 @@ SLICE-323 场景模板与实例化（ADR-0048 切片 1）
 - `test_instantiate_is_tenant_scoped`：两个租户各一条记录
 - `test_instantiate_retires_agents_when_publish_fails`：发布中途失败把已发布的退役
 - `test_instantiate_reuses_an_identical_existing_version`：同版本同 digest 不误报冲突
-- `test_instantiate_retires_agent_when_artifact_store_fails`：`publish` 之后 artifact
-  写入失败也退役
-- `test_instantiate_retires_agents_when_record_write_fails`：记录写入失败也退役
-- `test_instantiate_retracts_record_when_audit_fails`：审计失败撤回记录并退役
+- `test_instantiate_retry_completes_after_an_artifact_failure`：artifact 写入失败后
+  重试补完工件与记录，agent 仍可加载
+- `test_instantiate_retry_completes_after_a_record_failure`：记录写入失败后重试补完
+- `test_instantiate_retracts_record_when_audit_fails`：审计失败撤回记录，重试重新
+  安装并补审计
+- `test_instantiate_retry_after_a_partial_failure_reports_the_retired_version`：
+  部分发布失败退役后，重试明确报 retired
+- `test_instantiate_fails_closed_on_a_retired_version`：已退役版本 fail-closed
 - `test_scenario_store_conflict_on_new_definition`：同键不同内容报 `ScenarioConflict`
 - `test_scenario_store_list_rejects_unsafe_tenant`：`list` 不接受越界租户
 
@@ -58,6 +62,8 @@ CLI：
 - `test_cli_scenario_instantiate_reports_store_errors`：存储错误退出 1、带
   `scenario failed:` 前缀、无 traceback
 - `test_cli_scenario_instantiate_accepts_lifecycle_dir`：`--lifecycle-dir` 在帮助里
+- `test_cli_scenario_instantiate_reads_lifecycle_dir`：CLI 真的从该目录读 retired
+  状态并 fail-closed
 
 三、实现要点
 
@@ -72,10 +78,10 @@ CLI：
 - `instantiate` 顺序：构建工件并算 digest -> 预检注册表（比较 **artifact** digest，
   同 digest 视为就绪）-> 登记连接器占位 -> 导入术语表 -> 逐个 `compose_and_publish`
   -> 写记录 -> 审计。
-- 回滚：第 5、6 步任一步失败都补偿——用注册表重列出判定“本次新发布”的 agent 并置
-  `retired`（因此 `publish` 之后 artifact 写入失败也算），已写出的记录用
-  `remove` 撤回（审计失败同样撤回）；补偿自身失败时报 `ScenarioError`，原因里带原始
-  异常类型。
+- 回滚分两种：失败后本模板 agent 已全部在注册表里时，只撤回记录、不退役——重试复读
+  同 digest 版本、补齐工件与记录、补发审计，瞬时故障可恢复；不齐时把本次新发布的
+  agent 置 `retired`，不留半活 agent。预检对 `retired` 版本 fail-closed。补偿自身
+  失败时报 `ScenarioError`，原因里带原始异常类型。
 
 四、与 ADR 的顺序偏差与取舍（如实记录）
 
@@ -136,6 +142,23 @@ CLI：
 首轮 `--full` 另有 sast 步失败：bandit B105 把 `_SECRET_REF = r"^secret://"` 当硬编码
 密码。它是 URI scheme 正则；按仓库既有写法加 `# nosec B105` 并注明原因。
 
+第二轮验证 REJECT：补偿把 agent 置为 `retired`（终态），而重试的预检只看 artifact
+digest，于是复用 retired 版本、写出“已安装”记录并补审计，agent 却永远无法加载
+（用真实 `FileAgentLifecycleStore` 的探针复现）。修正：
+
+- 补偿改为两种情形：失败后本模板 agent 集合齐全（artifact/记录/审计失败）时只撤
+  记录、不退役，重试补齐缺口即可恢复；集合不齐（发布中途失败）才退役，避免半活
+  agent。
+- 预检补 lifecycle 检查：同 digest 但已 `retired` 的版本一律
+  `ScenarioInstantiateConflict`，不写记录。
+- 新增 3 条真实 lifecycle 用例（`test_instantiate_retry_completes_after_an_artifact
+  _failure`、`test_instantiate_retry_completes_after_a_record_failure`、
+  `test_instantiate_retry_after_a_partial_failure_reports_the_retired_version`、
+  `test_instantiate_fails_closed_on_a_retired_version`）与一条 CLI 读取
+  `--lifecycle-dir` 的用例；原先用 spy 的三条改用真实 lifecycle 存储，因此能发现
+  “重试后仍 retired”。
+- 契约与本节删掉“重试总会重新安装”的绝对说法，改成上述两种情形。
+
 七、门禁
 
     $ python scripts/check.py --full
@@ -151,7 +174,7 @@ CLI：
     ALL PASS
 
     $ python -m pytest -q
-    2560 passed, 106 skipped
+    2563 passed, 106 skipped
 
 八、限制
 
@@ -162,6 +185,12 @@ CLI：
   （0048-3 手册要写清，届时补 API/CLI）。
 - 模板目录里的坏文件会让 `scenario list` 整体失败（fail-closed），不逐文件跳过。
 - 模板校验的错误信息不指明字段，排错要对照契约（换取不泄露误填的密钥）。
+- 部分发布失败后退役的版本是终态：恢复只能提升模板版本，或由运维手工清掉该版本的
+  生命周期状态文件；没有自动“取消退役”入口。
+- 审计 sink 若“先落盘再抛错”，补偿撤记录后会残留一条 `scenario.instantiated`
+  事件，重试再写一条；边界情形，未自动处理。
+- agent 安全名正则在 `core/scenarios.py` 与 `compose/__init__.py` 各有一份相同字面
+  量，没有一致性用例，存在漂移风险。
 - 预先存在、manifest 相同但没有 artifact 的记录按冲突处理（无法比较 artifact
   digest，fail-closed）。
 

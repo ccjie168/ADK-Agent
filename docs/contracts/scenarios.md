@@ -89,12 +89,19 @@ version)`：
 5. 用 `compose_and_publish` 逐个发布 agent。
 6. 写实例化记录并发 `scenario.instantiated` 审计。
 
-第 5、6 步任一步失败时都会补偿：调用方给出 lifecycle 存储的话，本次新发布的
-agent 被置为 `retired`（用注册表重列出判定"本次新发布"，因此
-`compose_and_publish` 在 `publish` 之后、artifact 写入时失败也算）；已写出的记录
-被删除（`FileScenarioStore.remove`，只供实例化回滚使用，不让下一次调用拿到半成品
-记录）。审计写入失败按失败处理：记录撤回、agent 退役、错误照常抛出，重试会重新
-安装并重新审计。没有给出 lifecycle 时只做记录撤回，不给顺序之外的保证。
+失败时补偿分两种情形，取决于失败后注册表里这个模板的 agent 是否齐全：
+
+- **齐全**（例如 artifact 写入、记录写入、审计失败，此时 registry 记录都已写出）：
+  只撤回已写出的记录，不退役 agent。重试会复读这些版本（artifact digest 相同即
+  复用）、补齐工件与记录并补发审计，瞬时故障因此可恢复。
+- **不齐**（例如第二个 agent 发布失败）：把本次新发布的 agent 置为 `retired`，不
+  留半活 agent。`retired` 是终态，重试会在预检处 fail-closed 报
+  `... is retired by an earlier instantiation`；恢复办法是提升模板版本，由运维
+  手工清理该版本的生命周期状态文件。
+
+预检对已存在的同 artifact digest 版本还会检查 lifecycle：`retired` 一律拒绝，不会
+写出"已安装"的记录。已写出的记录在补偿时用 `FileScenarioStore.remove` 删除（只供
+实例化回滚使用）。
 
 已登记的连接器占位与术语表不回收：它们按定义幂等，重跑即可复用。
 
