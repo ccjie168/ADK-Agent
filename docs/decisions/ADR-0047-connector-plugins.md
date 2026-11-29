@@ -31,10 +31,10 @@
    启动时 `list_tools`，把每个 MCP 工具按 `<connector-id>.<tool>` 名字注册进工具目录与
    网关；调用经同一套审批与审计。出站地址必须过 `check_url` 的 host 白名单；
    连接器的密钥仍只用 `secret://` 引用。MCP 工具名冲突时拒绝注册并记审计。
-3. **插件入口**。定义 `adk_agent.plugins` entry point 组，`adk_agent.plugins_api`
-   常量 =1。插件可提供：连接器适配器（新的 `kind` 执行方式）、工具源工厂、compose
+3. **插件入口**。定义 `adk_agent.plugins` entry point 组，插件以自己的 `api` 属性声明版本，平台常量
+   `adk_agent.core.plugins.PLUGINS_API` =1。插件可提供：连接器适配器（新的 `kind` 执行方式）、工具源工厂、compose
    模板。加载在进程启动时进行：任一插件抛错只记一条审计并跳过，不阻断启动；
-   `plugins_api` 不匹配时拒绝加载并记录原因。插件在进程内执行，不获得额外信任：
+   `api` 属性与 `PLUGINS_API` 不匹配时拒绝加载并记录原因。插件在进程内执行，不获得额外信任：
    它产出的工具默认 L3（需审批），只能用调用方声明的 `secret://` 引用。
 4. **契约先行**。`docs/contracts/connectors.md`（新）与
    `docs/contracts/plugins.md`（新）先定字段；工具目录的 `source` 增加 `mcp`。
@@ -45,7 +45,7 @@
    超上限、非法文档三种反例）。
 2. **0047-2 MCP 连接器**：适配层 MCP 客户端、启动探测、工具注册与前缀、审批与审计、
    出站白名单测试。
-3. **0047-3 插件入口**：entry point 加载、`plugins_api` 校验、失败审计、插件契约与
+3. **0047-3 插件入口**：entry point 加载、`api`/`PLUGINS_API` 校验、失败审计、插件契约与
    示例插件（只读 demo）、手册章节。
 
 ## 后果
