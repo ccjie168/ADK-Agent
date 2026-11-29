@@ -2,7 +2,7 @@
 
 更新日期: 2026-11-30
 分支: master（工作区干净，只留本地工具目录未跟踪）
-最新提交: `a93279a` ci: add the nightly passive DAST baseline (SLICE-335) (#424)
+最新提交: `e378a94` docs: record SLICE-335, ADR-0052 completion and the full acceptance (prove 14/14) (#425)
 状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）。
 
 ## 本次暂停交接
@@ -16,6 +16,16 @@
 - ADR-0035（向量后端）已于 2026-11-20 会话确认 Accepted：Postgres + pgvector、embedding 复用 LiteLLM 通道、模型与维度由部署配置决定。slice 1-5 全部交付（pgvector 表与 RLS 检索、embedding 端口与带预算的网关、摄取管线、`PgVectorRagService` 检索、运维手册）；四个 live 用例需 `TEST_POSTGRES_URL`，pgvector SQL 与真实 LiteLLM embedding 调用尚未联网验证（运维验收项）。
 - 后续（M6 之外）: ADR-0031、ADR-0033、ADR-0035、ADR-0036、ADR-0037 全部交付；RAG 摄取与检索已由 SLICE-194/195 接到 CLI，运行时预取与审计由 SLICE-197/198 交付，控制台与触发接线由 SLICE-199 交付。ADR-0037（审计链按存储内容哈希）由 SLICE-201 到 203 交付。已接受 ADR 的缺口清单只剩第 16 条列出的既有小项。
 - 恢复顺序: 读 `CLAUDE.md`、`docs/specs/ROADMAP.md`、本文件，跑 `./.venv/Scripts/python.exe scripts/check.py --fast`，再从缺口清单挑一项。
+
+## 切片状态标记
+
+缺口清单与交接里的条目可用这些状态开头，后面必须跟一句原因与解冻条件：
+
+- `blocked`: 依赖外部条件（用户决策、凭据、上游缺陷），写明阻塞项与解冻条件。
+- `needs-spec`: 已识别但 spec 未写或未确认，不能开工。
+- `needs-reverify`: 实现或修复后还没通过独立只读验证，不能合并。
+
+没有标记的条目按正常待办处理。
 
 ## 一句话
 
@@ -1054,8 +1064,15 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         全量验收：2026-11-30 在 `a93279a` 跑 `scripts/prove_it_works.py`，14/14 PASS
         （`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2），证据
         `docs/evidence/prove-2026-11-30.txt`。
-        下一步：ADR 队列为空；先做用户已确认的四项流程文档补丁（档位、spec 风险级字段、
-        PROGRESS 失败态、契约守卫用例标注），其余从 ROADMAP 候选与缺口清单选。
+        下一步：ADR 队列为空；四项流程文档补丁的文档部分由 SLICE-336 落地，剩余契约
+        守卫用例标注与 `check_specs.py` 校验另起一个 micro 切片；其余从 ROADMAP 候选
+        与缺口清单选。
+      - SLICE-336 流程文档三档与失败态（docs-only，#426）：`slice-checklist.md` 写入
+        `docs-only`/`micro`/`full` 三档与豁免边界（门禁、精确 add、独立验证、
+        PROGRESS 记录永不豁免），
+        `docs/specs/_template.md` 增加 `风险级别` 字段与 high 档的 STRIDE/数据流图要求，
+        本文件增加 `blocked`/`needs-spec`/`needs-reverify` 状态定义。契约章节的守护用例
+        标注与 `check_specs.py` 校验另起一个 micro 切片。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
