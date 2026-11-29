@@ -931,6 +931,22 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         部分发布失败退役后只能提升模板版本恢复；`core` 与 `compose` 各有一份 agent
         名正则；审计 sink 先落盘再抛错的边界未处理。
         下一步：0048-2（业务视图：`/api/scenarios` 与控制台页面）。
+      - SLICE-324 场景业务视图（ADR-0048 切片 2）~~已合并 `4fcb48a`~~（#394）：
+        `console --scenarios-dir [--scenarios-templates-dir]` 开启
+        `GET /api/scenarios`（`runs.read`：模板 + 本租户记录 + 连接器就绪
+        `ready`/`pending`/`missing`）与 `POST /api/scenarios/{id}/instantiate`
+        （`registry.compose`，用控制台 compose 密钥）；Vue `/scenarios` 业务视图、
+        「试运行」跳 `/chat?agent=&text=` 预填、「查看记录」跳 `/audit?template=`
+        按模板过滤；只读角色看不到安装/记录按钮。19 条用例。
+        **四轮验证**（首轮 REJECT：非法租户 500、HTTP 连接器就绪恒 missing，另有
+        非法 JSON 体与回滚错误码两个 N；二轮 REJECT：审计过滤横幅写成 v-else-if 吞掉
+        事件列表、130 字符租户仍 500；三轮 PASS；CodeQL 新增 6 条告警由请求体租户
+        taint 引起，补租户校验与去日志插值后 6 条全部 fixed）。门禁 2582/106。
+        证据 `docs/evidence/SLICE-324-scenarios-view.txt`，截图
+        `docs/evidence/ui/SLICE-324-*.png`。
+        后续项：实例化请求体里 130 字符租户返回 `scenario_invalid` 而不是
+        `unsafe_tenant`（GET 是后者）；前端仍是源码检查，没有渲染层测试。
+        下一步：0048-3（手册与合同审阅模板接入 OpenAPI 导入）。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
