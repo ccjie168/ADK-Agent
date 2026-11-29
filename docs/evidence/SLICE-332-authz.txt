@@ -1,0 +1,84 @@
+SLICE-332 鉴权矩阵与前端扫描（ADR-0052 切片 1）
+
+日期: 2026-11-30
+范围: 新增 `tests/security/test_authz_matrix.py`、`.github/workflows/codeql.yml`
+      （JS/TS 矩阵）、`.github/workflows/ci.yml`（前端依赖审计）、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写 spec 与用例。实现前没有鉴权矩阵、CodeQL 只分析 Python、CI 没有 npm audit；
+6 条用例红。实现后转绿。
+
+二、用例
+
+    $ python -m pytest tests/security/test_authz_matrix.py -q
+    6 passed in 2.76s
+
+新增：
+
+- `test_every_api_route_is_classified`：从 FastAPI 路由表枚举全部 `/api/*` 方法，
+  每条必须命中矩阵规则，新增路由漏登记即失败
+- `test_anonymous_is_rejected`：对每条路由发无 token 请求，全部 401
+- `test_low_privilege_cannot_read_admin_panels`：基础角色读角色/用户/凭据/审计/
+  连接器/注册表/工具/安全/授权/模型配置全部 403 `forbidden`，`/api/me` 与
+  `/api/runs` 正常
+- `test_cross_tenant_reads_are_forbidden`：`operator` 带 `?tenant=other` 读注册表
+  返回 403 `tenant_forbidden`
+- `test_codeql_scans_typescript`：CodeQL 工作流含 `javascript-typescript` 矩阵并覆盖
+  `web/**`
+- `test_ci_runs_npm_audit`：CI 运行 `npm audit --audit-level=high`
+
+三、实现要点
+
+- 矩阵是方法+路径正则到能力的常量；分类用例拿它反向校验真实路由表，避免新增端点
+  绕过。
+- 匿名与低权限用例使用真实 `build_console_app` 与 TestClient，走同一鉴权中间件与
+  能力检查，不复制服务端逻辑。
+- CodeQL 改为 `python` 与 `javascript-typescript` 两语言矩阵，路径过滤增加 `web/**`
+  与前端 lockfile。
+- CI 新增 `frontend-audit` job：`npm ci --prefix web --ignore-scripts` 后
+  `npm audit --prefix web --registry=https://registry.npmjs.org --audit-level=high`。
+  本地镜像 `npm audit` 端点不可用，已用公共 registry 跑出 0 个 high/critical。
+
+四、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2643 passed, 106 skipped
+
+`--fast` 同样是 ALL PASS（2643 / 106）。
+
+五、验证修正（首轮 REJECT）
+
+- **B1（条件路由漏登记且用例假绿）**：默认 app 不注册 `/api/policy`，分类用例只枚举
+  默认路由。现在分类与匿名用例都构造带 `policy_file` 的 app，矩阵补
+  `GET/PUT /api/policy`，低权限用例也覆盖它。新增条件路由仍会因未登记而失败。
+- **S1（矩阵能力与服务端不一致）**：7 条路由的能力列与实际 handler 对齐：
+  `/api/agents`、`/api/tenants`、`/api/ask-ai`、`/api/connector-requests`（POST）、
+  `/api/semantics/route` 标为 `authenticated`（服务端无显式能力检查，租户过滤仍在）；
+  `/api/compose/templates` 与 `/api/compose/preview` 改为 `registry.publish`。
+- **N1（CI 断言过弱）**：CodeQL 用例改为断言矩阵、语言行与 `languages: ${{ matrix.language }}`；
+  CI 用例改为断言 `frontend-audit` job 与两条 `--prefix web` 命令。
+
+六、限制
+
+- 矩阵覆盖的是认证与能力门控；跨租户只抽样了注册表读，其余租户过滤仍靠既有用例。
+- `npm audit` 只拦 high/critical，低危与 moderate 不阻塞。
+- CodeQL JS 对 Vue 单文件组件的抽取深度取决于官方支持，报告里可能只有部分片段。
+
+七、范围外
+
+- 0052-2 Agent 对抗性回归。
+- 0052-3 平台扫描与依赖更新。
+- 0052-4 被动 DAST baseline。
