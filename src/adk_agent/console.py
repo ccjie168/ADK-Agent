@@ -4934,6 +4934,129 @@ def build_console_app(
             return JSONResponse({"error": "scenario_instantiate_failed"}, status_code=503)
         return JSONResponse(record.model_dump(mode="json"))
 
+    @app.post("/api/scenarios/{scenario_id}/connectors/{connector_id}/provision")
+    async def provision_scenario_connector(
+        scenario_id: str, connector_id: str, request: Request
+    ) -> Any:
+        from .core.connectors import ConnectorNotFound
+        from .core.credentials import CredentialBinding, parse_credential_ref
+        from .registry.credentials import CredentialConflict, CredentialStoreError
+        from .scenarios import ScenarioError, ScenarioNotFound, load_template
+        from .secretstore import KeyBackendError, credential_aad, load_key_backend
+
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "registry.compose")
+        if denied is not None:
+            return denied
+        if scenarios is None or not scenario_templates:
+            return JSONResponse({"error": "scenarios_not_configured"}, status_code=404)
+        if connectors is None:
+            return JSONResponse({"error": "connectors_not_configured"}, status_code=404)
+        if credentials is None:
+            return JSONResponse({"error": "credentials_not_configured"}, status_code=404)
+        if not hasattr(connectors, "enable"):
+            return JSONResponse({"error": "connector_store_unavailable"}, status_code=503)
+        raw = await request.body()
+        try:
+            body = json.loads(raw) if raw.strip() else None
+        except ValueError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        secret = body.get("secret") if isinstance(body, dict) else None
+        if (
+            not isinstance(secret, str)
+            or not secret
+            or "\r" in secret
+            or "\n" in secret
+            or len(secret) > 4096
+        ):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        try:
+            template = load_template(scenario_templates, scenario_id)
+        except ScenarioNotFound:
+            return JSONResponse({"error": "scenario_not_found"}, status_code=404)
+        except ScenarioError:
+            return JSONResponse({"error": "scenario_invalid"}, status_code=400)
+        declaration = next(
+            (item for item in template.connectors if item.connector_id == connector_id), None
+        )
+        if (
+            declaration is None
+            or declaration.auth_ref is None
+            or "{tenant}" in declaration.auth_ref
+        ):
+            return JSONResponse({"error": "invalid_connector"}, status_code=400)
+        try:
+            ref_tenant, ref_name = parse_credential_ref(declaration.auth_ref)
+        except ValueError:
+            return JSONResponse({"error": "invalid_connector"}, status_code=400)
+        try:
+            backend = load_key_backend()
+        except KeyBackendError:
+            logger.exception("scenario provision: key backend is invalid")
+            return JSONResponse({"error": "secret_backend_unavailable"}, status_code=503)
+        if backend is None:
+            return JSONResponse({"error": "secret_backend_unavailable"}, status_code=503)
+        try:
+            wrapped = backend.wrap(secret.encode("utf-8"), credential_aad(ref_tenant, ref_name))
+            key_id = backend.current_key_id()
+        except Exception:  # noqa: BLE001
+            logger.exception("scenario provision: wrapping failed")
+            return JSONResponse({"error": "secret_backend_unavailable"}, status_code=503)
+        try:
+            existing = await credentials.get(ref_tenant, ref_name)
+            if existing is None:
+                await credentials.add(
+                    CredentialBinding(
+                        credential_id=ref_name,
+                        tenant=ref_tenant,
+                        secret_ref=declaration.auth_ref,
+                        description=f"scenario {template.id}",
+                        created_by="scenario_provision",
+                        created_at=datetime.now(timezone.utc),
+                        wrapped_secret=wrapped,
+                        secret_key_id=key_id,
+                        secret_version=1,
+                    )
+                )
+            elif existing.secret_ref != declaration.auth_ref:
+                return JSONResponse({"error": "credential_conflict"}, status_code=409)
+            else:
+                await credentials.replace_wrapped(ref_tenant, ref_name, wrapped, key_id)
+        except CredentialConflict:
+            return JSONResponse({"error": "credential_conflict"}, status_code=409)
+        except CredentialStoreError:
+            logger.exception("scenario provision: credential store failed")
+            return JSONResponse({"error": "credential_store_unavailable"}, status_code=503)
+        try:
+            spec = await connectors.enable(
+                connector_id, auth_ref=declaration.auth_ref, by="console"
+            )
+        except ConnectorNotFound:
+            return JSONResponse({"error": "connector_not_found"}, status_code=404)
+        except ValueError:
+            return JSONResponse({"error": "invalid_connector"}, status_code=400)
+        except Exception:  # noqa: BLE001
+            logger.exception("scenario provision: enabling failed")
+            return JSONResponse({"error": "connector_store_unavailable"}, status_code=503)
+        await audit.emit(
+            AuditEvent(
+                event_id=uuid.uuid4().hex,
+                run_id=uuid.uuid4().hex,
+                trace_id=_trace_id(request),
+                tenant=caller.tenant,
+                principal=caller,
+                agent_ref=dev_agent_ref("scenario_provision"),
+                action="connector.provision",
+                target=f"{ref_tenant}/{connector_id}",
+                status="ok" if spec.enabled else "error",
+                secret_ref=declaration.auth_ref,
+                timestamp=datetime.now(timezone.utc),
+            )
+        )
+        return JSONResponse(
+            {"connector_id": connector_id, "state": "ready" if spec.enabled else "pending"}
+        )
+
     @app.get("/api/tools")
     async def list_tools(request: Request, tenant: str | None = None) -> Any:
         caller = _principal_for(request)

@@ -1,0 +1,101 @@
+SLICE-326 场景向导与连接器一键配置（ADR-0050 切片 1）
+
+日期: 2026-11-29
+范围: `console.py`（`POST /api/scenarios/{id}/connectors/{connector_id}/provision`）、
+      `web/src/views/ScenariosView.vue`（三步向导）、`web/dist/`（重建）、
+      `docs/contracts/scenarios.md`（provision 一节）、新增 11 条用例
+      （8 后端 + 3 前端源码/产物检查）
+
+一、红绿说明
+
+先写 spec 与契约，再写用例：实现前控制台没有 provision 端点、场景页没有「开始使用」
+向导，后端用例 404、前端用例与 dist 断言失败；实现后逐条转绿。
+
+二、用例
+
+    $ python -m pytest tests/test_console_scenario_provision.py \
+        tests/test_console_vue_scenarios.py tests/test_console_scenarios.py \
+        tests/test_scenarios.py -q
+    .................................................................. [100%]
+    66 passed in 3.98s
+
+新增：
+
+- `test_provision_writes_binding_and_enables`：一个请求写加密凭据绑定并启用连接器；
+  审计 `connector.provision` 的 `target`/`secret_ref` 正确，审计里没有密钥值
+- `test_provision_is_idempotent_and_rotates_secret`：重复提交替换密文、绑定保持启用
+- `test_provision_unknown_connector`：模板里没有的连接器 400 `invalid_connector`
+- `test_provision_requires_a_secret_reference`：模板连接器没有 `secret://` 引用 400
+- `test_provision_rejects_empty_secret`：空密钥与含换行的密钥 400 `invalid_request`
+- `test_provision_requires_compose`：非 `registry.compose` 角色 403
+- `test_provision_without_key_backend`：没有 `ADK_SECRET_KEKS`/Vault 时 503
+  `secret_backend_unavailable`
+- `test_provision_does_not_enable_when_binding_fails`：凭据写失败返回 503 且连接器
+  仍是禁用状态（先写绑定、后启用的顺序被用例锁住）
+- `test_scenarios_view_has_three_step_wizard`：视图含「开始使用 / 1. 安装 / 2. 填密钥 /
+  3. 试运行」与能力门控
+- `test_scenarios_view_calls_provision`：密码输入框、`/provision` 调用、成功后刷新
+- `test_scenarios_wizard_dist_built`：重建后的 `web/dist` 含向导文案与端点
+
+三、实现要点
+
+- 端点能力 `registry.compose`；请求体 `{"secret": ...}`（非空、单行、≤4096）。
+- 从模板声明取 `auth_ref`（必须 `secret://`、不含 `{tenant}`），引用租户段与引用名
+  分别作为凭据绑定租户与凭据 id，用户不填写。
+- 用控制台进程的密钥后端（`ADK_SECRET_KEKS`/Vault，与 `credentials register
+  --secret-stdin` 同一 AAD 与写路径）加密；已有同引用绑定则 `replace_wrapped`，
+  同 id 不同引用返回 409 `credential_conflict`。
+- 绑定成功后才调连接器存储 `enable`；两步都幂等，失败重试只补缺的那步。
+- 审计事件只记引用名（`secret_ref`），不含密钥或密文。
+- 前端：场景卡新增「开始使用」，展开三步；第 2 步是一个密码输入框与「保存密钥」，
+  对未就绪的连接器逐个 provision，成功后重新拉列表刷新就绪徽标；安装与保存按钮都带
+  `data-capability="registry.compose"`。
+
+四、实机验证
+
+用 `console --ui vue --scenarios-dir ... --credentials-dir ...`（admin 主体）打开
+`#/scenarios`，点击「开始使用」后页面状态：
+
+    steps: ["1. 安装 一键安装", "2. 填密钥 保存密钥", "3. 试运行 开始对话"]
+    input: "password"
+
+截图 `docs/evidence/ui/SLICE-326-scenario-wizard.png`：卡片上「开始使用 / 试运行 /
+查看记录」，展开的向导显示三步，未安装时第 2、3 步按钮禁用。该演示控制台没有配置
+`ADK_SECRET_KEKS`，所以「保存密钥」在实机上会返回 503；带密钥后端的完整成功路径由
+后端用例覆盖（`test_provision_writes_binding_and_enables`）。
+
+五、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q
+    2603 passed, 106 skipped
+
+首轮门禁失败三处：导入顺序（lint）、一个文件未格式化（format）、测试里的假密钥被
+detect-secrets 报 5 处。导入已排序、文件已格式化，假密钥逐行加
+`# pragma: allowlist secret`（本地 `detect_secrets scan` 0 命中）。
+
+六、限制
+
+- provision 需要连接器存储实现 `enable`：文件与 Postgres 可以，`--registry-url`
+  的 HTTP 连接器存储返回 503 `connector_store_unavailable`。
+- 控制台进程必须配置密钥后端（`ADK_SECRET_KEKS`/Vault）；没有时「保存密钥」503。
+- 一次提交把一个密钥用于该场景的全部未就绪连接器；多个外部系统需要不同密钥时，
+  目前只能逐个场景重填（按场景通常只有一个外部系统设计）。
+- 向导只负责「装好、填好、能试运行」；审批与运行仍在对话页。
+- 演示控制台的截图没有真正的密钥后端，成功路径以后端用例为准。
+
+七、范围外
+
+- 0050-2 演示模式与错误文案；0050-3 导航与业务角色。
+- 控制面（serve-registry）的 provision 端点。

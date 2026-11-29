@@ -159,6 +159,28 @@ version)`：
   `registry_conflict`（409）、`scenario_store_unavailable`/`artifact_store_unavailable`/
   `scenario_instantiate_failed`（503）。
 
+### POST /api/scenarios/{id}/connectors/{connector_id}/provision
+
+业务用户「填密钥」的唯一入口（ADR-0050）。前端只提交明文密钥，服务端完成凭据写入与
+连接器启用。
+
+- 能力：`registry.compose`。
+- 请求体：`{"secret": "..."}`，非空、单行、最多 4096 字符；空体或字段缺失 400
+  `invalid_request`。
+- 模板里该连接器必须声明 `secret://` 的 `auth_ref` 且不含 `{tenant}`；引用租户段
+  就是凭据绑定租户，引用名就是凭据 id，用户不填写。模板没有该连接器或它没有
+  `secret://` 引用时 400 `invalid_connector`；模板里找不到场景 404
+  `scenario_not_found`。
+- 服务端用控制台的密钥后端（`ADK_SECRET_KEKS`/Vault）加密写入绑定（AAD 与
+  `credentials register --secret-stdin` 相同），再调连接器存储的 `enable`：
+  - 已有同引用绑定：替换密文（轮换）；绑定指向别的引用：409 `credential_conflict`。
+  - 连接器已启用：`enable` 原样返回。
+  - 密钥后端缺失或非法：503 `secret_backend_unavailable`；凭据存储不可读：
+    503 `credential_store_unavailable`。**绑定写失败时不启用连接器**，重试只补缺的那步。
+- 成功返回 `{"connector_id": "...", "state": "ready"}`，并写审计
+  `connector.provision`（`target=<绑定租户>/<connector_id>`，`secret_ref` 只记引用名）。
+- 密钥值与密文都不进入响应、日志或审计。
+
 ### 前端
 
 - `/scenarios`（`runs.read` 可见）：业务语言列表、连接器就绪徽标、需审批步骤；
