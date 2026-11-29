@@ -21,6 +21,10 @@
 | `enabled` | bool | 停用的连接器不生成工具 |
 | `operations` | 列表（additive，缺省 `[]`） | OpenAPI 导入产物，见下 |
 
+场景实例化会用模板里的连接器声明登记**占位**：`enabled=false`、`tenant=null`、
+`auth_ref` 只取模板里的 `secret://` 引用（模板不含密钥值）。占位在运维
+填好该引用并启用前不生成工具，见 `docs/contracts/scenarios.md`。
+
 ### operations（SLICE-320 新增）
 
 ```json

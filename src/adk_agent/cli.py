@@ -2327,6 +2327,54 @@ def main(argv: list[str] | None = None) -> None:
     p_cl_check.add_argument("--id", required=True)
     _add_registry_client_args(p_cl_check)
 
+    p_scenario = sub.add_parser(
+        "scenario", help="list and instantiate scenario templates (ADR-0048)"
+    )
+    scenario_sub = p_scenario.add_subparsers(dest="scenario_cmd", required=True)
+    p_sc_list = scenario_sub.add_parser("list", help="list scenario templates")
+    p_sc_list.add_argument(
+        "--templates-dir",
+        default="templates/scenarios",
+        help="template directory (defaults to ./templates/scenarios)",
+    )
+    p_sc_inst = scenario_sub.add_parser("instantiate", help="install a template into a tenant")
+    p_sc_inst.add_argument("scenario_id", help="template id")
+    p_sc_inst.add_argument("--tenant", required=True, help="tenant to install into")
+    p_sc_inst.add_argument("--templates-dir", default="templates/scenarios")
+    p_sc_inst.add_argument(
+        "--registry",
+        default=os.environ.get("ADK_REGISTRY_DIR", "registry"),
+        help="registry directory (defaults to $ADK_REGISTRY_DIR, then ./registry)",
+    )
+    p_sc_inst.add_argument(
+        "--artifact-dir", required=True, help="content-addressed directory for artifact bytes"
+    )
+    p_sc_inst.add_argument("--key", required=True, help="PEM Ed25519 private key")
+    p_sc_inst.add_argument(
+        "--key-id", dest="key_id", required=True, help="key id for the signature"
+    )
+    p_sc_inst.add_argument(
+        "--builder-key", required=True, help="Ed25519 builder key for in_process artifacts"
+    )
+    p_sc_inst.add_argument(
+        "--builder-key-id", dest="builder_key_id", required=True, help="builder key id"
+    )
+    p_sc_inst.add_argument(
+        "--connectors-dir", required=True, help="connector store directory for placeholders"
+    )
+    p_sc_inst.add_argument("--terminology-dir", required=True, help="terminology store directory")
+    p_sc_inst.add_argument(
+        "--lifecycle-dir",
+        default=None,
+        help="lifecycle store for rollback (defaults to the --registry directory)",
+    )
+    p_sc_inst.add_argument(
+        "--scenarios-dir",
+        default=os.environ.get("ADK_SCENARIOS_DIR", "scenarios"),
+        help="instantiation record directory (defaults to $ADK_SCENARIOS_DIR, then ./scenarios)",
+    )
+    _add_audit_args(p_sc_inst)
+
     p_credentials = sub.add_parser(
         "credentials", help="manage tenant credential reference bindings"
     )
@@ -3378,6 +3426,94 @@ def main(argv: list[str] | None = None) -> None:
             # Same cross-loop caveat as the console command.
             with contextlib.suppress(Exception):
                 asyncio.run(credential_store.aclose())
+    elif args.cmd == "scenario":
+        from .compose import ComposeError
+        from .core.connectors import ConnectorStoreError
+        from .registry import (
+            ArtifactStoreError,
+            FileAgentLifecycleStore,
+            FileAgentRegistry,
+            FileArtifactStore,
+            FileScenarioStore,
+            RegistryError,
+        )
+        from .registry.connectors import FileConnectorStore
+        from .registry.scenarios import ScenarioStoreError
+        from .registry.signing import PublishUnavailable, load_private_key
+        from .registry.terminology import FileConceptSchemeStore
+        from .scenarios import (
+            ScenarioError,
+            instantiate,
+            load_template,
+            load_templates,
+        )
+
+        if args.scenario_cmd == "list":
+            try:
+                templates = load_templates(args.templates_dir)
+            except ScenarioError as exc:
+                print(f"scenario failed: {exc}", file=sys.stderr)
+                raise SystemExit(1) from None
+            print(
+                json.dumps(
+                    {
+                        "scenarios": [
+                            {
+                                "id": template.id,
+                                "version": template.version,
+                                "title": template.title,
+                                "audience": template.audience,
+                                "agents": [agent.name for agent in template.agents],
+                                "connectors": [
+                                    connector.connector_id for connector in template.connectors
+                                ],
+                                "approvals": template.plan.approvals,
+                            }
+                            for template in templates
+                        ]
+                    },
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            try:
+                template = load_template(args.templates_dir, args.scenario_id)
+                registry = FileAgentRegistry(args.registry)
+                record = asyncio.run(
+                    instantiate(
+                        template,
+                        tenant=args.tenant,
+                        registry=registry,
+                        artifact_store=FileArtifactStore(args.artifact_dir),
+                        connectors=FileConnectorStore(args.connectors_dir),
+                        terminology=FileConceptSchemeStore(args.terminology_dir),
+                        scenario_store=FileScenarioStore(args.scenarios_dir),
+                        private_key=load_private_key(args.key),
+                        key_id=args.key_id,
+                        builder_key=load_private_key(args.builder_key),
+                        builder_key_id=args.builder_key_id,
+                        lifecycle=(
+                            FileAgentLifecycleStore(args.lifecycle_dir)
+                            if args.lifecycle_dir
+                            else _lifecycle_source(args, registry)
+                        ),
+                        audit=_audit_sink(args),
+                    )
+                )
+            except (
+                ScenarioError,
+                ScenarioStoreError,
+                ConnectorStoreError,
+                ComposeError,
+                RegistryError,
+                ArtifactStoreError,
+                PublishUnavailable,
+                ValueError,
+                OSError,
+            ) as exc:
+                print(f"scenario failed: {exc}", file=sys.stderr)
+                raise SystemExit(1) from None
+            print(json.dumps(record.model_dump(mode="json"), ensure_ascii=False))
     elif args.cmd == "plugins":
         from .core.plugins import PLUGIN_GROUP
         from .plugins import load_plugins

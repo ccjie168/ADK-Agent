@@ -1,0 +1,200 @@
+SLICE-323 场景模板与实例化（ADR-0048 切片 1）
+
+日期: 2026-11-29
+范围: `core/scenarios.py`（新）、`scenarios.py`（新）、`registry/scenarios.py`（新）、
+      `cli.py`（`scenario list|instantiate`）、`compose/__init__.py`（导出
+      `COMPOSE_TOOLS`）、`templates/scenarios/`（两个内置模板，新）、
+      `docs/contracts/scenarios.md`（新）、`docs/contracts/connectors.md`（补占位说明）、
+      新增 31 条用例
+
+一、红绿说明
+
+先写 spec 与契约，再把 19 条用例写到仓库里实跑：实现前 `core/scenarios.py`、
+`scenarios.py` 与 `scenario` 子命令都不存在，用例在收集期 ImportError（本次会话实跑
+记录为 `ModuleNotFoundError: No module named 'adk_agent.core.scenarios'`）。实现到
+19 条全绿后，首轮独立验证又补了 9 条针对已发现缺陷的用例（见第六节），现在 28 条。
+本分支把用例与实现合成一个提交，没有单独保留红提交。
+
+二、用例
+
+    $ python -m pytest tests/test_scenarios.py -q
+    ...............................                                  [100%]
+    31 passed in 2.74s
+
+模板校验：
+- `test_template_rejects_real_credentials`：`auth_ref` 不是 `secret://`
+- `test_template_rejects_unknown_agent_in_plan`：计划步骤引用未知 agent
+- `test_template_rejects_unknown_capability`：未知能力要求
+- `test_plan_cycle_is_rejected`：计划依赖成环
+- `test_duplicate_agent_names_are_rejected`：重复 agent 名
+- `test_template_rejects_non_adk_agent_name`：非 ADK 安全名在加载期拒绝
+- `test_template_rejects_tools_compose_cannot_grant`：模板声明 compose 不能授予的工具
+- `test_builtin_templates_are_valid`：两个内置模板都能加载，各有审批点
+- `test_unknown_template_is_reported`：未知模板报 `ScenarioNotFound`
+- `test_template_requiring_a_newer_platform_is_rejected`：`min_platform_version`
+  高于平台版本报 `PlatformTooOld`
+
+实例化：
+- `test_placeholder_connectors_are_registered_disabled`：占位 `enabled=false`、
+  `tenant=null`、保留 `secret://` 引用
+- `test_instantiate_publishes_agents`：agent 经 compose 发布进注册表
+- `test_instantiate_imports_terminology`：术语表导入术语存储
+- `test_instantiate_records_scenario_and_audits`：记录 + `scenario.instantiated`
+- `test_instantiate_rolls_back_when_connector_conflicts`：连接器冲突时注册表与记录都为空
+- `test_instantiate_is_idempotent`：第二次返回同一记录、不重复审计
+- `test_instantiate_is_tenant_scoped`：两个租户各一条记录
+- `test_instantiate_retires_agents_when_publish_fails`：发布中途失败把已发布的退役
+- `test_instantiate_reuses_an_identical_existing_version`：同版本同 digest 不误报冲突
+- `test_instantiate_retry_completes_after_an_artifact_failure`：artifact 写入失败后
+  重试补完工件与记录，agent 仍可加载
+- `test_instantiate_retry_completes_after_a_record_failure`：记录写入失败后重试补完
+- `test_instantiate_retracts_record_when_audit_fails`：审计失败撤回记录，重试重新
+  安装并补审计
+- `test_instantiate_retry_after_a_partial_failure_reports_the_retired_version`：
+  部分发布失败退役后，重试明确报 retired
+- `test_instantiate_fails_closed_on_a_retired_version`：已退役版本 fail-closed
+- `test_scenario_store_conflict_on_new_definition`：同键不同内容报 `ScenarioConflict`
+- `test_scenario_store_list_rejects_unsafe_tenant`：`list` 不接受越界租户
+
+CLI：
+- `test_cli_scenario_list`：`scenario list` 输出两个内置模板
+- `test_cli_scenario_instantiate`：端到端，注册表记录与审计文件都在
+- `test_cli_scenario_instantiate_reports_store_errors`：存储错误退出 1、带
+  `scenario failed:` 前缀、无 traceback
+- `test_cli_scenario_instantiate_accepts_lifecycle_dir`：`--lifecycle-dir` 在帮助里
+- `test_cli_scenario_instantiate_reads_lifecycle_dir`：CLI 真的从该目录读 retired
+  状态并 fail-closed
+
+三、实现要点
+
+- `core/scenarios.py`：`ScenarioAgent`（ADK 安全名）、`ScenarioStep`/`ScenarioPlan`
+  （唯一 id、依赖存在、无环）、`ScenarioConnector`（`to_spec` 生成禁用占位）、
+  `ScenarioRequires`（已知能力集合）、`InstantiatedScenario`（租户与时间戳校验）。
+- `scenarios.py`（顶层）：`ScenarioTemplate`（复用语义层 `ConceptScheme`；工具只能
+  取 `COMPOSE_TOOLS`）、`load_templates`/`load_template`、`instantiate`、
+  `instantiation_event`。
+- `registry/scenarios.py`：`FileScenarioStore` 按 `(tenant, id, version)` 落盘，
+  `get/put/list/remove` 都经 `safe_join`；同键同内容幂等、不同内容 `ScenarioConflict`。
+- `instantiate` 顺序：构建工件并算 digest -> 预检注册表（比较 **artifact** digest，
+  同 digest 视为就绪）-> 登记连接器占位 -> 导入术语表 -> 逐个 `compose_and_publish`
+  -> 写记录 -> 审计。
+- 回滚分两种：失败后本模板 agent 已全部在注册表里时，只撤回记录、不退役——重试复读
+  同 digest 版本、补齐工件与记录、补发审计，瞬时故障可恢复；不齐时把本次新发布的
+  agent 置 `retired`，不留半活 agent。预检对 `retired` 版本 fail-closed。补偿自身
+  失败时报 `ScenarioError`，原因里带原始异常类型。
+
+四、与 ADR 的顺序偏差与取舍（如实记录）
+
+- ADR-0048 写的是 `core/scenarios.py` + `registry/scenarios.py`。完整模板模型要复用
+  语义层的 `ConceptScheme`，而 import-linter 规定 `core` 不得 import `semantics`，
+  因此拆成 `core/scenarios.py`（纯子模型与实例化记录）+ 顶层 `scenarios.py`
+  （模板、加载、实例化）。
+- 连接器占位登记为 `tenant=null`（全局）：连接器 id 与工具名在平台里本来就是全局
+  命名空间，单租户占位会让同一模板无法在第二个租户实例化。占位不含密钥值。
+- 模板校验失败只报“template X is invalid”，不回显 pydantic 的 `input_value`：防止
+  真实密钥被误填进 `auth_ref` 时从错误信息里打出来。
+- 模板里的 `tools` 直接交给 compose，因此加载期就按 `COMPOSE_TOOLS`（当前 `ping`）
+  校验；连接器工具由网关按连接器启用情况提供，不在 agent 清单里声明。
+
+五、实机验证
+
+在临时目录用真实 CLI 跑一次（生成的密钥、真实注册表/连接器/术语/记录目录）：
+
+    $ adk-agent scenario list --templates-dir templates/scenarios
+    {"scenarios": [{"id": "contract-review", ... "approvals": ["publish"]},
+                   {"id": "support-ticket", ... "approvals": ["reply"]}]}
+
+    $ adk-agent scenario instantiate support-ticket --tenant acme ... --audit-file ...
+    {"template_id": "support-ticket", "template_version": "1.0.0", "tenant": "acme",
+     "agents": ["support_triage"], "connectors": ["ticket-system"],
+     "plan_id": "support-ticket", "approvals": ["reply"],
+     "terminology": "support-ticket-terms"}
+
+连接器文件 `enabled` 为 `False`，注册表里有 `support_triage`，审计最后一条是
+`scenario.instantiated`。
+
+六、首轮验证修正（REJECT 后）
+
+首轮独立验证 REJECT，四个阻塞项与四个应修项都修了，并各补了用例：
+
+- **B1** 预检把 manifest digest 与 artifact digest 比较，任何同版本已存在都会误报
+  冲突。现在比较 `record.artifact.digest`，同 digest 继续（`test_instantiate_reuses_an
+  _identical_existing_version`）。
+- **B2** CLI 异常白名单不全，`ScenarioStoreError`/`ComposeError`/`ArtifactStoreError`
+  以 traceback 逃出。现在都映射为 `scenario failed:` 退出 1
+  （`test_cli_scenario_instantiate_reports_store_errors`）。
+- **B3** 契约写了 `--lifecycle-dir` 但解析器没有。现在有该参数（默认仍用注册表目录），
+  `test_cli_scenario_instantiate_accepts_lifecycle_dir` 检查帮助文本。
+- **B4** `compose_and_publish` 在 `publish` 之后、artifact 写入时失败，agent 已入库
+  却不在 `published` 列表里，不会被退役。现在补偿不再依赖调用栈记账，而是失败后重列
+  注册表、对“预检时不存在而现在存在”的 agent 退役
+  （`test_instantiate_retires_agent_when_artifact_store_fails`）。
+- **S1** 记录写入失败后 agent 已发布且无法恢复。现在 `put` 也在补偿范围内
+  （`test_instantiate_retires_agents_when_record_write_fails`）。
+- **S2** 审计失败后记录已存在，重试永远补不上审计。现在审计失败撤回记录并退役，
+  重试会重新安装并重新审计（`test_instantiate_retracts_record_when_audit_fails`）。
+- **S3** `FileScenarioStore.list` 的 tenant 没走 `safe_join`。现在走
+  （`test_scenario_store_list_rejects_unsafe_tenant`）。
+- **S4** agent 名与工具在加载期没有按 compose 规则校验，`scenario list` 会列出不可
+  实例化的模板。现在加载期拒绝（`test_template_rejects_non_adk_agent_name`、
+  `test_template_rejects_tools_compose_cannot_grant`）。
+
+首轮 `--full` 另有 sast 步失败：bandit B105 把 `_SECRET_REF = r"^secret://"` 当硬编码
+密码。它是 URI scheme 正则；按仓库既有写法加 `# nosec B105` 并注明原因。
+
+第二轮验证 REJECT：补偿把 agent 置为 `retired`（终态），而重试的预检只看 artifact
+digest，于是复用 retired 版本、写出“已安装”记录并补审计，agent 却永远无法加载
+（用真实 `FileAgentLifecycleStore` 的探针复现）。修正：
+
+- 补偿改为两种情形：失败后本模板 agent 集合齐全（artifact/记录/审计失败）时只撤
+  记录、不退役，重试补齐缺口即可恢复；集合不齐（发布中途失败）才退役，避免半活
+  agent。
+- 预检补 lifecycle 检查：同 digest 但已 `retired` 的版本一律
+  `ScenarioInstantiateConflict`，不写记录。
+- 新增 4 条真实 lifecycle 用例（`test_instantiate_retry_completes_after_an_artifact
+  _failure`、`test_instantiate_retry_completes_after_a_record_failure`、
+  `test_instantiate_retry_after_a_partial_failure_reports_the_retired_version`、
+  `test_instantiate_fails_closed_on_a_retired_version`）与一条 CLI 读取
+  `--lifecycle-dir` 的用例；原先用 spy 的三条改用真实 lifecycle 存储，因此能发现
+  “重试后仍 retired”。
+- 契约与本节删掉“重试总会重新安装”的绝对说法，改成上述两种情形。
+
+七、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q
+    2563 passed, 106 skipped
+
+八、限制
+
+- 实例化只用文件后端（注册表、连接器、术语、场景记录）；`--registry-url` 的远程
+  实例化不在本切片。
+- 没有给出 lifecycle 存储时只撤回记录、不退役 agent；发布阶段的并发窗口仍在。
+- 连接器占位的“启用”路径还没有：运维填好 `secret://` 引用后需要启用入口
+  （0048-3 手册要写清，届时补 API/CLI）。
+- 模板目录里的坏文件会让 `scenario list` 整体失败（fail-closed），不逐文件跳过。
+- 模板校验的错误信息不指明字段，排错要对照契约（换取不泄露误填的密钥）。
+- 部分发布失败后退役的版本是终态：恢复只能提升模板版本，或由运维手工清掉该版本的
+  生命周期状态文件；没有自动“取消退役”入口。
+- 审计 sink 若“先落盘再抛错”，补偿撤记录后会残留一条 `scenario.instantiated`
+  事件，重试再写一条；边界情形，未自动处理。
+- agent 安全名正则在 `core/scenarios.py` 与 `compose/__init__.py` 各有一份相同字面
+  量，没有一致性用例，存在漂移风险。
+- 预先存在、manifest 相同但没有 artifact 的记录按冲突处理（无法比较 artifact
+  digest，fail-closed）。
+
+九、范围外
+
+- 0048-2 业务视图（`/api/scenarios` 与控制台页面）。
+- 0048-3 手册与合同审阅模板接入 OpenAPI 导入。

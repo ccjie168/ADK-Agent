@@ -23,7 +23,8 @@ from ..registry import RegistryConflict, pack_files, published_from, sign_digest
 from ..registry.artifacts import artifact_digest
 
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
-_TOOL_IDS = frozenset({"ping"})
+COMPOSE_TOOLS = frozenset({"ping"})
+_TOOL_IDS = COMPOSE_TOOLS
 _MAX_INSTRUCTION = 4000
 
 
@@ -237,6 +238,7 @@ async def compose_and_publish(
 
 
 __all__ = [
+    "COMPOSE_TOOLS",
     "ComposeError",
     "InvalidComposition",
     "TemplateInfo",

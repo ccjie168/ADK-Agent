@@ -63,6 +63,12 @@ from .reports import EvalReportConflict, FileEvalReportStore
 from .reports_postgres import PostgresEvalReportStore
 from .roles import FileRoleStore
 from .roles_postgres import PostgresRoleStore
+from .scenarios import (
+    FileScenarioStore,
+    ScenarioConflict,
+    ScenarioStoreError,
+    ScenarioStoreUnavailable,
+)
 from .signing import PublishUnavailable, load_private_key, sign_digest, verify_digest
 from .terminology import FileConceptSchemeStore
 from .terminology_postgres import PostgresConceptSchemeStore
@@ -88,6 +94,10 @@ __all__ = [
     "FileAgentLifecycleStore",
     "FileConnectorRequestStore",
     "FileConnectorStore",
+    "FileScenarioStore",
+    "ScenarioConflict",
+    "ScenarioStoreError",
+    "ScenarioStoreUnavailable",
     "FileCredentialStore",
     "FileModelProviderKeyStore",
     "FileModelProviderStore",

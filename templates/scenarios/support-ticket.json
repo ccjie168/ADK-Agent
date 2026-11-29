@@ -1,0 +1,71 @@
+{
+  "id": "support-ticket",
+  "version": "1.0.0",
+  "title": "客服工单处理",
+  "description": "收到客户工单后，客服助手先分诊归类，再起草答复；退款、投诉与账户变更必须经主管审批后才发出。",
+  "audience": "客服主管与一线客服",
+  "agents": [
+    {
+      "name": "support_triage",
+      "description": "客服工单分诊助手",
+      "instruction": "你是客服工单分诊助手。先依据术语表把客户问题归到工单类别，再起草答复。涉及退款、投诉或账户变更时只给草稿，不要自行发出，等待主管审批。",
+      "tools": ["ping"],
+      "data_classes": ["internal"]
+    }
+  ],
+  "plan": {
+    "plan_id": "support-ticket",
+    "steps": [
+      {
+        "id": "triage",
+        "agent": "support_triage",
+        "input": "工单内容",
+        "approval": false
+      },
+      {
+        "id": "reply",
+        "agent": "support_triage",
+        "input": "根据分诊结果起草答复",
+        "depends_on": ["triage"],
+        "approval": true
+      }
+    ]
+  },
+  "connectors": [
+    {
+      "connector_id": "ticket-system",
+      "kind": "openapi",
+      "base_url": "https://tickets.example.invalid",
+      "auth_ref": "secret://support-ticket/ticket-system-token",
+      "methods": ["GET", "POST"],
+      "path_prefixes": ["/tickets"],
+      "data_classes": ["internal"],
+      "risk_level": "L2"
+    }
+  ],
+  "terminology": {
+    "scheme_id": "support-ticket-terms",
+    "concepts": [
+      {
+        "concept_id": "ticket",
+        "pref_labels": [{"value": "工单", "language": "zh"}]
+      },
+      {
+        "concept_id": "refund",
+        "pref_labels": [{"value": "退款", "language": "zh"}],
+        "broader": ["ticket"]
+      },
+      {
+        "concept_id": "complaint",
+        "pref_labels": [{"value": "投诉", "language": "zh"}],
+        "broader": ["ticket"]
+      }
+    ],
+    "mappings": [{"source_id": "refund", "target_id": "complaint", "kind": "related"}]
+  },
+  "examples": ["客户说上周申请的退款还没到账", "客户投诉客服态度，要求主管回电"],
+  "requires": {
+    "min_platform_version": "0.1.0",
+    "capabilities": ["compose.signing", "connectors.openapi", "terminology"]
+  }
+}

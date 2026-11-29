@@ -150,6 +150,16 @@ from .roles import (
     seed_builtin_roles,
 )
 from .run_event import RunEvent, RunPart, RunPartKind
+from .scenarios import (
+    KNOWN_CAPABILITIES,
+    InstantiatedScenario,
+    ScenarioAgent,
+    ScenarioConnector,
+    ScenarioPlan,
+    ScenarioRequires,
+    ScenarioStep,
+    version_tuple,
+)
 from .tool import ToolGatewayRequest, ToolRequest, ToolResponse
 from .tool_grants import (
     GrantRequestConflict,
@@ -299,6 +309,14 @@ __all__ = [
     "ProgressKind",
     "RunEvent",
     "RunPart",
+    "InstantiatedScenario",
+    "KNOWN_CAPABILITIES",
+    "ScenarioAgent",
+    "ScenarioConnector",
+    "ScenarioPlan",
+    "ScenarioRequires",
+    "ScenarioStep",
+    "version_tuple",
     "RunPartKind",
     "PublishedAgent",
     "QuotaConfig",
