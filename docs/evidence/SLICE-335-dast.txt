@@ -37,7 +37,13 @@ SLICE-335 被动 DAST baseline（ADR-0052 切片 4）
   失败；缺失安全头一类当前 9 条 WARN 仍不阻塞。
 - 本地用同一镜像、同一规则文件扫本机 demo：
   `FAIL-NEW: 0	FAIL-INPROG: 0	WARN-NEW: 9	WARN-INPROG: 0	INFO: 0	IGNORE: 0	PASS: 58`，
-  `-I` 下退出 0，报告 `zap-report.html` 正常落盘。
+  `-I` 下退出 0，报告 `zap-report.html` 正常落盘。独立复验在同 commit 上得到
+  `WARN-NEW: 8	PASS: 55`（demo 生成的页面与静态资源集合不同），`FAIL-NEW: 0` 与
+  退出 0 两次一致。注入一条 `10020 FAIL` 再跑得到 `FAIL-NEW: 1`、退出 1，证明
+  `-I` 不会吞掉 FAIL 级告警。
+- 失败分诊按 ADR-0023：nightly 变红时记录日期、commit 范围、workflow run 链接、
+  规则 ID 与 URL，逐条分诊。涉及认证、租户隔离、密钥或审批的发现不由单人 dismiss；
+  真实缺陷开修复切片，误报用规则文件降级并写明反证与到期日。
 - 不引入新的 Python/JS 依赖；不改变产品代码。
 
 四、门禁
@@ -63,7 +69,8 @@ SLICE-335 被动 DAST baseline（ADR-0052 切片 4）
 
 - 只扫匿名可见的 demo 页面；登录后的 API 不在本 baseline 内。
 - 9 条 WARN（缺少 CSP、X-Content-Type-Options、Permissions-Policy、frame 保护与
-  站点隔离）暂不阻塞；阻塞阈值只覆盖规则文件里明确设为 FAIL 的确定性规则。
+  站点隔离；本机复验为 8 条，随 demo 页面集合浮动）暂不阻塞；阻塞阈值只覆盖规则
+  文件里明确设为 FAIL 的确定性规则。
 - 工作流尚未在 GitHub 上真正跑过一次；本地等价扫描 0 FAIL、退出 0。
 
 六、范围外

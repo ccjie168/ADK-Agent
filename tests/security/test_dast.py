@@ -74,6 +74,7 @@ def test_zap_step_runs_as_root_and_writes_the_report():
     zap = _step(_workflow(), f"- name: {ZAP_STEP}")
 
     assert zap.count("docker run") == 1
+    assert "--network host" in zap
     assert "--user root" in zap
     assert '-v "$PWD:/zap/wrk"' in zap
     assert "-r zap-report.html" in zap
