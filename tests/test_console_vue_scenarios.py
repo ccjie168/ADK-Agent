@@ -47,6 +47,10 @@ def test_scenarios_view_records_link_and_audit_filter():
     assert "template: item.id" in view
     assert "route.query.template" in audit
     assert "event.template_id === template.value" in audit
+    # The banner must not be a v-else-if branch that swallows the event list.
+    assert 'v-if="!denied && !error && template"' in audit
+    assert 'v-if="!denied && !error && visible.length > 0"' in audit
+    assert 'v-else-if="template"' not in audit
 
 
 def test_chat_view_reads_query_prefill():

@@ -50,13 +50,15 @@ onMounted(async () => {
   <div class="panel">
     <PageHeader title="审计" description="共享审计事件" />
     <p v-if="denied" class="placeholder">无访问权限</p>
-    <p v-else-if="error" class="login-msg">{{ error }}</p>
-    <p v-else-if="template" class="card-meta">只显示模板 {{ template }} 的记录</p>
+    <p v-if="!denied && error" class="login-msg">{{ error }}</p>
+    <p v-if="!denied && !error && template" class="card-meta">
+      只显示模板 {{ template }} 的记录
+    </p>
     <EmptyState
-      v-else-if="visible.length === 0"
+      v-if="!denied && !error && visible.length === 0"
       description="审计事件在运行、工具调用与配置变更时写入；用 --audit-file 或审计服务收集后在此查看。"
     >暂无审计事件</EmptyState>
-    <div v-else class="audit-log">
+    <div v-if="!denied && !error && visible.length > 0" class="audit-log">
       <div v-for="(event, index) in visible" :key="index" class="audit-line">
         {{ lineOf(event) }}
       </div>

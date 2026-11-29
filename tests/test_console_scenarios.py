@@ -109,6 +109,15 @@ def test_console_scenarios_reject_unsafe_tenant(tmp_path):
     assert response.json() == {"error": "unsafe_tenant"}
 
 
+def test_console_scenarios_reject_long_tenant(tmp_path):
+    long_tenant = "a" * 130
+    with TestClient(_app(tmp_path)) as client:
+        response = client.get(f"/api/scenarios?tenant={long_tenant}", headers=AUTH)
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "unsafe_tenant"}
+
+
 def test_console_scenarios_admin_tenant_scope(tmp_path):
     with TestClient(_app(tmp_path)) as client:
         response = client.get("/api/scenarios?tenant=other", headers=AUTH)

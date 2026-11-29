@@ -4783,6 +4783,9 @@ def build_console_app(
         except ScenarioError:
             logger.exception("scenario template read failed")
             return JSONResponse({"error": "scenario_invalid"}, status_code=400)
+        except ValueError:
+            # A tenant that passes the local check but not the store's length cap.
+            return JSONResponse({"error": "unsafe_tenant"}, status_code=400)
         except ScenarioStoreUnavailable:
             logger.exception("scenario record read failed for tenant=%s", target)
             return JSONResponse({"error": "scenario_store_unavailable"}, status_code=503)
