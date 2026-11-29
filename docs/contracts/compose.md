@@ -57,3 +57,8 @@
 `GET /api/compose/templates`、`POST /api/compose/preview`、`POST /api/compose`。
 请求、响应、能力与错误码见 `console.md`；密钥参数与组合规则见 `cli.md`。
 预览与发布共用这一份模板与参数校验，预览字节就是发布字节。
+
+## 守护用例
+
+- `tests/compose/test_declarative.py::test_unknown_template_and_parameters_are_rejected`
+- `tests/test_cli_compose.py::test_cli_compose_and_templates`

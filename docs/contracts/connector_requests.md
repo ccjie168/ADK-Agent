@@ -70,3 +70,8 @@
 - `decide` 批准时需要连接器存储；拒绝时不需要，但给了也不写。
 - 成功输出记录 JSON；失败 stderr 输出原因并退出 1。
 - CLI 直接写存储，不产生审计，与现有 `connectors`、`lifecycle` 命令一致。
+
+## 守护用例
+
+- `tests/test_connector_requests.py::test_request_rejects_foreign_tenant_spec`
+- `tests/test_connector_requests.py::test_approved_requires_registered_connector`

@@ -147,3 +147,8 @@ adk-agent connector import-openapi --spec FILE --connector-id ID \
   环境变量，`http` 的 `auth_ref` 解析后作为 Bearer 头发送。
 - 调用失败（连接错误、超时、`isError`）分别映射为 `connector_unavailable` 与
   `tool_error`，与 HTTP 连接器的拒绝语义一致。
+
+## 守护用例
+
+- `tests/test_cli_connectors.py::test_cli_file_flow`
+- `tests/tools/test_connector_tools.py::test_path_denied`
