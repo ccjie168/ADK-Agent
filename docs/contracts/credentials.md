@@ -120,3 +120,8 @@
   数据密钥用本地 KEK 解封、再用 Transit 封装，凭据值密文与 nonce 保持不变；迁移期间命令同时
   读取本地 keyring 与 Vault 配置，其他路径仍要求互斥。失败即停，已迁移记录保持 `v: 2`，
   未处理的保持 `v: 1`，重跑跳过已完成项。
+
+## 守护用例
+
+- `tests/test_credentials.py::test_binding_rejects_foreign_tenant_ref`
+- `tests/test_console_credentials.py::test_register_lists_and_audits`

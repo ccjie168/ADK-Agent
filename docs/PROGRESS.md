@@ -1,21 +1,31 @@
 # 项目进度登记
 
-更新日期: 2026-11-29
+更新日期: 2026-11-30
 分支: master（工作区干净，只留本地工具目录未跟踪）
-最新提交: `0e9c1c9` test: add the agent abuse regression suite (SLICE-333) (#410)
-状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）。
+最新提交: `25a57ed` feat: require guard tests on contracts (SLICE-337) (#427)
+状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）。
 
 ## 本次暂停交接
 
-- 代码在 `master`，`d74c5b9`。SLICE-113 到 304 已合并，ADR-0041 阶段 0 到 5 全部收口，ADR-0043（控制台 compose 签名与页面一键发布）已交付，密钥运维手册已补；没有打开的实现 PR（记录型 PR 除外）。第 16 条列出的旧缺口已全部修完，剩余的是第 16 条末尾记录的新观察项。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: `--full` 9 步全 PASS，2382 passed, 105 skipped（在 SLICE-304 分支复跑；skip 来自本机 Windows 无法建符号链接与无 `TEST_POSTGRES_URL`）。
-- 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-11-25 在 `24a4f7d`（SLICE-295）跑出 14/14 PASS（`docs/evidence/prove-2026-11-25-s295.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-25.txt`（SLICE-280 修复轮）；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
+- 代码在 `master`，`a93279a`。SLICE-113 到 335 已合并；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）全部交付，ADR 队列为空；没有打开的实现 PR（记录型 PR 除外）。第 16 条列出的旧缺口已全部修完，剩余的是第 16 条末尾记录的新观察项。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
+- 最近门禁: `--full` 9 步全 PASS，2670 passed, 106 skipped（SLICE-335 修复轮；skip 来自本机 Windows 无法建符号链接与无 `TEST_POSTGRES_URL`）。
+- 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-11-30 在 `a93279a`（ADR-0052 收尾后）跑出 14/14 PASS（`docs/evidence/prove-2026-11-30.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 - 治理规则已改为切片级自动：spec 到合并不再逐次确认，合并前必须有独立只读验证代理。
 - M6 已收口：Gate 1（ADR-0030 角色职责分离）、Gate 2/3（ADR-0028 网关策略服务端化）、Gate 4（ADR-0029 风险分级 L1–L4 + ADR-0034 写工具幂等）。Gate 5 是端到端 trace 验证，随前四项一起闭环（审计 trace_id 与 OTel trace_id 已对齐）。
 - ADR-0035（向量后端）已于 2026-11-20 会话确认 Accepted：Postgres + pgvector、embedding 复用 LiteLLM 通道、模型与维度由部署配置决定。slice 1-5 全部交付（pgvector 表与 RLS 检索、embedding 端口与带预算的网关、摄取管线、`PgVectorRagService` 检索、运维手册）；四个 live 用例需 `TEST_POSTGRES_URL`，pgvector SQL 与真实 LiteLLM embedding 调用尚未联网验证（运维验收项）。
 - 后续（M6 之外）: ADR-0031、ADR-0033、ADR-0035、ADR-0036、ADR-0037 全部交付；RAG 摄取与检索已由 SLICE-194/195 接到 CLI，运行时预取与审计由 SLICE-197/198 交付，控制台与触发接线由 SLICE-199 交付。ADR-0037（审计链按存储内容哈希）由 SLICE-201 到 203 交付。已接受 ADR 的缺口清单只剩第 16 条列出的既有小项。
 - 恢复顺序: 读 `CLAUDE.md`、`docs/specs/ROADMAP.md`、本文件，跑 `./.venv/Scripts/python.exe scripts/check.py --fast`，再从缺口清单挑一项。
+
+## 切片状态标记
+
+缺口清单与交接里的条目可用这些状态开头，后面必须跟一句原因与解冻条件：
+
+- `blocked`: 依赖外部条件（用户决策、凭据、上游缺陷），写明阻塞项与解冻条件。
+- `needs-spec`: 已识别但 spec 未写或未确认，不能开工。
+- `needs-reverify`: 实现或修复后还没通过独立只读验证，不能合并。
+
+没有标记的条目按正常待办处理。
 
 ## 一句话
 
@@ -1037,7 +1047,40 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         （N：路径/跨租户/注入三类已有既有用例，本切片的新增覆盖是主机转义与 MCP
         描述；PROGRESS 与证据措辞在 0052-3 一并补正）。门禁 2648/106。
         证据 `docs/evidence/SLICE-333-agent-abuse.txt`。
-        下一步：0052-4（被动 DAST baseline）。
+      - SLICE-334 平台扫描与依赖更新（ADR-0052 切片 3）~~已合并 `42176c2`~~（#411）：
+        五个 k8s 容器补只读根文件系统（Trivy config 5 条 HIGH → 0）、CI 增加清单与
+        Dockerfile 扫描、Dependabot 覆盖四生态、解析器属性测试 16 条；确认仓库已开启
+        secret scanning 与 push protection。**独立验证 PASS**（N：PROGRESS 未记 334、
+        生成器不含点号、无卷服务未挂 /tmp；前两项已在本片补正）。门禁 2664/106。
+        证据 `docs/evidence/SLICE-334-scanning.txt`。
+      - SLICE-335 被动 DAST baseline（ADR-0052 切片 4）~~已合并 `a93279a`~~（#424）：
+        每周 ZAP baseline（digest 固定、`--user root` 写报告、`--network host` 访问回环、
+        报告 artifact `if: always()`），`.github/zap-rules.conf` 用三段制把 90022、90033、
+        10010、10011、10023、10024 设为 FAIL（注入 10020 实测退出 1），证据含 ADR-0023
+        分诊说明。三轮验证（首轮 REJECT 报告 uid、测试强度与无阻塞阈值 → 二轮 PASS + 2 S
+        → 修后三轮 PASS）。门禁 2670/106。证据 `docs/evidence/SLICE-335-dast.txt`。
+        **ADR-0052（安全测试能力补齐）至此全部交付**：鉴权矩阵与 JS/TS CodeQL、Agent
+        对抗回归、平台扫描与依赖更新、被动 DAST baseline。
+        全量验收：2026-11-30 在 `a93279a` 跑 `scripts/prove_it_works.py`，14/14 PASS
+        （`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2），证据
+        `docs/evidence/prove-2026-11-30.txt`。
+        下一步：ADR 队列为空；四项流程文档补丁的文档部分由 SLICE-336 落地，契约守护
+        用例标注与 `check_specs.py` 校验由 SLICE-337 落地；其余从 ROADMAP 候选与缺口
+        清单选。
+      - SLICE-336 流程文档三档与失败态（docs-only，#426）：`slice-checklist.md` 写入
+        `docs-only`/`micro`/`full` 三档与豁免边界（门禁、精确 add、独立验证、
+        PROGRESS 记录永不豁免），
+        `docs/specs/_template.md` 增加 `风险级别` 字段与 high 档的 STRIDE/数据流图要求，
+        本文件增加 `blocked`/`needs-spec`/`needs-reverify` 状态定义。契约章节的守护用例
+        标注与 `check_specs.py` 校验由 SLICE-337 落地。
+      - SLICE-337 契约守护用例标注与校验（full）~~已合并 `25a57ed`~~（#427）：`docs/contracts/*.md`（README 除外）
+        各加 `## 守护用例`；`scripts/check_specs.py` 校验缺失、空引用与不存在的用例名，
+        契约正文与围栏里的假标题不算守护；README 写明规则。11 条新用例；门禁 2681/106。
+        证据 `docs/evidence/SLICE-337-contract-guards.txt`。
+      - SLICE-338 控制台按请求读取 `index.html`（micro，#428）：8000/8102 演示进程在 `web/dist`
+        重建后仍返回旧壳，引用已删除的哈希资源导致白屏；`build_console_app` 改为每次
+        `GET /` 与 `/auth/callback` 读取当前 `index.html`，legacy 壳不变。先红后绿；
+        门禁 2682/106。证据 `docs/evidence/SLICE-338-console-shell.txt`。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 

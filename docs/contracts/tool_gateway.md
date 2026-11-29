@@ -23,3 +23,8 @@ l4_default_deny`），同一 `tool_id` 取最高风险等级；拒绝仍映射�
 执行器 `tools/executor.py` 的 `gateway_executor(client)` 返回
 `async (manifest, tool_id, args, invocation) -> Mapping`：没有 `invocation` 时抛
 `SandboxToolError("tool_principal_unavailable")`；非映射输出包装成 `{"output": ...}`。
+
+## 守护用例
+
+- `tests/test_hitl_gate.py::test_l3_tool_requires_approval`
+- `tests/tools/test_tool_gateway.py::test_allowed_tool_is_audited`
