@@ -16,6 +16,13 @@ OIDC 模式下，会话按 principal 的 `subject` 隔离。非 `admin` 身份�
   表单单列、表格触屏横向滚动、聊天输入行贴底并避开手势条）；视口声明 `viewport-fit=cover`。
 - 治理分组内按「访问控制 / 审计与合规 / 集成与配额」三个子标题排列；治理列表页在无数据或
   未配置时用带说明的空状态给出前置配置与下一步动作，不显示内部错误串。
+- `/` 对没有 `ops.read` 但有 `runs.read` 的主体显示业务待办，而不是运维指标：
+  待我审批（`GET /api/approvals`）、未就绪场景（`GET /api/scenarios`）、最近失败
+  （`GET /api/runs`）。三个来源各自失败时只把该区块显示为固定提示，不影响其他区块，
+  也不回显服务端错误。有 `ops.read` 的主体仍是原运维总览。
+- `/tasks`（`runs.read`）是业务语言的任务列表：合并 `GET /api/runs` 与
+  `GET /api/approvals`，状态只用「等待审批 / 进行中 / 已完成 / 失败」四词，未知状态
+  归入「进行中」；run id、trace id 等技术字段放在折叠区，默认不展开。不新增后端接口。
 
 ## `GET /guide` -> HTML
 
@@ -937,6 +944,7 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
   "trace_id": "tr1",
   "agent_id": "support-bot",
   "tenant": "local",
+  "subject": "alice",
   "status": "ok",
   "started_at": "2026-11-12T10:00:00Z",
   "last_at": "2026-11-12T10:00:01Z",
@@ -948,7 +956,8 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 
 - `status` 取该 run 最后一条事件的 status。
 - `latency_ms` 和 `cost_usd` 取最后一条有值的事件，没有则为 `null`。
-- `agent_id` 取该 run 的 `agent_ref.id`。
+- `agent_id` 取该 run 的 `agent_ref.id`；`subject` 取最后一条事件的主体，供「我的任务」
+  区分发起人。
 - 非 `admin` 身份只看到自己租户的 run。
 - 运行历史只覆盖当前控制台进程。多副本部署各看各的。
 

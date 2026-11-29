@@ -2833,6 +2833,7 @@ def _summarize_runs(events: Iterable[AuditEvent], limit: int) -> list[dict]:
                     "trace_id": last.trace_id,
                     "agent_id": last.agent_ref.id,
                     "tenant": last.tenant,
+                    "subject": last.principal.subject,
                     "status": last.status,
                     "started_at": ordered[0].timestamp.isoformat(),
                     "last_at": last.timestamp.isoformat(),

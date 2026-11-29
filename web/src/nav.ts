@@ -27,7 +27,9 @@ export const NAV_GROUPS: NavGroup[] = [
     sections: [
       {
         items: [
+          { to: "/", label: "总览", icon: "home", capabilities: ["runs.read"] },
           { to: "/scenarios", label: "场景", icon: "plans", capabilities: ["runs.read"] },
+          { to: "/tasks", label: "我的任务", icon: "runs", capabilities: ["runs.read"] },
           { to: "/chat", label: "对话", icon: "chat", capabilities: ["chat.run"] },
           { to: "/approvals", label: "审批", icon: "approvals", capabilities: ["approvals.read"] },
           { to: "/audit", label: "记录", icon: "audit", capabilities: ["audit.read"] },
@@ -41,7 +43,6 @@ export const NAV_GROUPS: NavGroup[] = [
     sections: [
       {
         items: [
-          { to: "/", label: "总览", icon: "home", capabilities: ["ops.read"] },
           { to: "/agents", label: "Agent", icon: "agent", capabilities: ["registry.read"] },
           { to: "/registry", label: "注册表", icon: "registry", capabilities: ["registry.read"] },
         ],

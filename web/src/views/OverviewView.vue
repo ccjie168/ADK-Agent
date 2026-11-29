@@ -26,6 +26,28 @@ interface Sections {
   activity: boolean;
 }
 
+interface ApprovalItem {
+  request_id: string;
+  step_id: string;
+  input: string;
+  requested_at: string;
+  agent_ref: { id: string };
+}
+
+interface ScenarioItem {
+  id: string;
+  title: string;
+  instantiated_at: string | null;
+  connectors: { connector_id: string; state: string }[];
+}
+
+interface RunItem {
+  run_id: string;
+  agent_id: string;
+  status: string;
+  last_at: string;
+}
+
 const PANEL_ROUTES: Record<string, string> = {
   approvals: "/approvals",
   registry: "/registry",
@@ -68,7 +90,45 @@ const loading = ref(false);
 const customizing = ref(false);
 const sections = ref<Sections>(loadSections());
 const draft = reactive<Sections>(loadSections());
-const denied = computed(() => !auth.hasCapability("ops.read"));
+const businessMode = computed(
+  () => !auth.hasCapability("ops.read") && auth.hasCapability("runs.read"),
+);
+const denied = computed(
+  () => !auth.hasCapability("ops.read") && !auth.hasCapability("runs.read"),
+);
+const pendingApprovals = ref<ApprovalItem[]>([]);
+const notReadyScenarios = ref<ScenarioItem[]>([]);
+const failedRuns = ref<RunItem[]>([]);
+const approvalsError = ref("");
+const scenariosError = ref("");
+const runsError = ref("");
+
+function scenarioNeedsAction(item: ScenarioItem): boolean {
+  return !item.instantiated_at || item.connectors.some((connector) => connector.state !== "ready");
+}
+
+async function loadBusiness() {
+  try {
+    const approvals = await getJson<ApprovalItem[]>("/api/approvals");
+    pendingApprovals.value = Array.isArray(approvals) ? approvals : [];
+  } catch {
+    approvalsError.value = "审批暂不可用";
+  }
+  try {
+    const payload = await getJson<{ scenarios: ScenarioItem[] }>("/api/scenarios");
+    notReadyScenarios.value = (payload.scenarios ?? []).filter(scenarioNeedsAction);
+  } catch {
+    scenariosError.value = "场景暂不可用";
+  }
+  try {
+    const runs = await getJson<RunItem[]>("/api/runs?limit=50");
+    failedRuns.value = (Array.isArray(runs) ? runs : [])
+      .filter((run) => run.status === "error" || run.status === "denied")
+      .slice(0, 5);
+  } catch {
+    runsError.value = "运行记录暂不可用";
+  }
+}
 const actions = computed(() => ACTIONS.filter((action) => auth.hasCapability(action.capability)));
 const canAudit = computed(() => auth.hasCapability("audit.read"));
 
@@ -107,6 +167,10 @@ function timeOf(event: AuditEvent): string {
 }
 
 onMounted(async () => {
+  if (businessMode.value) {
+    await loadBusiness();
+    return;
+  }
   if (denied.value) return;
   loading.value = true;
   try {
@@ -135,11 +199,59 @@ onMounted(async () => {
 
 <template>
   <div class="panel">
-    <PageHeader title="总览" description="平台运行概况与常用入口">
-      <button v-if="!denied" class="secondary" @click="openCustomize">自定义首页</button>
+    <PageHeader title="总览" description="现在要做什么">
+      <span v-if="!denied">
+        <button v-if="!businessMode" class="secondary" @click="openCustomize">
+          自定义首页
+        </button>
+      </span>
     </PageHeader>
 
     <p v-if="denied" class="placeholder">无访问权限：需要 ops.read 能力，向管理员申请。</p>
+    <template v-else-if="businessMode">
+      <section class="todo-list">
+        <h2>现在要做什么</h2>
+        <div class="todo-card">
+          <h3>待我审批</h3>
+          <p v-if="approvalsError" class="login-msg">{{ approvalsError }}</p>
+          <EmptyState v-else-if="pendingApprovals.length === 0" description="没有等待你的审批">
+            没有待办
+          </EmptyState>
+          <template v-else>
+            <p>{{ pendingApprovals.length }} 条等待你确认</p>
+            <p class="card-meta">
+              {{ pendingApprovals[0].agent_ref?.id }} · {{ pendingApprovals[0].step_id }}
+            </p>
+            <router-link to="/approvals" class="primary">去审批</router-link>
+          </template>
+        </div>
+        <div class="todo-card">
+          <h3>未就绪场景</h3>
+          <p v-if="scenariosError" class="login-msg">{{ scenariosError }}</p>
+          <EmptyState v-else-if="notReadyScenarios.length === 0" description="所有场景都可用">
+            没有待办
+          </EmptyState>
+          <template v-else>
+            <p>{{ notReadyScenarios.length }} 个场景还需要设置</p>
+            <p class="card-meta">
+              {{ notReadyScenarios.map((item) => item.title).join("、") }}
+            </p>
+            <router-link to="/scenarios" class="primary">去设置</router-link>
+          </template>
+        </div>
+        <div class="todo-card">
+          <h3>最近失败</h3>
+          <p v-if="runsError" class="login-msg">{{ runsError }}</p>
+          <EmptyState v-else-if="failedRuns.length === 0" description="最近没有失败的任务">
+            没有待办
+          </EmptyState>
+          <template v-else>
+            <p>{{ failedRuns.length }} 个任务需要有人处理</p>
+            <router-link to="/tasks" class="primary">看任务</router-link>
+          </template>
+        </div>
+      </section>
+    </template>
     <template v-else>
       <section v-if="customizing" class="customize">
         <h2>首页区块</h2>
@@ -216,3 +328,20 @@ onMounted(async () => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.todo-list {
+  display: grid;
+  gap: 12px;
+}
+
+.todo-card {
+  padding: 16px;
+  border: 1px solid var(--border, #e5e5e5);
+  border-radius: 8px;
+}
+
+.todo-card h3 {
+  margin-top: 0;
+}
+</style>
