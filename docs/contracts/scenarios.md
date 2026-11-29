@@ -99,8 +99,9 @@ version)`：
   `... is retired by an earlier instantiation`；恢复办法是提升模板版本，由运维
   手工清理该版本的生命周期状态文件。
 
-预检对已存在的同 artifact digest 版本还会检查 lifecycle：`retired` 一律拒绝，不会
-写出"已安装"的记录。已写出的记录在补偿时用 `FileScenarioStore.remove` 删除（只供
+预检在给出 lifecycle 存储时还会检查已存在同 artifact digest 版本的 lifecycle：
+`retired` 一律拒绝，不会写出"已安装"的记录；不给出 lifecycle 时不检查（CLI 总是
+给出）。已写出的记录在补偿时用 `FileScenarioStore.remove` 删除（只供
 实例化回滚使用）。
 
 已登记的连接器占位与术语表不回收：它们按定义幂等，重跑即可复用。

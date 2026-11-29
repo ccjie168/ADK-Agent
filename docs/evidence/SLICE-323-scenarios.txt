@@ -151,7 +151,7 @@ digest，于是复用 retired 版本、写出“已安装”记录并补审计�
   agent。
 - 预检补 lifecycle 检查：同 digest 但已 `retired` 的版本一律
   `ScenarioInstantiateConflict`，不写记录。
-- 新增 3 条真实 lifecycle 用例（`test_instantiate_retry_completes_after_an_artifact
+- 新增 4 条真实 lifecycle 用例（`test_instantiate_retry_completes_after_an_artifact
   _failure`、`test_instantiate_retry_completes_after_a_record_failure`、
   `test_instantiate_retry_after_a_partial_failure_reports_the_retired_version`、
   `test_instantiate_fails_closed_on_a_retired_version`）与一条 CLI 读取

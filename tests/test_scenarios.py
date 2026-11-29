@@ -468,6 +468,17 @@ class _ExplodingSink:
         raise RuntimeError("audit is down")
 
 
+class FlakySink:
+    def __init__(self) -> None:
+        self.events = []
+
+    async def emit(self, event):
+        self.events.append(event)
+
+    def recent(self, limit):
+        return self.events[-limit:]
+
+
 def _run_instantiate(stores, template, key, **overrides):
     kwargs = {
         "tenant": "acme",
@@ -567,8 +578,10 @@ def test_instantiate_retracts_record_when_audit_fails(tmp_path):
         _run_instantiate(stores, template, key, audit=_ExplodingSink(), lifecycle=lifecycle)
 
     assert asyncio.run(stores.scenarios.list("acme")) == []
-    record = _run_instantiate(stores, template, key, lifecycle=lifecycle)
+    sink = FlakySink()
+    record = _run_instantiate(stores, template, key, lifecycle=lifecycle, audit=sink)
     assert asyncio.run(stores.scenarios.list("acme")) == [record]
+    assert [event.action for event in sink.recent(10)] == ["scenario.instantiated"]
 
 
 def test_instantiate_retry_after_a_partial_failure_reports_the_retired_version(tmp_path):

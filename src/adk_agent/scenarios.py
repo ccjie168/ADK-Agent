@@ -205,9 +205,8 @@ async def instantiate(
             state = await lifecycle.get(tenant, agent.name, template.version)
             if state.status == "retired":
                 raise ScenarioInstantiateConflict(
-                    f"{tenant}/{agent.name}@{template.version} is retired by an earlier "
-                    "instantiation; publish a new template version or clear its "
-                    "lifecycle state"
+                    f"{tenant}/{agent.name}@{template.version} is retired; publish a "
+                    "new template version or clear its lifecycle state"
                 )
 
     for connector in template.connectors:
