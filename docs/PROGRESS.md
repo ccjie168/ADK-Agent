@@ -1073,7 +1073,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `docs/specs/_template.md` 增加 `风险级别` 字段与 high 档的 STRIDE/数据流图要求，
         本文件增加 `blocked`/`needs-spec`/`needs-reverify` 状态定义。契约章节的守护用例
         标注与 `check_specs.py` 校验由 SLICE-337 落地。
-      - SLICE-337 契约守护用例标注与校验（full）：`docs/contracts/*.md`（README 除外）
+      - SLICE-337 契约守护用例标注与校验（full，#427）：`docs/contracts/*.md`（README 除外）
         各加 `## 守护用例`；`scripts/check_specs.py` 校验缺失、空引用与不存在的用例名，
         契约正文里的用例名不算守护；README 写明规则。8 条新用例；门禁 2678/106。
         证据 `docs/evidence/SLICE-337-contract-guards.txt`。
