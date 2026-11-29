@@ -3261,19 +3261,22 @@ def build_console_app(
             metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8"
         )
 
-    if ui == "vue" and (_WEB_DIST / "assets").is_dir():
+    vue_shell = ui == "vue" and (_WEB_DIST / "assets").is_dir()
+    if vue_shell:
         app.mount("/assets", StaticFiles(directory=_WEB_DIST / "assets"), name="vue-assets")
-        shell = (_WEB_DIST / "index.html").read_text(encoding="utf-8")
-    else:
-        shell = _INDEX_HTML
+
+    def render_shell() -> str:
+        if vue_shell:
+            return (_WEB_DIST / "index.html").read_text(encoding="utf-8")
+        return _INDEX_HTML
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> str:
-        return shell
+        return render_shell()
 
     @app.get("/auth/callback", response_class=HTMLResponse)
     async def auth_callback() -> str:
-        return shell
+        return render_shell()
 
     @app.get("/guide", response_class=HTMLResponse)
     async def guide() -> Any:
