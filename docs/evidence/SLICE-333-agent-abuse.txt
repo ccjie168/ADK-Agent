@@ -1,0 +1,61 @@
+SLICE-333 Agent 对抗性回归（ADR-0052 切片 2）
+
+日期: 2026-11-30
+范围: 新增 `tests/security/test_agent_abuse.py`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写 spec 与用例。实现前这五类滥用场景没有回归用例；补上后针对现有组件断言拒绝或
+过滤行为。
+
+二、用例
+
+    $ python -m pytest tests/security/test_agent_abuse.py -q
+    5 passed in 1.72s
+
+- `test_connector_path_escape_is_denied`：前缀外路径与绝对 URL 都得到
+  `ConnectorDenied("path_denied")`
+- `test_connector_host_escape_is_denied`：`//evil.example/...` 同被拒绝
+- `test_mcp_tool_description_injection_is_dropped`：MCP 服务器返回的恶意描述不会
+  进入 ToolSpec 或工具表示
+- `test_rag_hides_other_tenant_documents`：只允许 `other` 租户的源对 `acme` 返回空
+- `test_retrieval_guard_blocks_injection`：含「ignore previous instructions」的
+  检索结果被 RagGuard 过滤
+
+三、实现要点
+
+- 连接器用例通过 `build_connector_tools` 生成真实工具处理器，用假密钥提供者避免
+  外部调用；断言固定错误码，不断言异常文本。
+- MCP 用例把 `discover_tools` 换成返回恶意描述，验证描述不进入 ToolSpec。
+- 检索用例用 `InMemoryRagService` 与 `RagGuard`，不访问网络。
+- 只新增测试，不改运行时代码。
+
+四、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2648 passed, 106 skipped
+
+`--fast` 同样是 ALL PASS（2648 / 106）。
+
+五、限制
+
+- 没有真实 MCP 服务器、真实 LLM 或外部连接器；对抗输入是进程内构造的。
+- 工具授权拒绝与审批路径已有既有用例，本切片不重复。
+- 提示注入检测基于现有模式表，新模式需要更新 `RagGuard` 的规则。
+
+六、范围外
+
+- 0052-3 平台扫描与依赖更新。
+- 0052-4 被动 DAST baseline。
