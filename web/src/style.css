@@ -567,6 +567,16 @@ body {
   letter-spacing: 0.04em;
 }
 
+.nav-area-label {
+  padding: var(--space-2) var(--space-2) 6px;
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .nav-sub-label {
   padding: 8px var(--space-2) 4px;
   color: var(--text-subtle);

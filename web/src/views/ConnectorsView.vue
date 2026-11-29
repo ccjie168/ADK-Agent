@@ -129,7 +129,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="连接器" description="出站连接器与凭据引用" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 connectors.read 能力，向管理员申请。</p>
     <p v-else-if="error" class="login-msg">{{ error }}</p>
     <template v-else>
       <p v-if="message" class="login-msg">{{ message }}</p>

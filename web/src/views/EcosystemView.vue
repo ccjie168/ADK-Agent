@@ -163,7 +163,7 @@ onMounted(async () => {
   <div class="panel">
     <PageHeader title="生态" description="MCP、A2A、连接器与可复用工具" />
 
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 tools.read 能力，向管理员申请。</p>
     <template v-else>
       <p v-if="errors" class="login-msg">{{ errors }}</p>
 

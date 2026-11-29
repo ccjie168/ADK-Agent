@@ -85,7 +85,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="用户与角色" description="角色与能力定义" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 roles.read 能力，向管理员申请。</p>
     <template v-else>
       <p v-if="message" class="login-msg">{{ message }}</p>
       <div class="row">

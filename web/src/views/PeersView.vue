@@ -155,7 +155,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="对端" description="A2A 对端与授权" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 peers.read 能力，向管理员申请。</p>
     <p v-else-if="error" class="login-msg">{{ error }}</p>
     <template v-else>
       <p v-if="message" class="login-msg">{{ message }}</p>

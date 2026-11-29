@@ -256,7 +256,7 @@ async function copyCommand() {
   <PageHeader title="新建 Agent" description="用模板生成、预览并一键发布" />
 
   <div v-if="denied" class="card">
-    <p>无访问权限：需要 registry.publish 或 registry.compose。</p>
+    <p>无访问权限：需要 registry.publish 或 registry.compose 能力，向管理员申请。</p>
   </div>
 
   <template v-else>

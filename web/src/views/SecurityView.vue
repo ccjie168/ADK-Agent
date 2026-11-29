@@ -104,7 +104,7 @@ onMounted(() => {
 <template>
   <div class="panel">
     <PageHeader title="安全" description="审计、密钥、策略与扫描" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 ops.read 能力，向管理员申请。</p>
     <p v-else-if="loading" class="placeholder">加载中…</p>
     <p v-else-if="loadError" class="placeholder">{{ loadError }}</p>
     <div v-else-if="summary" class="card-grid security-grid">

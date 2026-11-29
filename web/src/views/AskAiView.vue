@@ -25,7 +25,7 @@ async function runAskAi() {
 <template>
   <div class="panel">
     <PageHeader title="Ask AI" description="用术语表做确定性路由回放" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 runs.read 能力，向管理员申请。</p>
     <template v-else>
       <div class="row">
         <input

@@ -94,7 +94,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="审批" description="待处理与历史的人机审批" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 approvals.read 能力，向管理员申请。</p>
     <p v-else-if="error" class="login-msg">{{ error }}</p>
     <template v-else>
     <p v-if="message" class="login-msg">{{ message }}</p>

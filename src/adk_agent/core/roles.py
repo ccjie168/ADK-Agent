@@ -61,6 +61,7 @@ CAPABILITIES_OPERATOR = CAPABILITIES_BASE | {
     "semantics.write",
     "ops.read",
 }
+CAPABILITIES_BUSINESS = CAPABILITIES_BASE | {"approvals.read", "audit.read"}
 CAPABILITIES_PUBLISHER = CAPABILITIES_BASE | {
     "registry.read",
     "registry.publish",
@@ -121,6 +122,7 @@ BUILTIN_ROLES: dict[str, frozenset[str]] = {
     "publisher": CAPABILITIES_PUBLISHER,
     "developer": CAPABILITIES_PUBLISHER,
     "base": CAPABILITIES_BASE,
+    "business": CAPABILITIES_BUSINESS,
 }
 
 
@@ -136,6 +138,7 @@ __all__ = [
     "BUILTIN_ROLES",
     "CAPABILITIES_ALL",
     "CAPABILITIES_BASE",
+    "CAPABILITIES_BUSINESS",
     "CAPABILITIES_OPERATOR",
     "CAPABILITIES_PUBLISHER",
     "RoleConflict",

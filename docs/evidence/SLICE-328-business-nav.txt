@@ -1,0 +1,102 @@
+SLICE-328 导航业务/管理分区与只读 business 角色（ADR-0050 切片 3）
+
+日期: 2026-11-29
+范围: `core/roles.py`（内置 `business` 能力集）、`core/__init__.py` 导出、
+      `web/src/nav.ts` 与 `App.vue`（业务/管理两区）、26 个视图的无权限提示、
+      `web/dist/`（重建）、`docs/contracts/console.md`、`docs/guides/scenarios.md`、
+      新增 5 条用例（4 新 + 1 既有期望值更新）。
+
+一、红绿说明
+
+先写 spec、契约与用例。实现前 `BUILTIN_ROLES` 没有 `business`（KeyError），导航没有
+`area` 字段与两区，视图占位只有「无访问权限」；5 条用例红。实现后转绿。
+
+用户于 2026-11-29 会话确认更新 `tests/test_core_roles.py` 的内置角色集合断言，
+把 `business` 加入期望值；其余既有断言未改。
+
+二、用例
+
+    $ python -m pytest tests/test_console_vue_business_nav.py \
+        tests/test_console_vue_shell.py tests/test_console_vue_command_palette.py \
+        tests/test_console_vue_security.py tests/test_console_vue_scenarios.py \
+        tests/test_core_roles.py tests/test_console_roles_api.py \
+        tests/test_console_capabilities_runtime.py \
+        tests/test_console_binding_capabilities.py -q
+    76 passed, 1 skipped in 5.45s
+
+新增：
+
+- `test_business_role_is_read_only`：`business` 恰好是 `chat.run`、`runs.read`、
+  `sessions.read`、`approvals.read`、`audit.read`，且不含写/管理能力
+- `test_business_role_is_seeded_additively`：已有角色 store 启动补种 `business`，
+  管理员已有定义与运维自定义角色保持不变
+- `test_sidebar_groups_have_no_orphan_conditions`：侧栏每个分组的显示条件都能被组内
+  某个入口满足，不出现空分组
+- `test_nav_has_business_and_management_areas`：导航有 business/management 两个
+  area；业务区含场景/对话/审批/记录，能力都在 `business` 集合内；管理区含注册表、
+  工具、连接器、凭据、策略、角色
+- `test_views_explain_required_capability`：所有含「无访问权限」的视图都带
+  「向管理员申请」
+- `test_business_nav_dist_built`：重建产物含两区文案与申请指引
+
+三、实现要点
+
+- `CAPABILITIES_BUSINESS = CAPABILITIES_BASE | {"approvals.read", "audit.read"}`，
+  即基础三能力加审批只读与审计只读；`BUILTIN_ROLES["business"]` 使用它。
+- `seed_builtin_roles()` 与 `_seed_role_store` 的只增不减逻辑不变，因此新角色会
+  幂等写入已有 store。
+- 导航 `NavGroup` 增加 `area`，业务区为场景/对话/审批/记录，管理区保留原有五组；
+  侧栏在两组之间加「业务」「管理」区域标题。能力过滤与服务端授权不变。
+- 26 个视图的占位改为「无访问权限：需要 <能力> 能力，向管理员申请。」，能力名取自
+  各视图自身的 `hasCapability` 门控；AgentWizard 的两能力文案单独更新。
+
+四、实机验证
+
+带角色 store 起控制台（`--role business --role-store-dir ...`），启动种子写入
+`business`，`GET /api/me` 返回：
+
+    {"roles": ["business"],
+     "capabilities": ["approvals.read", "audit.read", "chat.run",
+                      "runs.read", "sessions.read"]}
+
+五、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2621 passed, 106 skipped
+
+`--fast` 同样是 ALL PASS（2621 / 106）。
+
+六、验证修正（首轮 REJECT）
+
+- **S1（空分组）**：业务角色只有 `audit.read` 能触发「治理」组，但组内审计入口已移到
+  业务区，侧栏因此出现三个子标题、零个链接；「运行」组也残留已移走的 `approvals.read`/
+  `chat.run` 条件。两处外层条件已删掉多余能力，并新增
+  `test_sidebar_groups_have_no_orphan_conditions`：解析每个分组的 `v-if` 与组内入口
+  能力，断言前者是后者的子集。
+- **S2（契约与代码不一致）**：契约、手册与 spec 写了业务区含总览，但总览需要
+  `ops.read`，业务角色没有，代码把它留在管理区。已把三处文案改为业务区为
+  场景/对话/审批/记录，并注明总览等 ADR-0051 改造成业务视图后再移入。
+
+七、限制
+
+- 总览仍留在管理区（需要 `ops.read`），业务区的待办式总览属于 ADR-0051。
+- 没有新增路由或接口；`business` 仍看不到安装/填密钥按钮，这两步需要
+  `registry.compose`。
+- 前端隐藏不是授权，服务端逐接口能力检查保持不变。
+
+八、范围外
+
+- ADR-0051 的总览、我的任务、审批摘要与移动端底部导航。
+- ADR-0052 的安全测试补齐。

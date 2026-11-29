@@ -52,13 +52,25 @@ OIDC 模式下，会话按 principal 的 `subject` 隔离。非 `admin` 身份�
 - 读接口按消费它的面板检查能力：审计 `audit.read`，策略 `policy.read`，注册表与评测 `registry.read`，工具目录 `tools.read`，工具授权 `grants.read`，连接器、连接器申请与凭据 `connectors.read`，对端与远程目录 `peers.read`，总览/配额/RAG/语义 `ops.read`，模型 `model.read`。
 - 写接口按操作检查能力：注册表按需加载与卸载 `registry.load`，工具授权申请 `grants.request`、决定 `grants.decide`，连接器/凭据/连接器申请决定 `connectors.manage`，对端/远程目录 `peers.manage`，全局默认模型 `model.write`，术语表导入 `semantics.write`，agent 导入 `registry.publish`，页面一键发布 `registry.compose`。能力检查一律先于请求体解析、配置 404、非法参数 400 与租户检查。
 - 运行、计划、trace、会话与聊天接口检查基础能力 `runs.read`、`sessions.read`、`chat.run`。这些能力按现有角色表对每个主体都为真，检查用于未来增加受限角色时的防御；租户可见性仍由既有的租户过滤决定。带显式租户参数的读接口同样能力检查先于租户检查。
-- 以下三档是内置角色表（未配置角色 store 时生效，也是 store 的默认种子定义）。
+- 内置角色表（未配置角色 store 时生效，也是 store 的默认种子定义）包括 `admin`、
+  `operator`/`ops`/`approver`、`publisher`/`developer`、`base` 与只读的 `business`。
+- `business` 恰好只有 `chat.run`、`runs.read`、`sessions.read`、`approvals.read`、
+  `audit.read`；不含任何写能力、管理能力或 `ops.read`。启动种子对已有 store 只增不减，
+  因此新增的 `business` 会幂等写入而不改动已有角色。
 - `operator`、`ops`、`approver` 加 `approvals.read`、`approvals.decide`、`grants.read`、`audit.read`、`connectors.read`、`peers.read`、`registry.read`、`policy.read`。另含 `model.read`、`semantics.write`、`ops.read`。
 - `publisher`、`developer` 加 `registry.read`、`registry.publish`、`registry.compose`、`registry.load`、`eval.read`、`tools.read`、`lifecycle.read`、`grants.read`、`grants.request`、`ops.read`。
 - 其余管理能力只由 `admin` 得到，包括 `grants.decide`、`connectors.manage`、`peers.manage`、`policy.write`、`ops.status`。`admin` 隐含全部能力。
 - 工具授权的申请与决定分离：有 `grants.request` 的角色可以提交，只有 `admin` 能批准或拒绝；
   面板上的 Approve/Deny 按钮按 `grants.decide` 显示。
 - 控制台的前端只按 `capabilities` 显示导航与按钮：侧栏每个入口声明所需能力，缺能力时整项隐藏，分组为空时整组隐藏；入口过滤不参与授权，深链接仍由接口拒绝。每个接口仍各自授权，403 语义不变。能力清单不能替代接口检查。
+- 侧栏分「业务」与「管理」两区。业务区固定为场景、对话、审批、记录（审计），
+  这些条目的能力要求都在 `business` 角色内；总览仍是管理区的运维视图，ADR-0051 会把它
+  改成业务视图后移入业务区。管理区放注册表、运行/计划/会话、工具、连接器、凭据、对端、
+  配额、策略、角色、用户、开发与设置，按能力出现；分组的所有显示条件都必须能被组内
+  某个入口满足，不出现空分组。
+- 无权访问的页面不再只显示空白占位，统一显示
+  「无访问权限：需要 <能力> 能力，向管理员申请。」；能力名来自页面自身的门控常量，
+  不显示服务端错误细节。
 - 能力清单获取失败时按空能力渲染：侧栏只保留无能力约束的入口（设置），各页面按自己的失败提示处理，不阻断接口调用。
 - `roles.read`、`roles.manage` 属于管理能力，默认只发给 `admin`。
 

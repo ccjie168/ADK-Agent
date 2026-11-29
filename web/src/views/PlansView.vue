@@ -36,7 +36,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="计划" description="多步计划与审批等待" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 runs.read 能力，向管理员申请。</p>
     <p v-else-if="error" class="login-msg">{{ error }}</p>
     <EmptyState v-else-if="plans.length === 0">暂无计划</EmptyState>
     <div v-else class="table-wrap">

@@ -45,7 +45,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="运行" description="运行记录与事件" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 runs.read 能力，向管理员申请。</p>
     <p v-else-if="error" class="login-msg">{{ error }}</p>
     <EmptyState v-else-if="runs.length === 0">暂无运行</EmptyState>
     <div v-else class="table-wrap">

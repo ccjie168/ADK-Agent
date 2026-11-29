@@ -101,15 +101,30 @@ onBeforeUnmount(() => {
     <div v-if="auth.isAuthenticated" class="body">
       <div v-if="navOpen" class="nav-scrim" @click="closeNav"></div>
       <nav id="console-nav" class="sidebar" :class="{ open: navOpen }">
+        <div class="nav-area-label">业务</div>
+        <div v-if="auth.hasCapability('runs.read') ||
+          auth.hasCapability('chat.run') ||
+          auth.hasCapability('approvals.read') ||
+          auth.hasCapability('audit.read')" class="nav-group">
+          <router-link v-if="auth.hasCapability('runs.read')" to="/scenarios" class="nav-item" @click="closeNav">
+            <NavIcon name="plans" /><span>场景</span>
+          </router-link>
+          <router-link v-if="auth.hasCapability('chat.run')" to="/chat" class="nav-item" @click="closeNav">
+            <NavIcon name="chat" /><span>对话</span>
+          </router-link>
+          <router-link v-if="auth.hasCapability('approvals.read')" to="/approvals" class="nav-item" @click="closeNav">
+            <NavIcon name="approvals" /><span>审批</span>
+          </router-link>
+          <router-link v-if="auth.hasCapability('audit.read')" to="/audit" class="nav-item" @click="closeNav">
+            <NavIcon name="audit" /><span>记录</span>
+          </router-link>
+        </div>
+        <div class="nav-area-label">管理</div>
         <div v-if="auth.hasCapability('ops.read') ||
-          auth.hasCapability('registry.read') ||
-          auth.hasCapability('runs.read')" class="nav-group">
+          auth.hasCapability('registry.read')" class="nav-group">
           <div class="nav-group-label">概览</div>
           <router-link v-if="auth.hasCapability('ops.read')" to="/" class="nav-item" @click="closeNav">
             <NavIcon name="home" /><span>总览</span>
-          </router-link>
-          <router-link v-if="auth.hasCapability('runs.read')" to="/scenarios" class="nav-item" @click="closeNav">
-            <NavIcon name="plans" /><span>场景</span>
           </router-link>
           <router-link v-if="auth.hasCapability('registry.read')" to="/agents" class="nav-item" @click="closeNav">
             <NavIcon name="agent" /><span>Agent</span>
@@ -119,9 +134,7 @@ onBeforeUnmount(() => {
           </router-link>
         </div>
         <div v-if="auth.hasCapability('runs.read') ||
-          auth.hasCapability('sessions.read') ||
-          auth.hasCapability('approvals.read') ||
-          auth.hasCapability('chat.run')" class="nav-group">
+          auth.hasCapability('sessions.read')" class="nav-group">
           <div class="nav-group-label">运行</div>
           <router-link v-if="auth.hasCapability('runs.read')" to="/runs" class="nav-item" @click="closeNav">
             <NavIcon name="runs" /><span>运行</span>
@@ -132,18 +145,11 @@ onBeforeUnmount(() => {
           <router-link v-if="auth.hasCapability('sessions.read')" to="/sessions" class="nav-item" @click="closeNav">
             <NavIcon name="sessions" /><span>会话</span>
           </router-link>
-          <router-link v-if="auth.hasCapability('approvals.read')" to="/approvals" class="nav-item" @click="closeNav">
-            <NavIcon name="approvals" /><span>审批</span>
-          </router-link>
-          <router-link v-if="auth.hasCapability('chat.run')" to="/chat" class="nav-item" @click="closeNav">
-            <NavIcon name="chat" /><span>聊天</span>
-          </router-link>
           <router-link v-if="auth.hasCapability('runs.read')" to="/ask-ai" class="nav-item" @click="closeNav">
             <NavIcon name="sparkles" /><span>Ask AI</span>
           </router-link>
         </div>
         <div v-if="auth.hasCapability('ops.read') ||
-          auth.hasCapability('audit.read') ||
           auth.hasCapability('policy.read') ||
           auth.hasCapability('roles.read') ||
           auth.hasCapability('tools.read') ||
@@ -165,9 +171,6 @@ onBeforeUnmount(() => {
             <NavIcon name="grants" /><span>授权</span>
           </router-link>
           <div class="nav-sub-label">审计与合规</div>
-          <router-link v-if="auth.hasCapability('audit.read')" to="/audit" class="nav-item" @click="closeNav">
-            <NavIcon name="audit" /><span>审计</span>
-          </router-link>
           <router-link v-if="auth.hasCapability('ops.read')" to="/security" class="nav-item" @click="closeNav">
             <NavIcon name="shield" /><span>安全</span>
           </router-link>

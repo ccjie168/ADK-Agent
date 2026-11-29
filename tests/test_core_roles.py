@@ -63,10 +63,40 @@ def test_file_role_store_conflict(tmp_path):
         asyncio.run(store.add(_role("qa", ("runs.read",))))
 
 
+def test_business_role_is_read_only():
+    roles = {role.name: role for role in seed_builtin_roles()}
+
+    assert set(roles["business"].capabilities) == {
+        "chat.run",
+        "runs.read",
+        "sessions.read",
+        "approvals.read",
+        "audit.read",
+    }
+    assert roles["business"].builtin is True
+    write_capabilities = {
+        capability
+        for capability in CAPABILITIES_ALL
+        if capability.endswith(
+            (".write", ".manage", ".decide", ".publish", ".compose", ".load", ".update", ".remove")
+        )
+    }
+    assert not set(roles["business"].capabilities) & write_capabilities
+
+
 def test_seed_builtin_roles_match_capabilities():
     roles = {role.name: role for role in seed_builtin_roles()}
 
-    assert set(roles) == {"admin", "operator", "ops", "approver", "publisher", "developer", "base"}
+    assert set(roles) == {
+        "admin",
+        "operator",
+        "ops",
+        "approver",
+        "publisher",
+        "developer",
+        "base",
+        "business",
+    }
     assert set(roles["admin"].capabilities) == set(CAPABILITIES_ALL)
     assert set(roles["base"].capabilities) == set(CAPABILITIES_BASE)
     assert set(roles["operator"].capabilities) == set(CAPABILITIES_OPERATOR)
