@@ -254,6 +254,30 @@ onBeforeUnmount(() => {
           <RouterView />
         </template>
       </main>
+      <nav class="bottom-nav" aria-label="快捷导航">
+        <router-link v-if="auth.hasCapability('runs.read')" to="/" class="bottom-item">
+          总览
+        </router-link>
+        <router-link v-if="auth.hasCapability('runs.read')" to="/tasks" class="bottom-item">
+          我的任务
+        </router-link>
+        <router-link
+          v-if="auth.hasCapability('approvals.read')"
+          to="/approvals"
+          class="bottom-item"
+        >
+          审批
+        </router-link>
+        <button
+          type="button"
+          class="bottom-item bottom-more"
+          aria-controls="console-nav"
+          :aria-expanded="navOpen"
+          @click="navOpen = true"
+        >
+          更多
+        </button>
+      </nav>
     </div>
 
     <div v-else-if="auth.ready" class="login">
