@@ -963,6 +963,20 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         **ADR-0048（场景模板与业务视图）至此全部交付**：模板与实例化、业务视图、
         手册与 OpenAPI 连接器。
         下一步：ADR 队列已空；缺口清单只剩非 ADR 残余项，等用户定优先级。
+      - ADR-0050（业务化控制台：场景向导、演示模式与导航收敛）已确认（2026-11-29，
+        #398 `3e47d95`），三个切片 0050-1..3 连续执行。
+      - SLICE-326 场景向导与连接器一键配置（ADR-0050 切片 1）~~已合并 `8eb5fdc`~~（#399）：
+        `POST /api/scenarios/{id}/connectors/{connector_id}/provision` 用一个明文密钥
+        完成「加密写凭据绑定 + 启用连接器」并审计 `connector.provision`（只记引用名）；
+        引用租户与 id 从模板占位推导，用户看不到 `secret://`；禁用绑定返回 409
+        `credential_disabled`，不安全引用 400，密钥 1..4096 单行。场景页新增「开始使用」
+        三步向导。14 条用例。**两轮验证**（首轮 PASS 带 B1 合并顺序 + S1 边界未测 +
+        S2 停用绑定被静默重启 + N1 不安全引用 500；二轮 PASS）。门禁 2606/106。
+        证据 `docs/evidence/SLICE-326-scenario-provision.txt`，截图
+        `docs/evidence/ui/SLICE-326-scenario-wizard.png`。
+        后续项：provision 需要连接器存储实现 `enable`（HTTP 存储 503）；一次密钥用于
+        该场景全部未就绪连接器；连接器已启用且模板换引用时保留旧引用（已知行为）。
+        下一步：0050-2（演示模式与人话错误）。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 

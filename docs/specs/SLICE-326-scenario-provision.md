@@ -23,7 +23,8 @@
     引用名）。
   - 错误码：404 `scenario_not_found`/`connector_not_found`；400 `invalid_request`/
     `invalid_connector`（模板没有 `secret://` 引用）；403 `forbidden`；
-    409 `credential_conflict`（同 id 绑定指向别的引用）；
+    409 `credential_conflict`（同 id 绑定指向别的引用）、`credential_disabled`
+    （绑定被运维停用）；
     503 `secret_backend_unavailable`/`credential_store_unavailable`。
 - `docs/contracts/connectors.md`：注明 `enable` 是 provision 的第二步，不单独暴露给
   业务用户。
