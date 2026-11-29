@@ -41,6 +41,7 @@ def test_tasks_view_maps_status_words():
         assert word in src, word
     assert "STATUS_WORDS" in src
     assert "run.subject === auth.principal?.subject" in src
+    assert "!waiting.has(run.run_id)" in src
 
 
 def test_tasks_view_folds_technical_details():

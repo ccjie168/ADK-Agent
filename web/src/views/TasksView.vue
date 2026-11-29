@@ -66,8 +66,9 @@ const tasks = computed<TaskRow[]>(() => {
     run_id: item.run_id,
     trace_id: item.trace_id,
   }));
+  const waiting = new Set(approvals.value.map((item) => item.run_id));
   const runRows: TaskRow[] = runs.value
-    .filter((run) => run.subject === auth.principal?.subject)
+    .filter((run) => run.subject === auth.principal?.subject && !waiting.has(run.run_id))
     .map((run) => ({
     key: `run-${run.run_id}`,
     title: run.agent_id,
