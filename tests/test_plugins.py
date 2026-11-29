@@ -227,3 +227,60 @@ def test_gateway_does_not_load_plugins_by_default(monkeypatch):
     assert _plugin_tool_specs(SimpleNamespace(plugins=False), None, "local") == []
     assert _plugin_tool_specs(SimpleNamespace(), None, "local") == []
     assert called == []
+
+
+def test_tools_phase_failures_are_audited(monkeypatch):
+    from types import SimpleNamespace
+
+    import adk_agent.plugins as module
+    from adk_agent.audit import ListAuditSink
+    from adk_agent.cli import _plugin_tool_specs
+
+    class Exploding:
+        name = "boom"
+        api = PLUGINS_API
+
+        def tools(self):
+            raise RuntimeError("secret-text")
+
+    monkeypatch.setattr(module, "_entry_points", lambda group: [_EntryPoint("boom", Exploding)])
+    sink = ListAuditSink()
+
+    assert _plugin_tool_specs(SimpleNamespace(plugins=True), sink, "local") == []
+
+    [event] = sink.recent(10)
+    assert event.target == "boom"
+    assert event.error_code == "RuntimeError"
+
+
+def test_plugin_item_errors_never_escape(monkeypatch):
+    class BadIterable:
+        def __iter__(self):
+            raise RuntimeError("secret-text")
+
+    _patch_entry_points(monkeypatch, [_EntryPoint("demo", _Plugin)])
+    loaded = load_plugins()
+    loaded.plugins[0]._tools = [BadIterable()]
+
+    tools = plugin_tools(loaded)
+
+    assert tools == []
+    assert [failure.reason for failure in loaded.failures] == ["invalid_tool"]
+
+
+def test_cross_plugin_duplicate_is_skipped(monkeypatch):
+    async def handler(**kwargs):
+        return {}
+
+    _patch_entry_points(
+        monkeypatch,
+        [_EntryPoint("a", lambda: _Plugin(name="a")), _EntryPoint("b", lambda: _Plugin(name="b"))],
+    )
+    loaded = load_plugins()
+    loaded.plugins[0]._tools = [("dup", handler, "first")]
+    loaded.plugins[1]._tools = [("dup", handler, "second")]
+
+    tools = plugin_tools(loaded)
+
+    assert [tool.tool_id for tool in tools] == ["dup"]
+    assert [(f.entry_point, f.reason) for f in loaded.failures] == [("b", "duplicate_tool_id")]

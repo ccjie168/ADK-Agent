@@ -18,7 +18,7 @@ SLICE-322 插件入口（ADR-0047 切片 3）
 
     $ python -m pytest tests/test_plugins.py -q
     ............                                                     [100%]
-    12 passed in 2.50s
+    15 passed in 2.52s
 
 - `test_loader_reads_entry_points`：按组加载
 - `test_api_mismatch_is_rejected`：`api` 不匹配拒绝并记录
@@ -78,9 +78,23 @@ SLICE-322 插件入口（ADR-0047 切片 3）
     ALL PASS
 
     $ python -m pytest -q
-    2527 passed, 106 skipped
+    2530 passed, 106 skipped
 
-六、限制
+六、首轮验证修正（REJECT 后）
+
+- **B1**：上一版把插件加载写在 `if connector_source:` 分支里，没配连接器时
+  `--plugins` 静默失效。现在插件在分支外加载，有 `--tools` 无连接器也能加载；与既有
+  工具冲突仍走 `invalid tool set` 拒绝启动。
+- **B2**：`tools()` 阶段的失败原先在审计循环之后才追加，永远不会被打印或审计。现在先
+  跑 `plugin_tools()` 再统一打印与审计；用例 `test_tools_phase_failures_are_audited`。
+- **S1**：非法条目（解包抛非 TypeError/ValueError、ToolSpec 属性抛错）会带异常文本冲出
+  启动流程。现在任何逐条异常都收敛为 `invalid_tool`/类型名；用例
+  `test_plugin_item_errors_never_escape`。
+- **S2/S3**：契约改为「入口点必须解析为可调用对象」，「插件之间同名 = 记录并跳过」，
+  与实现一致；用例 `test_cross_plugin_duplicate_is_skipped`。ADR 里的常量路径改成实际
+  的 `adk_agent.core.plugins.PLUGINS_API`。
+
+七、限制
 
 - 插件是进程内代码，不隔离、不热加载；只在 `serve-tool-gateway --plugins` 时加载，
   控制台与控制面不加载。
@@ -89,6 +103,6 @@ SLICE-322 插件入口（ADR-0047 切片 3）
 - 失败审计依赖启动时传入的 `sink`；没有 `--audit-file` 时只打印 stderr。
 - `plugins list` 不执行插件代码（只 `load()` 工厂），因此看不到工具数量。
 
-七、范围外
+八、范围外
 
 - 0048 场景模板与业务视图。

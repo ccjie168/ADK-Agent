@@ -34,7 +34,7 @@
 3. **插件入口**。定义 `adk_agent.plugins` entry point 组，`adk_agent.plugins_api`
    常量 =1。插件可提供：连接器适配器（新的 `kind` 执行方式）、工具源工厂、compose
    模板。加载在进程启动时进行：任一插件抛错只记一条审计并跳过，不阻断启动；
-   `plugins_api` 不匹配时拒绝加载并记录原因。插件在进程内执行，不获得额外信任：
+   `plugins_api`（实际常量 `adk_agent.core.plugins.PLUGINS_API`）不匹配时拒绝加载并记录原因。插件在进程内执行，不获得额外信任：
    它产出的工具默认 L3（需审批），只能用调用方声明的 `secret://` 引用。
 4. **契约先行**。`docs/contracts/connectors.md`（新）与
    `docs/contracts/plugins.md`（新）先定字段；工具目录的 `source` 增加 `mcp`。

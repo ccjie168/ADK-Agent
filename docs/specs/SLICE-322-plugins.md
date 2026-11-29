@@ -32,6 +32,9 @@
 - [ ] 缺 `tools()` 的插件合法但无工具 -> `test_plugin_without_tools_is_valid`
 - [ ] `plugins list` 输出插件与失败项 -> `test_cli_plugins_list`
 - [ ] 网关默认不加载插件 -> `test_gateway_does_not_load_plugins_by_default`
+- [ ] `tools()` 阶段的失败也记审计 -> `test_tools_phase_failures_are_audited`
+- [ ] 非法条目不让启动崩溃 -> `test_plugin_item_errors_never_escape`
+- [ ] 插件之间同名记录并跳过 -> `test_cross_plugin_duplicate_is_skipped`
 - [ ] `--full` 门禁通过
 
 ## 反例

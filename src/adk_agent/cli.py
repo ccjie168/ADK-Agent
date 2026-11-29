@@ -256,11 +256,12 @@ def _plugin_tool_specs(args: argparse.Namespace, sink: Any, tenant: str) -> list
     from .plugins import failure_event, load_plugins, plugin_tools
 
     plugin_set = load_plugins()
+    tools = plugin_tools(plugin_set)
     for failure in plugin_set.failures:
         print(f"plugin failed: {failure.entry_point}: {failure.reason}", file=sys.stderr)
         if sink is not None:
             asyncio.run(sink.emit(failure_event(failure, tenant)))
-    return plugin_tools(plugin_set)
+    return tools
 
 
 def _connector_store(args: argparse.Namespace) -> Any:
@@ -3024,6 +3025,7 @@ def main(argv: list[str] | None = None) -> None:
         except CredentialStoreError as exc:
             print(f"invalid credential store: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
+        plugin_specs = _plugin_tool_specs(args, sink, args.connector_tenant)
         if connector_source:
             specs = _load_tools(args.tools).specs() if args.tools else []
             connector_store = (
@@ -3046,7 +3048,6 @@ def main(argv: list[str] | None = None) -> None:
                     TenantSecretProvider(key_backend, credential_store, audit=sink),
                     inner,
                 )
-            specs.extend(_plugin_tool_specs(args, sink, args.connector_tenant))
             scoped_secrets = TenantScopedSecretProvider(inner, args.connector_tenant)
             specs.extend(build_connector_tools(connector_specs, secrets=scoped_secrets))
             for mcp_spec in connector_specs:
@@ -3071,8 +3072,15 @@ def main(argv: list[str] | None = None) -> None:
                         f"{getattr(exc, 'error_code', exc)}",
                         file=sys.stderr,
                     )
+            specs = specs + plugin_specs
             try:
                 tool_registry = FunctionRegistry(specs)
+            except ValueError as exc:
+                print(f"invalid tool set: {exc}", file=sys.stderr)
+                raise SystemExit(1) from None
+        elif plugin_specs:
+            try:
+                tool_registry = FunctionRegistry(plugin_specs)
             except ValueError as exc:
                 print(f"invalid tool set: {exc}", file=sys.stderr)
                 raise SystemExit(1) from None

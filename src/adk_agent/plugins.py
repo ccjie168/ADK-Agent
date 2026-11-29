@@ -48,7 +48,7 @@ def _as_tool_spec(plugin_name: str, item: Any) -> ToolSpec:
     else:
         try:
             tool_id, handler, _description = item
-        except (TypeError, ValueError):
+        except Exception:  # noqa: BLE001  # any unpacking failure is the same
             raise PluginFailure(plugin_name, "invalid_tool") from None
         if not isinstance(tool_id, str) or not tool_id or not callable(handler):
             raise PluginFailure(plugin_name, "invalid_tool")
@@ -94,6 +94,9 @@ def plugin_tools(loaded: LoadedPlugins) -> list[ToolSpec]:
                 spec = _as_tool_spec(plugin.name, item)
             except PluginFailure as exc:
                 loaded.failures.append(exc)
+                continue
+            except Exception as exc:  # noqa: BLE001  # never leak the message
+                loaded.failures.append(PluginFailure(plugin.name, type(exc).__name__))
                 continue
             if spec.tool_id in seen:
                 loaded.failures.append(PluginFailure(plugin.name, "duplicate_tool_id"))
