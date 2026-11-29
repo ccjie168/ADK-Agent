@@ -26,7 +26,7 @@ jobs:
       - run: python -m pip install --no-build-isolation --no-deps .
       - name: Start the demo console
         run: |
-          python -m adk_agent demo --dir "$RUNNER_TEMP/adk-demo" --port 8080 &
+          python -m adk_agent demo --dir "$RUNNER_TEMP/adk-demo" --port 8080 > "$RUNNER_TEMP/demo.log" 2>&1 &
           for _ in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8080/healthz >/dev/null; then exit 0; fi
             sleep 1
@@ -35,10 +35,11 @@ jobs:
           exit 1
       - name: ZAP baseline (passive only)
         run: |
-          docker run --rm --network host \
+          docker run --rm --network host --user root \
             -v "$PWD:/zap/wrk" \
             ghcr.io/zaproxy/zaproxy:2.16.0@sha256:391f66efa53b30de40d4a1c6e28146477263552fc828bc7613c9cd11a2949908 \
-            zap-baseline.py -t http://127.0.0.1:8080 -I -r zap-report.html
+            zap-baseline.py -t http://127.0.0.1:8080 -I \
+            -c /zap/wrk/.github/zap-rules.conf -r zap-report.html
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         if: always()
         with:

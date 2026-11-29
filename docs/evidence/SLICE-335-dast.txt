@@ -1,30 +1,43 @@
 SLICE-335 被动 DAST baseline（ADR-0052 切片 4）
 
 日期: 2026-11-30
-范围: 新增 `.github/workflows/dast.yml`、`tests/security/test_dast.py`、
-      `docs/PROGRESS.md`。
+范围: 新增 `.github/workflows/dast.yml`、`.github/zap-rules.conf`、
+      `tests/security/test_dast.py`、`docs/PROGRESS.md`。
 
 一、红绿说明
 
-先写 spec 与用例。实现前没有 DAST 工作流；补上后三条用例转绿。
+先写 spec 与用例。实现前没有 DAST 工作流，相关用例失败；补上后转绿。
 
 二、用例
 
     $ python -m pytest tests/security/test_dast.py -q
-    3 passed
+    6 passed
 
 - `test_zap_baseline_runs_nightly_against_the_demo`：每周计划 + 手动触发，先起
-  demo 并等 `/healthz`，再跑 `zap-baseline.py`，报告上传 artifact
-- `test_zap_image_is_digest_pinned`：`zaproxy:2.16.0@sha256:391f66...`
+  demo 再跑 `zap-baseline.py`，报告上传 artifact 且 `if: always()`
+- `test_zap_targets_the_demo_readiness_port`：就绪探针与 `-t` 目标必须是同一个
+  demo 端口，且只有一个扫描目标
+- `test_zap_step_runs_as_root_and_writes_the_report`：`--user root` 保证容器能把
+  报告写进 runner 属主的挂载目录；只有一条 `docker run`
+- `test_zap_image_is_digest_pinned`：唯一的 ZAP 镜像是 `2.16.0@sha256:<64 hex>`
 - `test_dast_is_passive_only`：只用 baseline（`-I`），没有 full/API 主动扫描
+- `test_zap_rules_block_deterministic_findings`：规则文件每行是 ZAP 要求的三段制
+  （`id <TAB> level <TAB> message`），含 FAIL 级规则（90022、90033 等），扫描步骤
+  用 `-c` 引用它
 
 三、实现要点
 
 - 工作流装运行依赖、起 `adk-agent demo`（回环 8080），用 `--network host` 让 ZAP
-  容器访问回环地址。
-- 镜像按 digest 固定；baseline 只做被动检查，报告 `zap-report.html` 作为 artifact。
-- 本地用同一镜像扫过本机 demo：`FAIL-NEW: 0`、`WARN-NEW: 9`（缺失安全头、
-  Spectre 站点隔离等）、`PASS: 58`，`-I` 下退出 0；报告路径与工作流一致。
+  容器访问回环地址；就绪探针与扫描目标共用同一个 8080。
+- 镜像按 digest 固定；容器以 `--user root` 运行，否则 uid 1000 写不进 runner 属主
+  的 `$PWD` 挂载，报告会是空的。
+- `.github/zap-rules.conf` 按 ZAP 的三段制写；`90022`（Application Error
+  Disclosure）、`90033`（Loosely Scoped Cookie）、`10010`、`10011`、`10023`、
+  `10024` 设为 FAIL。这些规则在当前演示页上没有命中，一旦回归就让 nightly job
+  失败；缺失安全头一类当前 9 条 WARN 仍不阻塞。
+- 本地用同一镜像、同一规则文件扫本机 demo：
+  `FAIL-NEW: 0	FAIL-INPROG: 0	WARN-NEW: 9	WARN-INPROG: 0	INFO: 0	IGNORE: 0	PASS: 58`，
+  `-I` 下退出 0，报告 `zap-report.html` 正常落盘。
 - 不引入新的 Python/JS 依赖；不改变产品代码。
 
 四、门禁
@@ -42,16 +55,16 @@ SLICE-335 被动 DAST baseline（ADR-0052 切片 4）
     ALL PASS
 
     $ python -m pytest -q   （gate 的 test 步）
-    2667 passed, 106 skipped
+    2670 passed, 106 skipped
 
-`--fast` 同样是 ALL PASS（2667 / 106）。
+`--fast` 同样是 ALL PASS（2670 / 106）。
 
 五、限制
 
 - 只扫匿名可见的 demo 页面；登录后的 API 不在本 baseline 内。
-- 9 条 WARN 暂不阻塞（缺少 CSP、X-Content-Type-Options、Permissions-Policy、
-  frame 保护与站点隔离）；ADR-0052 的阻塞阈值只覆盖确定性 FAIL。
-- 工作流尚未在 GitHub 上真正跑过一次；本地等价扫描 0 FAIL。
+- 9 条 WARN（缺少 CSP、X-Content-Type-Options、Permissions-Policy、frame 保护与
+  站点隔离）暂不阻塞；阻塞阈值只覆盖规则文件里明确设为 FAIL 的确定性规则。
+- 工作流尚未在 GitHub 上真正跑过一次；本地等价扫描 0 FAIL、退出 0。
 
 六、范围外
 

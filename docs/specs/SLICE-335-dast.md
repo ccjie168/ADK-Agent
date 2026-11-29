@@ -10,21 +10,28 @@ artifact 留存。只做被动检查，不发主动攻击载荷；主动扫描�
 
 ## 契约（先改）
 
-- 无对外接口变化；新增 `.github/workflows/dast.yml`。
-- ZAP 镜像按 digest 固定；扫描目标是回环地址上的演示环境。
+- 无对外接口变化；新增 `.github/workflows/dast.yml` 与 `.github/zap-rules.conf`。
+- ZAP 镜像按 digest 固定；扫描目标是回环地址上的演示环境，与就绪探针同端口。
+- 规则文件用 ZAP 的三段制（`id <TAB> level <TAB> message`），只对确定性规则设 FAIL。
 
 ## 完成判据
 
 - [x] 工作流有每周计划与手动触发，先起 demo 再跑 `zap-baseline.py` ->
   `test_zap_baseline_runs_nightly_against_the_demo`
+- [x] 就绪探针与扫描目标用同一个 demo 端口 ->
+  `test_zap_targets_the_demo_readiness_port`
+- [x] ZAP 以 root 运行并写报告到挂载目录，报告上传为 artifact（`if: always()`）->
+  `test_zap_step_runs_as_root_and_writes_the_report`
 - [x] ZAP 镜像固定到版本与 sha256 digest ->
   `test_zap_image_is_digest_pinned`
-- [x] 只跑 baseline，不出现 full/api 主动扫描；报告上传为 artifact ->
+- [x] 只跑 baseline，不出现 full/api 主动扫描 ->
   `test_dast_is_passive_only`
+- [x] 规则文件可被 ZAP 解析且含 FAIL 级确定性规则，扫描步骤引用它 ->
+  `test_zap_rules_block_deterministic_findings`
 
 ## 反例
 
-实现前没有 DAST 工作流；三条用例失败。
+实现前没有 DAST 工作流；相关用例失败。
 
 ## 5 问威胁建模
 
