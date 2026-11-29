@@ -96,7 +96,8 @@ version)`：
   复用）、补齐工件与记录并补发审计，瞬时故障因此可恢复。
 - **不齐**（例如第二个 agent 发布失败）：把本次新发布的 agent 置为 `retired`，不
   留半活 agent。`retired` 是终态，重试会在预检处 fail-closed 报
-  `... is retired by an earlier instantiation`；恢复办法是提升模板版本，由运维
+  `... is retired; publish a new template version or clear its lifecycle state`；
+  恢复办法是提升模板版本，由运维
   手工清理该版本的生命周期状态文件。
 
 预检在给出 lifecycle 存储时还会检查已存在同 artifact digest 版本的 lifecycle：
