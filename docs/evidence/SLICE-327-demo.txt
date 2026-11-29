@@ -1,0 +1,144 @@
+SLICE-327 演示模式与人话错误（ADR-0050 切片 2）
+
+日期: 2026-11-29
+范围: 新增 `src/adk_agent/demo.py`、`cli.py` 的 `demo` 子命令、
+      `web/src/views/ScenariosView.vue` 错误文案映射、`web/dist/`（重建）、
+      `docs/guides/scenarios.md`（五分钟演示）、`docs/contracts/scenarios.md`
+      （错误文案表）、`pyproject.toml`/`Dockerfile`（模板随 wheel 打包）、
+      新增 9 条用例（7 演示 + 1 指南 + 1 前端源码/产物）
+
+一、红绿说明
+
+先写 spec 与契约，再写用例：实现前没有 `demo` 子命令（参数解析直接报错），
+`ScenariosView` 把英文错误码原样拼进提示。实现后逐条转绿。
+
+二、用例
+
+    $ python -m pytest tests/test_demo.py tests/test_scenarios_guide.py \
+        tests/test_console_vue_scenarios.py -q
+    ....................                                                     [100%]
+    20 passed in 4.16s
+
+新增：
+
+- `test_demo_prepares_and_prints_steps`：`demo --no-serve` 写好场景记录与模板，
+  打印地址、演示令牌与三个步骤
+- `test_demo_seed_state`：演示环境里两个场景已实例化、连接器已启用、凭据绑定与
+  `kek.json` 已写、`scenario.instantiated` 已进审计，连接器 `base_url` 指向 mock
+- `test_demo_agents_stay_local`：演示 agent 用进程内确定性模型，没有外部模型通道
+- `test_demo_templates_are_packaged`：模板随 wheel 打包，Docker 构建上下文包含模板
+- `test_demo_console_lists_installed_scenarios`：按控制台默认租户列场景，两条都已
+  安装、连接器 ready，审计可读
+- `test_demo_refuses_non_loopback`：`--host 0.0.0.0` 退出 1 并说明只允许回环地址
+- `test_demo_mock_connector_responds`：mock 外部系统的 `/tickets` 可访问
+- `test_scenarios_view_maps_error_codes`：视图含 15 个错误码的文案映射，两个失败
+  分支都走 `humanError`，产物里也是中文文案
+- `test_guide_covers_the_demo`：手册含五分钟演示与 `demo` 的全部参数
+
+三、实现要点
+
+- `adk-agent demo` 只接受回环 `--host`（`127.0.0.1`、`localhost`、`::1`）；缺省端口
+  8000，`--dir` 缺省临时目录，`--no-serve` 只准备并打印后退出。
+- 准备阶段在演示目录生成签名密钥、KEK（未配置时随机生成并写入 `kek.json`，重跑复读
+  同一把）、两个模板副本（连接器指向本机 mock）、注册表、工件、连接器、凭据、术语、
+  生命周期、场景记录与审计；两个场景按正常 `instantiate` 路径安装（写入
+  `scenario.instantiated`），再写凭据绑定并 `enable` 连接器。
+- 演示 agent 用 `DemoLlm`（`BaseLlm` 的进程内确定性实现），对话不调用任何外部模型；
+  `BaseLlm`/`LlmRequest`/`LlmResponse` 经 `adapters.adk` 重新导出，遵守 ADR-0046 的
+  ADK 隔离墙；
+  mock 外部系统是进程内 uvicorn（只监听 127.0.0.1 的随机端口），提供 `/tickets`、
+  `/contracts` 的 GET/POST 与 `/healthz`。
+- 模板解析顺序是包内 `scenario_templates`、源码树 `templates/scenarios`、当前目录；
+  `pyproject.toml` 用 hatch `force-include` 把模板打进 wheel，Dockerfile 复制模板目录
+  以完成构建。`--host` 直接用于控制台绑定与打印地址；`--no-serve` 也会写审计。
+- 前端把 `scenarios_not_configured`、`credential_disabled` 等 15 个固定错误码映射为
+  可操作文案；未知码显示「操作失败（错误码）」，保留码便于反馈。
+
+四、实机验证
+
+    $ PYTHONIOENCODING=utf-8 python -m adk_agent demo \
+        --dir C:/Users/Jie/AppData/Local/Temp/u327-demo-2 --port 8000 --no-serve
+    {"dir": "C:\\Users\\Jie\\AppData\\Local\\Temp\\u327-demo-2",
+     "url": "http://127.0.0.1:8000/",
+     "steps": ["打开上面的地址，登录框里填 demo-token",
+               "进入「场景」点「开始使用」：场景与演示密钥都已备好",
+               "点「开始对话」试运行；审批与记录在「审批」「查看记录」里"]}
+
+起完整控制台后实际请求（admin 主体）：
+
+    $ adk-agent demo --dir ... --port 8104
+    $ GET /api/scenarios
+    [('contract-review', ['ready'], True), ('support-ticket', ['ready'], True)]
+    $ POST /api/scenarios/support-ticket/connectors/ticket-system/provision
+    200 {"connector_id":"ticket-system","state":"ready"}
+    $ GET /
+    200（Vue 控制台页面）
+
+五、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2615 passed, 106 skipped
+
+`--fast` 同样是 ALL PASS（2615 passed / 106 skipped）。
+
+首轮 `--fast`：format 与 lint 失败（`tests/test_demo.py` 一行过长；
+`Callable` 应从 `collections.abc` 导入）。已格式化并改导入，重跑通过。bandit 对
+`_DEMO_SECRET` 报 B105，已加 `# nosec B105` 并在行尾保留 detect-secrets 的
+`pragma: allowlist secret`，单文件 bandit 与 detect-secrets 均无命中。
+
+实机验证还抓到一个真实缺陷：控制台主体默认租户是 `local`，而演示数据原先装在
+`demo` 租户，`/api/scenarios` 因此把两个场景显示成未安装（连接器却是 ready）。
+改为把演示记录装在 `local`，用例断言 `record.tenant == "local"`；重起后两个场景均显
+示已安装且 ready。
+
+六、验证修正（首轮独立验证 REJECT）
+
+- **S1（阻断，安全）**：演示 agent 原用 `ADK_AGENT_MODEL`（默认 Gemini），点「开始
+  对话」会把示例内容发往真实模型，与 ADR-0050「不接触任何外部系统」和威胁建模冲突。
+  改为进程内 `DemoLlm`，不读模型密钥、不出网；新增 `test_demo_agents_stay_local`。
+- **S2**：模板路径只在源码树成立，非可编辑安装与 Docker 会 `FileNotFoundError`。
+  增加包内 `scenario_templates` 解析，`pyproject.toml` 用 `force-include` 打包，
+  Dockerfile 复制 `templates/`；找不到时抛 `DemoError`。新增
+  `test_demo_templates_are_packaged`。
+- **S3**：原用例只查存储层租户，没有覆盖控制台默认租户这个真实缺陷。新增
+  `test_demo_console_lists_installed_scenarios`，用 TestClient 打 `/api/scenarios`
+  与 `/api/audit`，断言已安装、ready、审计可读。
+- **N1**：`--host` 原先只校验不使用。现在传给 `run_console` 并用于打印地址
+  （IPv6 加方括号）。
+- **N2**：KEK 每次随机且不落盘，复用 `--dir` 会让旧密文不可解。现在写入/复读
+  `kek.json`，用例断言文件存在。
+- **N3**：演示安装原不写审计，与指南「生成审计」「查看记录」不符。`instantiate`
+  现在传 `JsonlAuditSink`，控制台同时挂 `FileAuditQuery`。
+- **N4**：spec 完成判据已勾选并补齐新增用例名。
+- **N5**：契约表格文案去掉与 UI 不一致的反引号。
+- 修 S1 时首轮直接把 `google.adk.models` 导进 `demo.py`，触发 ADK 隔离墙（3 条
+  `test_adk_boundary`/`test_adk_sealed` 失败）。已改为从 `adapters.adk` 重新导出
+  `BaseLlm`/`LlmRequest`/`LlmResponse`，墙与定向用例恢复全绿。
+- 修完后 CI 抓到两处：CodeQL high 认为 `cli.py` 把令牌变量放进 JSON 打印是明文
+  记录敏感数据，已从输出里去掉 `token` 字段（令牌仍写在步骤文案里）；secrets 在
+  `tests/test_demo.py` 命中 1 处。用 Python 3.13 容器复现后定位到第 69 行的
+  `"secret://local/ticket-system-token"` 字样（Secret Keyword 插件），已给两处引用
+  断言加 `pragma: allowlist secret`，容器内重扫该文件 0 命中。
+
+七、限制
+
+- 演示数据不自动清理，重复使用同一 `--dir` 会复用已安装记录与 `kek.json`。
+- 演示目录含演示用 KEK 与假密钥，不要放真实密钥。
+- mock 只覆盖两个内置模板用到的 `/tickets`、`/contracts` 路径。
+
+八、范围外
+
+- 0050-3 导航与只读 business 角色。
+- 生产环境的演示数据清理与升级。

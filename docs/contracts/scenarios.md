@@ -183,6 +183,30 @@ version)`：
   `connector.provision`（`target=<绑定租户>/<connector_id>`，`secret_ref` 只记引用名）。
 - 密钥值与密文都不进入响应、日志或审计。
 
+### 错误文案（SLICE-327）
+
+控制台把场景与连接器相关的固定错误码映射为可操作文案，界面上不直接显示英文码：
+
+| 错误码 | 文案 |
+| --- | --- |
+| `scenarios_not_configured` | 控制台没有开启场景功能，请用 --scenarios-dir 启动 |
+| `scenario_not_found` | 找不到这个场景，刷新后再试 |
+| `scenario_invalid` | 场景模板有误，请联系管理员 |
+| `scenario_conflict` | 这个版本之前安装失败被退役，请升级场景版本 |
+| `connector_conflict` | 已有同名但定义不同的连接器，请管理员检查 |
+| `scenario_store_unavailable` | 场景记录暂时不可读，请稍后重试 |
+| `scenario_instantiate_failed` | 安装失败，请查看控制台日志后重试 |
+| `invalid_connector` | 场景里的外部系统配置不完整，请联系管理员 |
+| `credential_conflict` | 该密钥名称已被别的引用占用，请联系管理员 |
+| `credential_disabled` | 这把密钥被管理员停用了，请联系管理员重新启用 |
+| `secret_backend_unavailable` | 控制台没有配置密钥后端，无法保存密钥 |
+| `credential_store_unavailable` | 密钥库暂时不可用，请稍后重试 |
+| `connector_not_found` | 场景还没有安装，先点「一键安装」 |
+| `unsafe_tenant` | 租户名不合法，请联系管理员 |
+| `invalid_request` | 请求不合法（密钥为空、含换行或过长） |
+
+未知错误码显示「操作失败（错误码）」并保留错误码，便于反馈。
+
 ### 前端
 
 - `/scenarios`（`runs.read` 可见）：业务语言列表、连接器就绪徽标、需审批步骤；

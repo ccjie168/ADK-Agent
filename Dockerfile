@@ -27,6 +27,7 @@ COPY pyproject.toml README.md ./
 COPY requirements/runtime.lock ./requirements/runtime.lock
 COPY src ./src
 COPY examples ./examples
+COPY templates ./templates
 
 # runtime.lock is compiled in python:3.13-slim and carries a hash for every
 # artifact, so the build fails on any registry substitution. It also pins the

@@ -94,3 +94,35 @@ def test_scenarios_wizard_dist_built():
     assert "开始使用" in bundled
     assert "保存密钥" in bundled
     assert "/provision" in bundled
+
+
+def test_scenarios_view_maps_error_codes():
+    src = _read("src", "views", "ScenariosView.vue")
+
+    for code in (
+        "scenarios_not_configured",
+        "scenario_not_found",
+        "scenario_invalid",
+        "scenario_conflict",
+        "connector_conflict",
+        "scenario_store_unavailable",
+        "scenario_instantiate_failed",
+        "invalid_connector",
+        "credential_conflict",
+        "credential_disabled",
+        "secret_backend_unavailable",
+        "credential_store_unavailable",
+        "connector_not_found",
+        "unsafe_tenant",
+        "invalid_request",
+    ):
+        assert code in src, code
+    assert "找不到这个场景" in src
+    assert "humanError(data.error, response.status)" in src
+    assert "${data.error ?? response.status}" not in src
+
+    assets = list((_WEB / "dist" / "assets").glob("*.js"))
+    assert assets
+    bundled = "\n".join(path.read_text(encoding="utf-8") for path in assets)
+    assert "找不到这个场景" in bundled
+    assert "密钥库暂时不可用" in bundled
