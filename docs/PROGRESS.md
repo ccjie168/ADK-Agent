@@ -1,6 +1,6 @@
 # 项目进度登记
 
-更新日期: 2026-11-26
+更新日期: 2026-11-29
 分支: master（工作区干净，只留本地工具目录未跟踪）
 最新提交: `d74c5b9` feat: run the support demo through a human-approved plan step (SLICE-304) (#355)
 状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）。
@@ -915,6 +915,22 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         会被当作等价于 1 接受；插件不隔离、不热加载；控制台不加载插件。
         **ADR-0047（连接器导入、MCP 连接器与插件入口）至此全部交付。**
         下一步：0048-1（场景模板模型与实例化）。
+      - SLICE-323 场景模板与实例化（ADR-0048 切片 1）~~已合并 `8f872cc`~~（#392）：
+        `templates/scenarios/` 两个内置模板（客服工单、合同审阅，不含密钥），
+        `adk-agent scenario list|instantiate`：登记禁用连接器占位（`tenant=null`，
+        只留 `secret://` 引用）、导入术语表、用 compose 发布 agent、写租户级实例化
+        记录并发 `scenario.instantiated` 审计（`template_id`）。预检比较 artifact
+        digest 并检查 lifecycle；失败补偿分两种：agent 集合齐全时只撤记录、重试可
+        补完，不齐才退役（`retired` 终态，重试 fail-closed）。31 条用例。
+        **五轮验证**（首轮 REJECT：manifest/artifact digest 误比、CLI 异常逃逸、
+        契约有 `--lifecycle-dir` 而解析器没有、publish 后 artifact 失败漏退役，另有
+        4 个 S；二轮 REJECT：补偿退役后重试复用 retired agent 却报成功；三轮 PASS，
+        另修测试未锁审计与契约措辞；四五轮为文档同步）。门禁 2563/106。
+        证据 `docs/evidence/SLICE-323-scenarios.txt`。
+        后续项：没有连接器占位的"启用"入口（运维填好 `secret://` 后无法激活）；
+        部分发布失败退役后只能提升模板版本恢复；`core` 与 `compose` 各有一份 agent
+        名正则；审计 sink 先落盘再抛错的边界未处理。
+        下一步：0048-2（业务视图：`/api/scenarios` 与控制台页面）。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
