@@ -23,6 +23,19 @@ class _EntryPoint:
         return self._value
 
 
+async def _gateway_tool(**kwargs):
+    return {}
+
+
+class _ToolPlugin:
+    name = "plug"
+    version = "1"
+    api = PLUGINS_API
+
+    def tools(self):
+        return [("plug.tool", _gateway_tool, "A plugin tool")]
+
+
 def _patch_entry_points(monkeypatch, entry_points):
     import adk_agent.plugins as module
 
@@ -284,3 +297,48 @@ def test_cross_plugin_duplicate_is_skipped(monkeypatch):
 
     assert [tool.tool_id for tool in tools] == ["dup"]
     assert [(f.entry_point, f.reason) for f in loaded.failures] == [("b", "duplicate_tool_id")]
+
+
+def _run_gateway(monkeypatch, argv, entry_points):
+    """Run serve-tool-gateway with uvicorn and the app builder stubbed out."""
+    import uvicorn
+
+    import adk_agent.cli as cli_mod
+    import adk_agent.plugins as plugins_mod
+    import adk_agent.tools as tools_mod
+
+    captured: dict = {}
+
+    class SpyGateway:
+        def __init__(self, registry, **kwargs):
+            captured["ids"] = sorted(spec.tool_id for spec in registry.specs())
+
+    async def handler(**kwargs):
+        return {}
+
+    monkeypatch.setattr(tools_mod, "FunctionToolGateway", SpyGateway)
+    monkeypatch.setattr("adk_agent.tools.service.build_tool_gateway_app", lambda *a, **k: object())
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: None)
+    monkeypatch.setattr(plugins_mod, "_entry_points", lambda group: entry_points)
+
+    cli_mod.main(["serve-tool-gateway", "--host", "127.0.0.1", "--port", "0", *argv])
+    return captured
+
+
+def test_gateway_keeps_file_tools_when_plugins_are_loaded(tmp_path, monkeypatch):
+    tools_file = tmp_path / "tools.py"
+    tools_file.write_text("tools = {'filetool': lambda: {'ok': True}}\n", encoding="utf-8")
+
+    captured = _run_gateway(
+        monkeypatch,
+        ["--tools", str(tools_file), "--plugins"],
+        [_EntryPoint("plug", _ToolPlugin)],
+    )
+
+    assert captured["ids"] == ["filetool", "plug.tool"]
+
+
+def test_gateway_runs_with_plugins_alone(monkeypatch):
+    captured = _run_gateway(monkeypatch, ["--plugins"], [_EntryPoint("plug", _ToolPlugin)])
+
+    assert captured["ids"] == ["plug.tool"]

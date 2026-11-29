@@ -92,16 +92,18 @@ def plugin_tools(loaded: LoadedPlugins) -> list[ToolSpec]:
         for item in items:
             try:
                 spec = _as_tool_spec(plugin.name, item)
+                tool_id = spec.tool_id
+                if not isinstance(tool_id, str) or not tool_id:
+                    raise PluginFailure(plugin.name, "invalid_tool")
+                if tool_id in seen:
+                    raise PluginFailure(plugin.name, "duplicate_tool_id")
             except PluginFailure as exc:
                 loaded.failures.append(exc)
                 continue
             except Exception as exc:  # noqa: BLE001  # never leak the message
                 loaded.failures.append(PluginFailure(plugin.name, type(exc).__name__))
                 continue
-            if spec.tool_id in seen:
-                loaded.failures.append(PluginFailure(plugin.name, "duplicate_tool_id"))
-                continue
-            seen.add(spec.tool_id)
+            seen.add(tool_id)
             tools.append(spec)
     return tools
 

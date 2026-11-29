@@ -32,7 +32,8 @@ entry point 必须解析为**可调用对象**（类或工厂函数），平台�
 - 插件是进程内代码，不获得额外信任：它只能通过调用方给出的参数工作，取密钥只能用
   `secret://` 引用（由工具网关的 `SecretProvider` 解析）。
 - 失败审计：`serve-tool-gateway --plugins` 启动时为每个失败项发一条
-  `plugin.load_failed` 审计，`target` 是入口点名字，`error_code` 是异常类型名。
+  `plugin.load_failed` 审计：加载阶段的 `target` 是入口点名字，工具阶段的 `target`
+  是插件 `name`；`error_code` 是固定原因或异常类型名。
 
 ## 示例
 

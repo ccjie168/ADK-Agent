@@ -18,7 +18,7 @@ SLICE-322 插件入口（ADR-0047 切片 3）
 
     $ python -m pytest tests/test_plugins.py -q
     ............                                                     [100%]
-    15 passed in 2.52s
+    17 passed in 1.80s
 
 - `test_loader_reads_entry_points`：按组加载
 - `test_api_mismatch_is_rejected`：`api` 不匹配拒绝并记录
@@ -78,7 +78,7 @@ SLICE-322 插件入口（ADR-0047 切片 3）
     ALL PASS
 
     $ python -m pytest -q
-    2530 passed, 106 skipped
+    2532 passed, 106 skipped
 
 六、首轮验证修正（REJECT 后）
 
@@ -90,6 +90,13 @@ SLICE-322 插件入口（ADR-0047 切片 3）
 - **S1**：非法条目（解包抛非 TypeError/ValueError、ToolSpec 属性抛错）会带异常文本冲出
   启动流程。现在任何逐条异常都收敛为 `invalid_tool`/类型名；用例
   `test_plugin_item_errors_never_escape`。
+- 第二轮又抓到 B1 回归：上一版的 `elif plugin_specs:` 分支丢掉了 `--tools`。现在
+  「有 `--tools` 或有插件」都合并 `file_specs + plugin_specs` 再建注册表；只有插件时也
+  能起（空注册表也合法）；守卫提示加上 `--plugins`。用例
+  `test_gateway_keeps_file_tools_when_plugins_are_loaded` 与
+  `test_gateway_runs_with_plugins_alone` 走真实 `main()`（stub 掉 uvicorn）。
+- S1 残留：`ToolSpec` 子类的 `tool_id` property 抛错或不可哈希会逃出。现在 `tool_id`
+  的读取与 `seen` 判断都在 try 内；用例 `test_plugin_item_errors_never_escape` 覆盖。
 - **S2/S3**：契约改为「入口点必须解析为可调用对象」，「插件之间同名 = 记录并跳过」，
   与实现一致；用例 `test_cross_plugin_duplicate_is_skipped`。ADR 里的常量路径改成实际
   的 `adk_agent.core.plugins.PLUGINS_API`。

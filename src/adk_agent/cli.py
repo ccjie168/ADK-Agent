@@ -3005,8 +3005,11 @@ def main(argv: list[str] | None = None) -> None:
         if args.connectors_dir and connector_url:
             print("set exactly one of --connectors-dir or CONNECTOR_URL", file=sys.stderr)
             raise SystemExit(1)
-        if not args.tools and connector_source == 0:
-            print("provide --tools, --connectors-dir or CONNECTOR_URL", file=sys.stderr)
+        if not args.tools and connector_source == 0 and not args.plugins:
+            print(
+                "provide --tools, --connectors-dir, CONNECTOR_URL or --plugins",
+                file=sys.stderr,
+            )
             raise SystemExit(1)
 
         credential_flags = bool(
@@ -3079,13 +3082,17 @@ def main(argv: list[str] | None = None) -> None:
                 print(f"invalid tool set: {exc}", file=sys.stderr)
                 raise SystemExit(1) from None
         elif plugin_specs:
+            file_specs = _load_tools(args.tools).specs() if args.tools else []
             try:
-                tool_registry = FunctionRegistry(plugin_specs)
+                tool_registry = FunctionRegistry(file_specs + plugin_specs)
             except ValueError as exc:
                 print(f"invalid tool set: {exc}", file=sys.stderr)
                 raise SystemExit(1) from None
-        else:
+        elif args.tools:
             tool_registry = _load_tools(args.tools)
+        else:
+            # --plugins alone, and every plugin failed: an empty gateway is fine.
+            tool_registry = FunctionRegistry([])
         oidc = _identity_provider(args)
         trust_caller_policy = _trust_caller_policy(args)
         app = build_tool_gateway_app(

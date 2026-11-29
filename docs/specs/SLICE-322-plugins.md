@@ -35,6 +35,8 @@
 - [ ] `tools()` 阶段的失败也记审计 -> `test_tools_phase_failures_are_audited`
 - [ ] 非法条目不让启动崩溃 -> `test_plugin_item_errors_never_escape`
 - [ ] 插件之间同名记录并跳过 -> `test_cross_plugin_duplicate_is_skipped`
+- [ ] `--tools` 与插件工具共存 -> `test_gateway_keeps_file_tools_when_plugins_are_loaded`
+- [ ] 只有插件也能起网关 -> `test_gateway_runs_with_plugins_alone`
 - [ ] `--full` 门禁通过
 
 ## 反例
