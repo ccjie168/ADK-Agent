@@ -66,20 +66,33 @@ SLICE-325 场景手册与 OpenAPI 连接器（ADR-0048 切片 3）
     {"template_id": "contract-review", ... "connectors": ["contract-store"],
      "plan_id": "contract-review", "approvals": ["publish"], ...}
 
-    connector enabled: False tenant: None
+    落盘占位：enabled: False tenant: None
+              auth_ref: secret://local/contract-store-token
     ops: [('contract-store.list', 'GET', 'L2'),
           ('contract-store.create', 'POST', 'L3'),
           ('contract-store.get', 'GET', 'L2')]
 
     $ adk-agent connectors enable --connectors-dir ... --id contract-store \
-        --auth-ref secret://contract-review/contract-store-token
-    {"connector_id": "contract-store", ..., "enabled": true, "operations": [...]}
+        --auth-ref secret://local/contract-store-token
+    {'connector_id': 'contract-store', 'enabled': True,
+     'auth_ref': 'secret://local/contract-store-token'}
 
-    $ adk-agent connectors enable ... --auth-ref plain-token
+对**禁用**的连接器给非法引用仍被拒（同一目录里再装 support-ticket，ticket-system 处于
+禁用状态）：
+
+    $ adk-agent connectors enable --connectors-dir ... --id ticket-system \
+        --auth-ref plain-token
     connectors failed: --auth-ref must be a secret:// reference
-    exit 1
+    exit=1
 
-启用前后其余定义不变，操作与风险保持来自文档。
+已经启用的连接器再执行会原样返回，不改写引用：
+
+    $ adk-agent connectors enable --connectors-dir ... --id contract-store \
+        --auth-ref secret://local/other-token
+    {'enabled': True, 'auth_ref': 'secret://local/contract-store-token'}
+
+启用前后操作、方法、路径、风险与 `auth_ref` 之外的字段都不变，操作与风险保持来自
+文档。
 
 五、门禁
 

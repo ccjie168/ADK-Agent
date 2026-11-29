@@ -110,6 +110,9 @@ adk-agent console --agents examples/minimal/agent.py --ui vue \
   --audit-file data/audit.jsonl
 ```
 
+控制台与网关都要过 HTTP 鉴权：loopback 演示加 `--allow-unauthenticated`，正式环境
+用 `--auth-token-env` 指向保存 bearer token 的环境变量（默认 `ADK_MCP_AUTH_TOKEN`）。
+
 打开 `http://127.0.0.1:8000/#/scenarios`：
 
 - 每张卡写着这个场景解决什么问题、谁会收到、哪些步骤需要审批、依赖的外部系统是否
