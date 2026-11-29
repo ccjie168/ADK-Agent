@@ -38,7 +38,7 @@ def _placeholder(enabled: bool) -> ConnectorSpec:
         connector_id="ticket-system",
         kind="openapi",
         base_url="https://tickets.example.invalid",
-        auth_ref="secret://support-ticket/ticket-system-token",
+        auth_ref="secret://local/ticket-system-token",
         methods=["GET"],
         path_prefixes=["/tickets"],
         enabled=enabled,
@@ -187,6 +187,18 @@ def test_console_instantiate_publishes(tmp_path):
     assert record["tenant"] == "local"
     [event] = [item for item in sink.recent() if item.action == "scenario.instantiated"]
     assert event.template_id == "support-ticket"
+
+
+@needs_crypto
+def test_console_instantiate_openapi_scenario(tmp_path):
+    with TestClient(_app(tmp_path, key=_key())) as client:
+        response = client.post("/api/scenarios/contract-review/instantiate", json={}, headers=AUTH)
+        scenarios = client.get("/api/scenarios", headers=AUTH).json()["scenarios"]
+
+    assert response.status_code == 200
+    review = next(item for item in scenarios if item["id"] == "contract-review")
+    assert review["instantiated_at"] is not None
+    assert review["connectors"][0]["state"] == "pending"
 
 
 @needs_crypto

@@ -60,6 +60,17 @@
 - `connector_tool_entries()` 对含 `operations` 的连接器同样按操作展开，不再产出
   连接器级条目。
 
+## 启用占位（SLICE-325）
+
+场景实例化登记的是禁用占位。运维填好密钥引用后用
+`adk-agent connectors enable --id <id> --auth-ref secret://...` 启用：
+
+- 只对已存在的**禁用**连接器生效；已经启用时返回原定义。
+- `auth_ref` 必须是 `secret://` 引用；其它值拒绝（退出 1）。
+- 其余定义（方法、路径、操作、风险）不变；启用后按定义生成工具。
+- 只有文件后端提供该操作；`--registry-url` 的注册表服务没有启用端点，命令直接
+  提示改用 `--connectors-dir`。
+
 ## OpenAPI 导入
 
 ```

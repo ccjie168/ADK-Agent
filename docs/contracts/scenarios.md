@@ -46,8 +46,25 @@
   本来就是全局命名空间，单租户化的占位会让同一模板无法在第二个租户实例化）；连接器
   不生成工具，直到运维在密钥存储里填好该引用并启用。占位不含密钥值，只有一个
   `secret://` 引用名。
+- `auth_ref` 是**平台级**引用：`secret://` 的租户段必须等于凭据绑定登记的租户，也要
+  等于工具网关的 `--connector-tenant`（默认 `local`）。内置模板用 `secret://local/...`。
 - 占位与同 id 的已有连接器定义不同即实例化失败（`ConnectorConflict`）；定义相同则
   复用已有记录。
+
+### connectors 的 OpenAPI 来源（SLICE-325）
+
+`connectors` 的每一项可以带 `openapi_spec`（模板目录内的相对路径，如
+`openapi/contract-review.json`）。设置时：
+
+- `kind` 必须是 `openapi`。
+- 实例化读取该文档并调用 `import_openapi` 生成连接器：逐 `operationId` 一个工具、
+  方法/路径/风险/分级来自文档（模板里的 `risk_level`/`data_classes` 不覆盖文档，
+  只有写了 `x-risk-level`/`x-data-classes` 的操作才有非默认值）；模板里的
+  `base_url` 可覆盖文档的 `servers[0].url`。
+- 占位仍以 `enabled=false`、`tenant=null` 登记；`auth_ref` 取模板里的 `secret://`
+  引用。
+- `openapi_spec` 必须是相对路径，`..`、绝对路径或解析后越出模板目录都会被拒绝。
+- 不带 `openapi_spec` 时按字段直接生成单条连接器（见上）。
 
 ### requires
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime, timezone
 
@@ -148,3 +149,108 @@ def test_cli_check_missing_exits(tmp_path, capsys):
 
     assert exc.value.code == 1
     assert "connector" in capsys.readouterr().err
+
+
+def test_cli_connector_enable(tmp_path, capsys):
+    from adk_agent.core import ConnectorSpec
+    from adk_agent.registry import FileConnectorStore
+
+    store = FileConnectorStore(tmp_path / "connectors")
+
+    async def seed():
+        await store.add(
+            ConnectorSpec(
+                connector_id="crm",
+                kind="http",
+                base_url="https://crm.example.com",
+                methods=["GET"],
+                enabled=False,
+            )
+        )
+
+    asyncio.run(seed())
+    cli.main(
+        [
+            "connectors",
+            "enable",
+            "--connectors-dir",
+            str(tmp_path / "connectors"),
+            "--id",
+            "crm",
+            "--auth-ref",
+            "secret://crm/token",
+        ]
+    )
+    enabled = json.loads(capsys.readouterr().out)
+
+    assert enabled["enabled"] is True
+    assert enabled["auth_ref"] == "secret://crm/token"
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(
+            [
+                "connectors",
+                "enable",
+                "--connectors-dir",
+                str(tmp_path / "connectors"),
+                "--id",
+                "missing",
+                "--auth-ref",
+                "secret://crm/token",
+            ]
+        )
+    assert exc.value.code == 1
+    assert "connectors failed:" in capsys.readouterr().err
+
+
+def test_connector_enable_keeps_an_enabled_connector(tmp_path):
+    from adk_agent.core import ConnectorSpec
+    from adk_agent.registry import FileConnectorStore
+
+    store = FileConnectorStore(tmp_path / "connectors")
+
+    async def seed():
+        await store.add(
+            ConnectorSpec(
+                connector_id="crm",
+                kind="http",
+                base_url="https://crm.example.com",
+                methods=["GET"],
+                enabled=False,
+            )
+        )
+
+    asyncio.run(seed())
+    first = asyncio.run(store.enable("crm", auth_ref="secret://local/one", by="cli"))
+    second = asyncio.run(store.enable("crm", auth_ref="secret://local/two", by="cli"))
+
+    assert first.auth_ref == "secret://local/one"
+    assert second.auth_ref == "secret://local/one"
+    stored = asyncio.run(store.get("crm"))
+    assert stored is not None and stored.auth_ref == "secret://local/one"
+
+
+def test_connector_enable_requires_secret_reference(tmp_path):
+    from adk_agent.core import ConnectorSpec
+    from adk_agent.registry import FileConnectorStore
+
+    store = FileConnectorStore(tmp_path / "connectors")
+
+    async def seed():
+        await store.add(
+            ConnectorSpec(
+                connector_id="crm",
+                kind="http",
+                base_url="https://crm.example.com",
+                methods=["GET"],
+                enabled=False,
+            )
+        )
+
+    asyncio.run(seed())
+
+    with pytest.raises(ValueError):
+        asyncio.run(store.enable("crm", auth_ref="plain-token", by="cli"))
+
+    stored = asyncio.run(store.get("crm"))
+    assert stored is not None and stored.enabled is False

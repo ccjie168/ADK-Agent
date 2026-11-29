@@ -1,0 +1,50 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Contract store",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {"url": "https://contracts.example.invalid"}
+  ],
+  "paths": {
+    "/contracts": {
+      "get": {
+        "operationId": "list",
+        "summary": "列出合同",
+        "x-risk-level": "L2",
+        "x-data-classes": ["confidential"]
+      },
+      "post": {
+        "operationId": "create",
+        "summary": "登记合同审阅结果",
+        "x-risk-level": "L3",
+        "x-data-classes": ["confidential"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object"}
+            }
+          }
+        }
+      }
+    },
+    "/contracts/{contractId}": {
+      "get": {
+        "operationId": "get",
+        "summary": "读取合同",
+        "x-risk-level": "L2",
+        "x-data-classes": ["confidential"],
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string"}
+          }
+        ]
+      }
+    }
+  }
+}

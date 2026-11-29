@@ -1,0 +1,143 @@
+SLICE-325 场景手册与 OpenAPI 连接器（ADR-0048 切片 3）
+
+日期: 2026-11-29
+范围: `core/scenarios.py`（`ScenarioConnector.openapi_spec`）、`scenarios.py`
+      （文档展开）、`registry/connectors.py` 与 `connectors_postgres.py`
+      （`enable`）、`cli.py`（`connectors enable`、实例化传模板目录）、`console.py`
+      （实例化传模板目录）、`templates/scenarios/openapi/contract-review.json`（新）、
+      `templates/scenarios/contract-review.json`（改用文档）、
+      `docs/guides/scenarios.md`（新）、`docs/contracts/scenarios.md`、
+      `docs/contracts/connectors.md`、新增 10 条用例
+
+一、红绿说明
+
+先写 spec 与两份契约，再写用例：实现前 `ScenarioConnector` 没有 `openapi_spec`、
+连接器存储没有 `enable`、CLI 没有 `connectors enable`、手册不存在，用例在收集期或
+断言处失败；实现后逐条转绿，首轮验证后又补到 10 条。
+
+二、用例
+
+    $ python -m pytest tests/test_scenarios_guide.py tests/test_scenarios.py \
+        tests/test_cli_connectors.py tests/test_console_scenarios.py -q
+    ...........................................................      [100%]
+    59 passed in 4.12s
+
+新增/相关的 10 条：
+
+- `test_template_openapi_spec_is_imported`：实例化合同审阅模板，占位连接器带
+  `contract-store.list/create/get` 三个操作，`create` 是 POST、L3、write；
+  `enabled=false`、`tenant=null`、保留 `secret://` 引用
+- `test_template_openapi_spec_cannot_escape_the_directory`：`../evil.json` 在加载期拒绝
+- `test_contract_review_uses_the_openapi_document`：模板指向
+  `openapi/contract-review.json`，文档确有 `/contracts`
+- `test_console_instantiate_openapi_scenario`：控制台实例化合同审阅，列表里
+  `instantiated_at` 有值、连接器状态 `pending`
+- `test_cli_connector_enable`：CLI 启用占位，输出 `enabled=true`；未知 id 退出 1
+- `test_connector_enable_requires_secret_reference`：非 `secret://` 引用抛
+  `ValueError`，连接器保持禁用
+- `test_guide_covers_the_full_walkthrough`：手册含 list/instantiate/enable/
+  credentials/审计/未就绪/试运行/查看记录等要点
+- `test_guide_flags_exist_in_help`：手册里的命令与参数在对应 `--help` 中真实存在
+  （含 `credentials register` 的全部参数）
+- `test_connector_enable_keeps_an_enabled_connector`：已启用的连接器再启用原样返回，
+  不改写 `auth_ref`
+- `test_template_openapi_spec_needs_openapi_kind`：带 `openapi_spec` 的模板必须声明
+  `kind=openapi`
+
+三、实现要点
+
+- `ScenarioConnector` 新增可选 `openapi_spec`（模板目录内相对路径）。设置时
+  `instantiate` 读取文档、调用 `import_openapi` 生成连接器（逐操作工具、方法/路径/
+  风险/分级来自文档，`base_url` 可覆盖），再强制 `enabled=false`、`tenant=null`、
+  `auth_ref` 取模板值。路径必须相对、无 `..`，解析后仍须在模板目录内。
+- `connectors enable`：文件与 Postgres 存储都有 `enable(connector_id, auth_ref, by)`；
+  只对存在的禁用连接器生效，`auth_ref` 必须是 `secret://`，其余定义不变；注册表服务
+  没有该端点，CLI 会提示改用 `--connectors-dir`。
+- 实例化把模板目录传给 `instantiate`（CLI 的 `--templates-dir`、控制台的
+  `--scenarios-templates-dir`），因此控制台也能安装 OpenAPI 模板。
+- `docs/guides/scenarios.md`：准备、`scenario list`、`scenario instantiate`、未就绪
+  三种状态与填密钥/启用步骤、控制台试运行与查看记录、排错表、限制。
+
+四、实机验证
+
+在临时目录用真实 CLI 安装合同审阅（生成的密钥、真实注册表/连接器/术语/记录目录）：
+
+    $ adk-agent scenario instantiate contract-review --tenant acme ...
+    {"template_id": "contract-review", ... "connectors": ["contract-store"],
+     "plan_id": "contract-review", "approvals": ["publish"], ...}
+
+    落盘占位：enabled: False tenant: None
+              auth_ref: secret://local/contract-store-token
+    ops: [('contract-store.list', 'GET', 'L2'),
+          ('contract-store.create', 'POST', 'L3'),
+          ('contract-store.get', 'GET', 'L2')]
+
+    $ adk-agent connectors enable --connectors-dir ... --id contract-store \
+        --auth-ref secret://local/contract-store-token
+    {'connector_id': 'contract-store', 'enabled': True,
+     'auth_ref': 'secret://local/contract-store-token'}
+
+对**禁用**的连接器给非法引用仍被拒（同一目录里再装 support-ticket，ticket-system 处于
+禁用状态）：
+
+    $ adk-agent connectors enable --connectors-dir ... --id ticket-system \
+        --auth-ref plain-token
+    connectors failed: --auth-ref must be a secret:// reference
+    exit=1
+
+已经启用的连接器再执行会原样返回，不改写引用：
+
+    $ adk-agent connectors enable --connectors-dir ... --id contract-store \
+        --auth-ref secret://local/other-token
+    {'enabled': True, 'auth_ref': 'secret://local/contract-store-token'}
+
+启用前后操作、方法、路径、风险与 `auth_ref` 之外的字段都不变，操作与风险保持来自
+文档。
+
+五、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q
+    2592 passed, 106 skipped
+
+六、首轮验证修正（REJECT 后）
+
+- **B1** 手册的 `credentials register` 按原样必然失败：`secret://` 的租户段必须等于
+  凭据绑定登记的租户，也等于工具网关的 `--connector-tenant`（默认 `local`），而手册
+  写的是安装租户与模板 id 拼出的引用。现在模板统一用平台级
+  `secret://local/<name>`，手册改用 `--tenant local --credentials-dir data/credentials`
+  并补上「启用后重启网关、`--connector-tenant` 必须与引用租户段一致」的说明；
+  契约写明 `auth_ref` 是平台级引用。
+- **B2** `enable` 对已启用连接器会静默改写 `auth_ref`，与「已经启用时返回原定义」
+  的契约相反。现在两个后端都先 `if spec.enabled: return spec`
+  （`test_connector_enable_keeps_an_enabled_connector`）。
+- **B3** Postgres 后端把非法 `auth_ref` 的 `ValueError` 包成 `ConnectorStoreUnavailable`。
+  现在单独透传 `ValueError`，与文件后端一致。
+- **N**：手册「四个目录」改正为五个并补凭据目录；`openapi_spec` 只允许
+  `kind=openapi`（`test_template_openapi_spec_needs_openapi_kind`），契约写明模板的
+  `risk_level`/`data_classes` 不覆盖文档；`test_guide_flags_exist_in_help` 增加
+  `credentials register` 参数检查。
+
+七、限制
+
+- `openapi_spec` 的连接器级 `risk_level`/`data_classes` 取导入默认（文档里的
+  `x-risk-level`/`x-data-classes` 只作用于操作）；模板里给的值目前不覆盖文档。
+- 启用只支持文件后端；Postgres 存储有 `enable`，但控制面还没有对应端点。
+- 手册里的 `credentials register --secret-stdin` 需要密钥后端（`ADK_SECRET_KEKS`
+  或 Vault），配置见 `docs/guides/operations.md`。
+- ADR-0048 至此全部交付。
+
+八、范围外
+
+- 可视化编排画布与在线模板市场（ADR 已否决）。

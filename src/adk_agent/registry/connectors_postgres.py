@@ -153,6 +153,36 @@ class PostgresConnectorStore:
                 f"connector write failed ({type(exc).__name__})"
             ) from exc
 
+    async def enable(self, connector_id: str, *, auth_ref: str, by: str) -> ConnectorSpec:
+        from .connectors import _enabled_spec
+
+        try:
+            pool = await self._pool.get()
+            async with pool.acquire() as conn, conn.transaction():
+                row = await conn.fetchval(_SELECT, connector_id)
+                if row is None:
+                    raise ConnectorNotFound(f"connector not found: {connector_id}")
+                spec = self._parse(row, connector_id)
+                if spec.enabled:
+                    return spec
+                updated = _enabled_spec(spec, auth_ref)
+                if updated == spec:
+                    return spec
+                await conn.execute(
+                    "UPDATE adk_connectors SET definition = $2::jsonb, updated_at = $3 "
+                    "WHERE connector_id = $1",
+                    connector_id,
+                    updated.model_dump_json(),
+                    datetime.now(timezone.utc),
+                )
+                return updated
+        except (ConnectorStoreError, ValueError):
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise ConnectorStoreUnavailable(
+                f"connector write failed ({type(exc).__name__})"
+            ) from exc
+
     def _parse(self, raw: str | None, label: str) -> ConnectorSpec:
         if raw is None:
             raise ConnectorConflict(f"connector disappeared during write: {label}")
