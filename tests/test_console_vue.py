@@ -43,3 +43,19 @@ def test_vue_assets_served():
         asset = client.get(match.group(1))
 
     assert asset.status_code == 200
+
+
+def test_vue_shell_is_read_per_request(tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("first shell", encoding="utf-8")
+    monkeypatch.setattr("adk_agent.console._WEB_DIST", dist)
+
+    app = build_console_app(_agents(), auth_token="secret", ui="vue")
+    with TestClient(app) as client:
+        first = client.get("/").text
+        (dist / "index.html").write_text("second shell", encoding="utf-8")
+        second = client.get("/").text
+
+    assert first == "first shell"
+    assert second == "second shell"

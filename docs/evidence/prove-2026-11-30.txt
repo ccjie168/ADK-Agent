@@ -1,0 +1,92 @@
+全量验收 prove_it_works（ADR-0050/0051/0052 交付后）
+
+日期: 2026-11-30
+commit: `a93279a`（master，SLICE-335 合并后）
+环境: Windows 11、Python 3.14 venv、litellm 1.106.2、Docker 中的 Postgres 与 pgvector
+命令:
+
+    NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost \
+      ./.venv/Scripts/python.exe scripts/prove_it_works.py --keep \
+      --work C:/Users/Jie/AppData/Local/Temp/prove-0052-final
+
+结果: 14/14 PASS，退出 0。`report.json` 中 `results` 14 项全部 `ok: true`。
+
+    [PASS] P1 environment                                Postgres and stub are up (stub port 55127) (0.3s)
+           - select 1 -> 1
+           - stub health -> 200
+    [PASS] P2 audit chain                                file + postgres chains verify and detect tampering (4.1s)
+           - file chain: 3 events appended, verify_audit_file -> 3
+           - file chain: one tampered target -> AuditChainBroken
+           - postgres chain: verify_audit_database -> 3
+           - postgres chain: one tampered row -> AuditChainBroken
+    [PASS] P3 publish/load/chat                          signed artifacts published over HTTP; startup and on-demand load both chat and audit (19.4s)
+           - registry listed ['proof_agent', 'proof_ondemand']
+           - startup chat reply: 'PROOF-OK: Answer the user. Use the echo '
+           - on-demand load + chat reply: 'PROOF-OK: Answer the user. Use the echo '
+           - agent.run audit rows: 2 (tenants: local)
+    [PASS] P4 tool gateway                               grants, HITL refusal, idempotent replay and write-key enforcement all observed (9.5s)
+           - granted call: 200 {'echo': 'hi'}
+           - same idempotency key on a write tool: replay ok, handler executed 1 time
+           - ungranted tool: 403 tool_denied
+           - approval-required tool: 403, audit error_code rows 1
+           - write tool without key: 400 idempotency_missing; with key: 200
+           - tool.call audit rows: 6
+    [PASS] P5 MCP HTTP                                   anonymous call refused; authenticated initialize/list/call ran the registry agent (25.4s)
+           - anonymous initialize -> 401
+           - authenticated tools: 1, reply contains PROOF-OK and the retrieved marker
+           - rag.retrieve rows: 0 -> 1
+           - agent.run audit rows: 3 (subjects: console_user,mcp_user)
+    [PASS] P6 A2A peer                                   peer token required, ungranted invoke denied, granted invoke ran the agent (30.1s)
+           - agent card: anonymous -> 401, ungranted peer -> 404, after grant -> 200
+           - invoke before grant -> HTTP 403
+           - invoke after grant -> HTTP 200, reply has PROOF-OK and the retrieved marker
+           - rag.retrieve rows: 1 -> 2
+           - agent.run audit rows: 4
+    [PASS] P7 RAG                                        console startup ref: pgvector ingest/search with ACL, injected context reached the model, retrieval audited (58.2s)
+           - path: console --agent-ref (startup), not the on-demand load route
+           - pgvector extension: 0.8.7
+           - ingest: {"tenant": "local", "source_id": "refunds.txt", "chunks": 1}
+           - public search as carol: 2 hit(s); restricted as carol: 0; as bob: 1
+           - chat reply contained the retrieved marker and envelope: yes
+           - rag.retrieve rows: 2 -> 3, max rag_returned: 2, chunk text in audit: no
+    [PASS] P8 model gateway                              provider and model allowlists enforced by the gateway, denials audited (14.3s)
+           - allowlisted provider -> 200 'PROOF-OK: hello gate'
+           - provider outside the allowlist -> 403 model_denied
+           - model outside the allowlist -> 403 model_denied, audit error_code rows 1
+           - model.call audit rows: 6
+    [PASS] P9 approvals                                  Postgres inbox shared with the console; concurrent decisions have one winner (3.6s)
+           - pending before decision: ['race-1']
+           - concurrent approve/deny -> HTTP [200, 409]
+           - history returned 1 record(s) for the decided request
+    [PASS] P10 triggers                                  webhook auth, pinned run, idempotent replay and HITL refusal all observed (23.1s)
+           - anonymous fire -> 401
+           - first fire -> 200 ok
+           - same idempotency key -> duplicate=True, same run_id
+           - agent with an approval-required grant -> 409 approval_required
+           - agent.run audit rows: 6
+    [PASS] P11 shared quota                              one Postgres counter is enforced across two console processes (12.0s)
+           - process 1 -> 200, process 2 -> 429
+           - process 1 again after process 2 -> 429
+    [PASS] P12 backup/restore                            archive restored into a fresh directory; the audit chain still verifies (8.7s)
+           - backup entries: 4
+           - restored audit chain verifies: 1 record
+           - restored files: 3 json
+    [PASS] P13 console UI baseline, overview and panels  index HTML carries the design tokens, metric-card system, overview and capability panels (2.9s)
+           - design tokens --radius-lg/--shadow-card/--space-1 present
+           - metric-card classes .metric-grid/.stat-card/.stat-label/.stat-value/.stat-delta present
+           - overview panel + /api/overview with 4 cards present
+           - audit-panel, quota, rag and model panels present
+    [PASS] P14 model switch                              default model switched via /api/model-config; a fresh chat on a newly loaded agent used it (18.1s)
+           - default before: litellm:openai/proof-stub
+           - default after PUT: litellm:openai/proof-stub-2
+           - model.call target: 'litellm:openai/proof-stub' (before) -> 'litellm:openai/proof-stub-2' (after)
+
+结论: ADR-0050/0051/0052 交付后的完整验收通过，14 项真实进程与真实
+Postgres 检查全部成功；本次验收没有发现需要修复的失败。
+
+备注:
+
+- 模型与 embedding 使用本地 OpenAI 兼容 stub，不访问外部网络、不需要真实 API Key；
+  Postgres 与 pgvector 由脚本用 Docker 启动。
+- 验收工作目录与 `report.json` 保留在
+  `C:/Users/Jie/AppData/Local/Temp/prove-0052-final/`，不随仓库提交。

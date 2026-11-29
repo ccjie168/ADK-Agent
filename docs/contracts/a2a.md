@@ -94,3 +94,8 @@ PeerGrant {
 | 413 | `request_too_large` | JSON-RPC 请求体超过 1 MiB |
 | 503 | `identity_unavailable` | OIDC 签发方暂时不可用 |
 | 503 | `peer_store_unavailable` | peer 或授权存储不可达 |
+
+## 守护用例
+
+- `tests/test_a2a_peer.py::test_unknown_token_unauthorized`
+- `tests/test_a2a_modes.py::test_peer_mode_requires_manifest`

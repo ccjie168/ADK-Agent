@@ -1,0 +1,62 @@
+SLICE-338 控制台按请求读取 index.html
+
+日期: 2026-11-30
+范围: `src/adk_agent/console.py`、`tests/test_console_vue.py`、
+      `docs/specs/SLICE-338-console-shell.md`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写用例：把 `_WEB_DIST` 指到临时目录，写入 `first shell` 并构建应用，再改写为
+`second shell` 后请求 `/`。实现前第二次仍返回 `first shell`，用例红。
+
+红态:
+
+    $ python -m pytest tests/test_console_vue.py -q
+    ...
+    1 failed, 3 passed in 3.17s
+
+把壳的读取从构建期缓存改为每次请求读取后转绿。
+
+二、用例
+
+    $ python -m pytest tests/test_console_vue.py -q
+    4 passed
+
+- `test_vue_shell_is_read_per_request`：同一进程内改写 `index.html` 后，下一次 `/`
+  返回新内容
+- `test_vue_shell_served`、`test_vue_assets_served`：既有 Vue 壳与资源用例未动，继续通过
+- `test_legacy_shell_default`：legacy 默认壳不变
+
+三、实现要点
+
+- `build_console_app` 只在构建期判断是否挂 Vue 壳与 `/assets`；`render_shell()` 在每次
+  `GET /` 与 `GET /auth/callback` 时读取当前的 `web/dist/index.html`。
+- legacy 模式仍返回内置 `_INDEX_HTML`，行为不变。
+- 实机：8000 与 8102 两个演示进程此前因旧 `index.html` 引用已删除的哈希资源而白屏，重启后
+  恢复；本修复之后重建 dist 不再需要重启进程。
+
+四、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2682 passed, 106 skipped
+
+`--fast` 同样是 ALL PASS（2682 / 106）。
+
+五、限制
+
+- 每次请求多一次小文件读取；`index.html` 只有几 KB，未做缓存失效策略。
+- 运行中若 `index.html` 被删除，请求会抛 `FileNotFoundError`；与 `/assets` 目录被删同类，
+  不额外兜底。
+- `/assets` 仍由 `StaticFiles` 挂载；若重建后资源目录整体替换，新请求自然读到新文件。

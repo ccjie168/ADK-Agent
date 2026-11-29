@@ -980,3 +980,8 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 - 不返回 `state` 和 `events`。
 - 只列当前 principal `subject` 的会话。
 - 未知 agent 返回 400 `unknown_agent`。
+
+## 守护用例
+
+- `tests/test_console.py::test_api_requires_token`
+- `tests/security/test_authz_matrix.py::test_every_api_route_is_classified`

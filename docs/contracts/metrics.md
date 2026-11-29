@@ -26,3 +26,8 @@ A2A 目前没有 metrics 端点。
 ## 聚合
 
 每个进程只看自己的计数。跨副本聚合由抓取端负责，例如 Prometheus 对每个副本的 `/metrics` 做 `sum by (...)`。应用不把指标写进共享存储。
+
+## 守护用例
+
+- `tests/test_metrics.py::test_counter_render`
+- `tests/test_console_metrics.py::test_metrics_require_token`
