@@ -1,0 +1,73 @@
+SLICE-330 审批人话卡片与拒绝原因（ADR-0051 切片 2）
+
+日期: 2026-11-29
+范围: `web/src/views/ApprovalsView.vue`（四行卡片、拒绝原因、技术信息折叠）、
+      `console.py`（拒绝原因服务端校验）、`docs/contracts/console.md`、
+      `web/dist/`（重建）、新增 5 条用例；`tests/test_console_approvals.py` 的既有
+      冲突用例只补了拒绝原因输入，断言未改。
+
+一、红绿说明
+
+先写 spec、契约与用例。实现前审批是表格、拒绝无原因也能提交、技术字段平铺；5 条
+用例红。实现后转绿。
+
+二、用例
+
+    $ python -m pytest tests/test_console_approvals.py \
+        tests/test_console_vue_approvals.py tests/test_console_vue_tasks.py -q
+    27 passed
+
+`tests/test_console_vue_approvals.py` 里 SLICE-242 的三条既有用例原样保留，新用例
+追加在文件末尾；审批卡片外层保留 `table-wrap` 容器，SLICE-285 的表格包装检查继续
+通过。
+
+新增：
+
+- `test_approvals_view_has_four_line_summary`：谁发起 / 要做什么 / 为什么需要审批 /
+  批准后会发生什么
+- `test_approvals_view_requires_deny_reason`：原因为空或仅空白时前端拦截，不发送请求
+- `test_deny_without_reason_is_rejected`：服务端 400 `reason_required`，审批仍待决
+- `test_approvals_details_fold_technical_info`：request/run/trace id 在折叠区
+- `test_approvals_cards_dist_built`：重建产物含四行摘要与拒绝原因文案
+
+三、实现要点
+
+- 服务端在解析 `approved`/`reason` 之后、读取审批之前校验：拒绝且原因为空或仅空白
+  返回 400 `reason_required`，不产生任何决定或审计副作用。
+- 审批页改为卡片：四行摘要、同意/拒绝按钮、拒绝共用上方原因输入；原始 id 与提交
+  时间收进「技术信息」折叠区。同意与拒绝都沿用既有 409/410/403 错误映射，新增
+  `reason_required` 文案。
+- 能力检查、租户检查、策略判定与审计格式均未改动。
+- 顺带修掉 0051-1 验证的两条 S：任务页单来源失败不再被 `runsError && approvalsError`
+  掩盖（各自显示固定提示）；没有 `approvals.read` 的角色不再请求 `/api/approvals`，
+  业务总览也不显示审批卡片。
+
+四、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2633 passed, 106 skipped
+
+`--fast` 同样是 ALL PASS（2633 / 106）。
+
+五、限制
+
+- 原因输入是页面级共用输入，不是每条审批单独的原因框。
+- 审批历史页未改；四行摘要只覆盖待决列表。
+- `reason` 长度沿用审批存储既有字段限制，本切片未新增限长。
+
+六、范围外
+
+- 0051-3 移动端底部导航与截图。
+- 批量决定与历史归档。

@@ -6283,6 +6283,8 @@ def build_console_app(
         reason = body.get("reason", "")
         if not isinstance(reason, str):
             return JSONResponse({"error": "invalid decision"}, status_code=400)
+        if not body["approved"] and not reason.strip():
+            return JSONResponse({"error": "reason_required"}, status_code=400)
 
         try:
             record = approvals.get(request_id)

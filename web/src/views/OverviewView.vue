@@ -96,6 +96,7 @@ const businessMode = computed(
 const denied = computed(
   () => !auth.hasCapability("ops.read") && !auth.hasCapability("runs.read"),
 );
+const canApprove = computed(() => auth.hasCapability("approvals.read"));
 const pendingApprovals = ref<ApprovalItem[]>([]);
 const notReadyScenarios = ref<ScenarioItem[]>([]);
 const failedRuns = ref<RunItem[]>([]);
@@ -108,11 +109,13 @@ function scenarioNeedsAction(item: ScenarioItem): boolean {
 }
 
 async function loadBusiness() {
-  try {
-    const approvals = await getJson<ApprovalItem[]>("/api/approvals");
-    pendingApprovals.value = Array.isArray(approvals) ? approvals : [];
-  } catch {
-    approvalsError.value = "审批暂不可用";
+  if (canApprove.value) {
+    try {
+      const approvals = await getJson<ApprovalItem[]>("/api/approvals");
+      pendingApprovals.value = Array.isArray(approvals) ? approvals : [];
+    } catch {
+      approvalsError.value = "审批暂不可用";
+    }
   }
   try {
     const payload = await getJson<{ scenarios: ScenarioItem[] }>("/api/scenarios");
@@ -211,7 +214,7 @@ onMounted(async () => {
     <template v-else-if="businessMode">
       <section class="todo-list">
         <h2>现在要做什么</h2>
-        <div class="todo-card">
+        <div v-if="canApprove" class="todo-card">
           <h3>待我审批</h3>
           <p v-if="approvalsError" class="login-msg">{{ approvalsError }}</p>
           <EmptyState v-else-if="pendingApprovals.length === 0" description="没有等待你的审批">

@@ -20,6 +20,7 @@ def test_business_overview_builds_todo_from_existing_apis():
     assert '"/api/runs?limit=50"' in src
     for token in ("待我审批", "未就绪场景", "最近失败"):
         assert token in src, token
+    assert 'v-if="canApprove"' in src
 
 
 def test_business_overview_survives_partial_failure():
@@ -42,6 +43,8 @@ def test_tasks_view_maps_status_words():
     assert "STATUS_WORDS" in src
     assert "run.subject === auth.principal?.subject" in src
     assert "!waiting.has(run.run_id)" in src
+    assert 'v-if="runsError"' in src
+    assert "runsError && approvalsError" not in src
 
 
 def test_tasks_view_folds_technical_details():

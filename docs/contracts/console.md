@@ -217,6 +217,7 @@ Prometheus 文本格式 0.0.4。和其他 `/api/*` 一样需要 bearer token。
 - 需要 `approvals.decide` 能力，缺少返回 403 `forbidden`，先于请求体与 id 校验。
 - 请求 id 必须匹配 `^[A-Za-z0-9._-]{1,128}$`，否则 400 `unsafe_request_id`。
 - `approved` 缺失或不是布尔返回 400 `invalid decision`。
+- `approved=false` 且 `reason` 为空或仅空白返回 400 `reason_required`，请求保持待决。
 - 请求不存在返回 404 `approval_not_found`。
 - 已决请求返回 409 `approval_already_decided`，决定不可改写。
 - 已过期且未决的请求返回 410 `approval_expired`。
@@ -225,6 +226,11 @@ Prometheus 文本格式 0.0.4。和其他 `/api/*` 一样需要 bearer token。
 - 每次成功决定写一条 `approval.decide` 审计，`target` 是请求 id，`approver` 是审批人，`status` 是 `ok` 或 `denied`。审计不含待审 `input`。
 - 未配置审批目录或审批数据库时返回 404 `approvals_not_configured`。
 - 数据库不可达时返回 503 `approval_unavailable`。
+
+审批页默认用人话卡片显示四行：谁发起（`principal.subject`）、要做什么
+（`step_id` 与 `input`）、为什么需要审批（`reason`）、批准后会发生什么（按该步骤继续
+执行并写审计）。run id、trace id 与原始参数放在「技术信息」折叠区。拒绝按钮要求一句
+原因；前端先拦，服务端返回 `reason_required` 兜底。
 
 ## `GET /api/approvals/history?limit=50&status=<status>` -> `[ApprovalHistoryEntry]`
 

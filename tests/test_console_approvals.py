@@ -190,12 +190,25 @@ def test_decide_other_tenant_forbidden(tmp_path):
     assert len(inbox.pending()) == 1
 
 
+def test_deny_without_reason_is_rejected(tmp_path):
+    inbox = _inbox(tmp_path)
+    inbox.submit(_request())
+    with _app(approvals=inbox) as client:
+        blank = _decide(client, payload={"approved": False})
+        spaces = _decide(client, payload={"approved": False, "reason": "   "})
+
+    for response in (blank, spaces):
+        assert response.status_code == 400
+        assert response.json() == {"error": "reason_required"}
+    assert len(inbox.pending()) == 1
+
+
 def test_decide_twice_conflicts(tmp_path):
     inbox = _inbox(tmp_path)
     inbox.submit(_request())
     with _app(approvals=inbox) as client:
         first = _decide(client)
-        second = _decide(client, payload={"approved": False})
+        second = _decide(client, payload={"approved": False, "reason": "no"})
 
     assert first.status_code == 200
     assert second.status_code == 409
