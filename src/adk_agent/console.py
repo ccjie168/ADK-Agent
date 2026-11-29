@@ -4787,7 +4787,7 @@ def build_console_app(
             # A tenant that passes the local check but not the store's length cap.
             return JSONResponse({"error": "unsafe_tenant"}, status_code=400)
         except ScenarioStoreUnavailable:
-            logger.exception("scenario record read failed for tenant=%s", target)
+            logger.exception("scenario record read failed")
             return JSONResponse({"error": "scenario_store_unavailable"}, status_code=503)
         specs: dict[str, Any] = {}
         if connectors is not None:
@@ -4886,6 +4886,8 @@ def build_console_app(
             return JSONResponse({"error": "invalid_request"}, status_code=400)
         if target != caller.tenant and "admin" not in caller.roles:
             return JSONResponse({"error": "tenant_forbidden"}, status_code=403)
+        if not _SAFE_NAME.fullmatch(target):
+            return JSONResponse({"error": "unsafe_tenant"}, status_code=400)
         try:
             template = load_template(scenario_templates, scenario_id)
         except ScenarioNotFound:
@@ -4917,17 +4919,17 @@ def build_console_app(
         except RegistryConflict:
             return JSONResponse({"error": "registry_conflict"}, status_code=409)
         except ScenarioRollbackError:
-            logger.exception("scenario rollback failed for tenant=%s", target)
+            logger.exception("scenario rollback failed")
             return JSONResponse({"error": "scenario_instantiate_failed"}, status_code=503)
         except ScenarioStoreUnavailable:
-            logger.exception("scenario record write failed for tenant=%s", target)
+            logger.exception("scenario record write failed")
             return JSONResponse({"error": "scenario_store_unavailable"}, status_code=503)
         except ArtifactStoreError:
             return JSONResponse({"error": "artifact_store_unavailable"}, status_code=503)
         except (ScenarioError, ComposeError, ValueError):
             return JSONResponse({"error": "scenario_invalid"}, status_code=400)
         except Exception:  # noqa: BLE001
-            logger.exception("scenario instantiate failed for tenant=%s", target)
+            logger.exception("scenario instantiate failed")
             return JSONResponse({"error": "scenario_instantiate_failed"}, status_code=503)
         return JSONResponse(record.model_dump(mode="json"))
 

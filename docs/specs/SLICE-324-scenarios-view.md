@@ -40,6 +40,7 @@
 - [ ] 非法租户 400 而不是 500 -> `test_console_scenarios_reject_unsafe_tenant`
 - [ ] 管理员可按租户查看 -> `test_console_scenarios_admin_tenant_scope`
 - [ ] 超长不安全租户 400 -> `test_console_scenarios_reject_long_tenant`
+- [ ] 实例化请求体里的非法租户 400 -> `test_console_instantiate_rejects_unsafe_tenant`
 - [ ] 非法 JSON 请求体 400 -> `test_console_instantiate_rejects_invalid_json`
 - [ ] Vue 视图拉取 `/api/scenarios` 并按能力显示按钮 -> `test_scenarios_view_fetches_and_gates`
 - [ ] 路由与导航包含 `/scenarios` -> `test_scenarios_route_and_nav`

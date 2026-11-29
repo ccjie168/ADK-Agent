@@ -130,8 +130,9 @@ version)`：
 ### POST /api/scenarios/{id}/instantiate
 
 - 能力：`registry.compose`（publisher 与 admin）。
-- 请求体可带 `{"tenant": "..."}`；缺省为调用方租户，跨租户需 admin。空体按 `{}`
-  处理；非空但不是合法 JSON 返回 400 `invalid_request`。
+- 请求体可带 `{"tenant": "..."}`；缺省为调用方租户，跨租户需 admin，非法租户名
+  400 `unsafe_tenant`。空体按 `{}` 处理；非空但不是合法 JSON 返回 400
+  `invalid_request`。
 - 使用控制台的 `--compose-key`/`--compose-key-id` 与构建密钥；浏览器不接触私钥。
 - 成功返回实例化记录 JSON，并写一条 `scenario.instantiated` 审计。
 - 错误码：`scenarios_not_configured`/`registry_not_configured`/`compose_not_configured`/

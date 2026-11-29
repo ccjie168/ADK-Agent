@@ -6,7 +6,7 @@ SLICE-324 场景业务视图（ADR-0048 切片 2）
       `web/src/views/ScenariosView.vue`（新）、`web/src/views/ChatView.vue`（query 预填）、
       `web/src/views/AuditView.vue`（按模板过滤）、`web/src/router/index.ts`、
       `web/src/nav.ts`、`web/src/App.vue`（侧边栏）、`web/dist/`（重建）、
-      `docs/contracts/scenarios.md`（控制台接口一节）、新增 18 条用例
+      `docs/contracts/scenarios.md`（控制台接口一节）、新增 19 条用例
 
 一、红绿说明
 
@@ -16,8 +16,8 @@ Vue 没有 `/scenarios` 路由，测试 404 或断言失败；实现后逐条转
 二、用例
 
     $ python -m pytest tests/test_console_scenarios.py tests/test_console_vue_scenarios.py -q
-    ..................                                               [100%]
-    18 passed in 4.02s
+    ...................                                              [100%]
+    19 passed in 3.49s
 
 后端：
 - `test_console_lists_scenarios_with_readiness`：模板 + 记录 + 连接器状态
@@ -33,6 +33,7 @@ Vue 没有 `/scenarios` 路由，测试 404 或断言失败；实现后逐条转
 - `test_console_scenarios_reject_unsafe_tenant`：非法租户 400 `unsafe_tenant`
 - `test_console_scenarios_admin_tenant_scope`：管理员按租户查看
 - `test_console_scenarios_reject_long_tenant`：超过存储长度上限的租户 400
+- `test_console_instantiate_rejects_unsafe_tenant`：请求体里的非法租户 400
 - `test_console_instantiate_rejects_invalid_json`：非空非法 JSON 400 `invalid_request`
 
 前端（源码检查，仓库没有 Vitest）：
@@ -118,7 +119,7 @@ Vue 没有 `/scenarios` 路由，测试 404 或断言失败；实现后逐条转
   现在 `scenarios.list` 的 `ValueError` 映射 400 `unsafe_tenant`，与
   `/api/registry` 一致（`test_console_scenarios_reject_long_tenant`）。
 
-八、门禁
+七、门禁
 
     $ python scripts/check.py --full
     [PASS] format
@@ -133,9 +134,9 @@ Vue 没有 `/scenarios` 路由，测试 404 或断言失败；实现后逐条转
     ALL PASS
 
     $ python -m pytest -q
-    2581 passed, 106 skipped
+    2582 passed, 106 skipped
 
-七、限制
+八、限制
 
 - `GET /api/scenarios` 用基础能力 `runs.read`，任何登录用户都能看到场景文案与就绪
   状态（不含密钥）；实例化仍需 `registry.compose`。

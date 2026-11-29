@@ -118,6 +118,19 @@ def test_console_scenarios_reject_long_tenant(tmp_path):
     assert response.json() == {"error": "unsafe_tenant"}
 
 
+@needs_crypto
+def test_console_instantiate_rejects_unsafe_tenant(tmp_path):
+    with TestClient(_app(tmp_path, key=_key())) as client:
+        response = client.post(
+            "/api/scenarios/support-ticket/instantiate",
+            json={"tenant": "../etc"},
+            headers=AUTH,
+        )
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "unsafe_tenant"}
+
+
 def test_console_scenarios_admin_tenant_scope(tmp_path):
     with TestClient(_app(tmp_path)) as client:
         response = client.get("/api/scenarios?tenant=other", headers=AUTH)
