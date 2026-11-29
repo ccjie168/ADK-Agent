@@ -1,0 +1,129 @@
+SLICE-323 场景模板与实例化（ADR-0048 切片 1）
+
+日期: 2026-11-29
+范围: `core/scenarios.py`（新）、`scenarios.py`（新）、`registry/scenarios.py`（新）、
+      `cli.py`（`scenario list|instantiate`）、`templates/scenarios/`（两个内置模板，新）、
+      `docs/contracts/scenarios.md`（新）、`docs/contracts/connectors.md`（补占位说明）、
+      新增 19 条用例
+
+一、红绿说明
+
+先写 spec 与契约，再写用例，实现前 `core/scenarios.py`、`scenarios.py` 与
+`scenario` 子命令都不存在，用例 ImportError（实跑记录见提交历史）。随后实现到 17 条
+全绿，再补未知模板与平台版本两条（见第二节）。
+
+二、用例
+
+    $ python -m pytest tests/test_scenarios.py -q
+    ...................                                              [100%]
+    19 passed in 2.22s
+
+- `test_template_rejects_real_credentials`：`auth_ref` 不是 `secret://`
+- `test_template_rejects_unknown_agent_in_plan`：计划步骤引用未知 agent
+- `test_template_rejects_unknown_capability`：未知能力要求
+- `test_plan_cycle_is_rejected`：计划依赖成环
+- `test_duplicate_agent_names_are_rejected`：重复 agent 名
+- `test_builtin_templates_are_valid`：两个内置模板都能加载，各有审批点
+- `test_unknown_template_is_reported`：未知模板报 `ScenarioNotFound`
+- `test_template_requiring_a_newer_platform_is_rejected`：`min_platform_version`
+  高于平台版本报 `PlatformTooOld`
+- `test_placeholder_connectors_are_registered_disabled`：占位连接器 `enabled=false`、
+  `tenant=null`、保留 `secret://` 引用
+- `test_instantiate_publishes_agents`：agent 经 compose 发布进注册表
+- `test_instantiate_imports_terminology`：术语表导入术语存储
+- `test_instantiate_records_scenario_and_audits`：记录 + `scenario.instantiated`
+  审计（target 与 `template_id`）
+- `test_instantiate_rolls_back_when_connector_conflicts`：连接器冲突时注册表与记录都为空
+- `test_instantiate_is_idempotent`：第二次实例化返回同一记录、不重复审计
+- `test_instantiate_is_tenant_scoped`：同一模板在两个租户各一条记录
+- `test_instantiate_retires_agents_when_publish_fails`：第二个 agent 发布失败时把已
+  发布的置为 `retired`，不留记录
+- `test_scenario_store_conflict_on_new_definition`：同键不同内容报 `ScenarioConflict`
+- `test_cli_scenario_list`：`scenario list` 输出两个内置模板
+- `test_cli_scenario_instantiate`：CLI 端到端，注册表记录与审计文件都在
+
+三、实现要点
+
+- `core/scenarios.py`：`ScenarioAgent`、`ScenarioStep`/`ScenarioPlan`（唯一 id、
+  依赖存在、无环）、`ScenarioConnector`（`to_spec` 生成禁用占位）、
+  `ScenarioRequires`（已知能力集合）、`InstantiatedScenario`（租户与时间戳校验）。
+- `scenarios.py`（顶层）：`ScenarioTemplate`（复用语义层 `ConceptScheme`，见第四节
+  的顺序偏差）、`load_templates`/`load_template`、`instantiate`、
+  `instantiation_event`。
+- `registry/scenarios.py`：`FileScenarioStore` 按 `(tenant, id, version)` 落盘，
+  `safe_join` 防穿越，同键同内容幂等、不同内容 `ScenarioConflict`，坏文件
+  `ScenarioStoreUnavailable`。
+- `instantiate` 顺序：构建工件并算 digest -> 用 `registry.list` 预检版本冲突 ->
+  登记连接器占位 -> 导入术语表 -> 逐个 `compose_and_publish` -> 写记录 -> 审计。
+  发布阶段失败且调用方给了 lifecycle 存储时，把本次已发布的 agent 置为 `retired`；
+  退役本身失败时报 `ScenarioError`，不让原错误被吞。
+- CLI：`scenario list` 输出 `{"scenarios": [...]}`；`scenario instantiate` 必需
+  `--tenant`、注册表/工件目录、发布与构建密钥、连接器与术语目录，输出记录 JSON；
+  失败统一 `scenario failed: ...` 退出 1。
+
+四、与 ADR 的顺序偏差与取舍（如实记录）
+
+- ADR-0048 写的是 `core/scenarios.py` + `registry/scenarios.py`。完整模板模型要复用
+  语义层的 `ConceptScheme`，而 import-linter 规定 `core` 不得 import `semantics`，
+  因此拆成 `core/scenarios.py`（纯子模型与实例化记录）+ 顶层 `scenarios.py`
+  （模板、加载、实例化）。契约与 spec 已按实际结构写。
+- 连接器占位登记为 `tenant=null`（全局）而不是实例化租户：连接器 id 与工具名在平台
+  里本来就是全局命名空间，单租户占位会让同一模板无法在第二个租户实例化（首个租户
+  之后必冲突）。占位不含密钥值，只有一个 `secret://` 引用名，且 `enabled=false`。
+- 模板校验失败只报“template X is invalid”，不回显 pydantic 的 `input_value`：防止
+  有人把真实密钥误填进 `auth_ref` 时被错误信息打出来。
+- 模板里的 `tools` 直接交给 compose，因此只能是 compose 能授予的工具（当前 `ping`）；
+  连接器工具由网关按连接器启用情况提供，不在 agent 清单里声明。契约已同步。
+
+五、实机验证
+
+在临时目录用真实 CLI 跑一次（生成的密钥、真实注册表/连接器/术语/记录目录）：
+
+    $ adk-agent scenario list --templates-dir templates/scenarios
+    {"scenarios": [{"id": "contract-review", ... "approvals": ["publish"]},
+                   {"id": "support-ticket", ... "approvals": ["reply"]}]}
+
+    $ adk-agent scenario instantiate support-ticket --tenant acme ... --audit-file ...
+    {"template_id": "support-ticket", "template_version": "1.0.0", "tenant": "acme",
+     "agents": ["support_triage"], "connectors": ["ticket-system"],
+     "plan_id": "support-ticket", "approvals": ["reply"],
+     "terminology": "support-ticket-terms"}
+
+连接器文件 `enabled` 为 `False`，注册表里有 `support_triage`，审计最后一条是
+`scenario.instantiated`。
+
+六、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q
+    2551 passed, 106 skipped
+
+首轮 `--full` 在 sast 步失败：bandit B105 把 `_SECRET_REF = r"^secret://"` 当硬编码
+密码。它是 URI scheme 正则，不是凭据；按仓库既有写法加 `# nosec B105` 并注明原因。
+
+七、限制
+
+- 实例化只用文件后端（注册表、连接器、术语、场景记录）；`--registry-url` 的远程
+  实例化不在本切片。
+- 补偿退役依赖调用方给出的 lifecycle 存储（CLI 默认用注册表目录）；不提供时只靠
+  “先校验后写”的顺序保证，发布阶段本身的并发窗口仍在。
+- 连接器占位的“启用”路径还没有：运维填好 `secret://` 引用后需要一个启用入口
+  （0048-3 手册要写清，届时补 API/CLI）。
+- 模板目录里的坏文件会让 `scenario list` 整体失败（fail-closed），不做逐文件跳过。
+- 模板校验的错误信息不指明字段，排错要靠对照契约。
+
+八、范围外
+
+- 0048-2 业务视图（`/api/scenarios` 与控制台页面）。
+- 0048-3 手册与合同审阅模板接入 OpenAPI 导入。
