@@ -17,8 +17,8 @@ SLICE-322 插件入口（ADR-0047 切片 3）
 二、用例
 
     $ python -m pytest tests/test_plugins.py -q
-    ............                                                     [100%]
-    17 passed in 1.80s
+    .................                                                [100%]
+    17 passed in 2.97s
 
 - `test_loader_reads_entry_points`：按组加载
 - `test_api_mismatch_is_rejected`：`api` 不匹配拒绝并记录
@@ -32,6 +32,11 @@ SLICE-322 插件入口（ADR-0047 切片 3）
 - `test_cli_plugins_list`：JSON 列出插件与失败项
 - `test_plugin_failure_is_audited`：`plugin.load_failed` 审计（target/error_code/tenant）
 - `test_gateway_does_not_load_plugins_by_default`：没有 `--plugins` 完全不碰 entry point
+- `test_tools_phase_failures_are_audited`：`tools()` 阶段失败也记审计
+- `test_plugin_item_errors_never_escape`：非法条目不让启动崩溃
+- `test_cross_plugin_duplicate_is_skipped`：插件之间同名记录并跳过
+- `test_gateway_keeps_file_tools_when_plugins_are_loaded`：`--tools` 与插件共存
+- `test_gateway_runs_with_plugins_alone`：只有插件也能起网关
 
 三、实现要点
 

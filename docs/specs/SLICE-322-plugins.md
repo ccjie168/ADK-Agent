@@ -15,7 +15,7 @@
 - `docs/contracts/plugins.md`（新）：entry point 组名、插件对象形状、`api` 版本、
   失败语义、工具风险下限。
 - `core.plugins`：`PLUGINS_API = 1`、`PLUGIN_GROUP = "adk_agent.plugins"`、
-  `PluginError`、`Plugin`（name/version/api/tools）；插件用 `api` 属性声明版本。
+  `PluginError`、`Plugin`（`name`、`api`、`tools()`；`version` 可选，仅展示）；插件用 `api` 属性声明版本。
 - CLI：`adk-agent plugins list`（JSON，含失败项与原因）；`serve-tool-gateway --plugins`
   （默认关闭）。
 
