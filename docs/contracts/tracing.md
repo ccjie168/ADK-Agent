@@ -15,3 +15,8 @@
 `HttpModelGateway` 和 `HttpToolGateway` 的请求带 `X-Trace-Id`，值是 `Invocation.trace_id`。服务端审计继续使用请求体 `invocation.trace_id`，所以两侧的 trace 一致。
 
 MCP 客户端到 MCP 服务的 `traceparent` 由调用方决定，服务端只负责读取和记录。
+
+## 守护用例
+
+- `tests/test_tracing.py::test_valid_traceparent`
+- `tests/test_otel_spans.py::test_span_hierarchy`

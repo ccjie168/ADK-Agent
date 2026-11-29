@@ -123,3 +123,8 @@ worker 给具备 `before_tool_callback` 字段的 agent 安装工具回调，子
 - 触发路径目前没有工具执行器，声明工具授权的 `sandboxed` 触发仍以 `tool_mediation_unavailable` 失败；
   触发 `run` 会传入发布 manifest。
 - 未注册后端时 `sandboxed` 在加载处被拒；`serve-a2a` 支持 `--agent-ref`，规则与 `serve` 相同。
+
+## 守护用例
+
+- `tests/sandbox/test_agent_process.py::test_network_access_is_denied`
+- `tests/sandbox/test_agent_frames.py::test_oversized_frame_is_rejected`

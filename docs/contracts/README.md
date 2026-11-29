@@ -9,6 +9,8 @@
 - 每个 schema 文件对应 ADR-0002 列出的一个领域类型。
 - 生产只认 `AgentRef` 的 digest，不认 latest。
 - 契约文件随版本提交，是审计和兼容性检查的锚点。
+- 每个 `.md` 契约（本 README 除外）末尾要有 `## 守护用例`，列出真实存在的 `tests/...::test_*`；
+  `scripts/check_specs.py` 在门禁的 specs 步校验缺失、空引用与不存在的用例名。
 
 ## 文件
 

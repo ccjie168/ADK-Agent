@@ -240,3 +240,8 @@ adk-agent scenario instantiate ID --tenant T --templates-dir DIR \
   调用方不传 lifecycle 时只撤回记录，不退役 agent。
 - 不传任何 `--audit-*` 时不写 `scenario.instantiated`（与 `compose` 一致）；审计是
   服务的责任，CLI 不静默伪造事件。
+
+## 守护用例
+
+- `tests/test_scenarios.py::test_template_rejects_real_credentials`
+- `tests/test_console_scenarios.py::test_console_scenarios_reject_unsafe_tenant`

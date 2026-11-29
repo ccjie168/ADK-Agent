@@ -93,3 +93,8 @@
 - 会话、配额与限流：`--session-db URL`；`--quota-config FILE`；`--rate-limit N --rate-limit-window SECONDS`。
 - 监听：`--host`、`--port`。
 - 缺少触发存储、注册表、工件存储或信任密钥时退出 1。
+
+## 守护用例
+
+- `tests/test_triggers_service.py::test_fire_runs_the_pinned_agent`
+- `tests/test_triggers_service.py::test_wrong_token_is_unauthorized`

@@ -218,3 +218,8 @@
 ## 发布顺序
 
 带工件的发布是两步：先 `POST /v1/agents`，再 `PUT /v1/artifacts/{digest}`。第一步成功后第二步失败时，记录可见但不可运行，重试上传即可。客户端命令 `publish --registry-url` 按这个顺序发。
+
+## 守护用例
+
+- `tests/test_cli_registry_service.py::test_builds_service`
+- `tests/registry/test_file_registry.py::test_publish_is_idempotent`

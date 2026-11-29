@@ -117,3 +117,85 @@ def test_reference_floor_exempts_historical_specs(tmp_path):
     path.write_text(BODY.format(name="test_missing"), encoding="utf-8")
 
     assert check_specs.check_file(path, {"test_real"}) == []
+
+
+CONTRACT = """# contract
+
+## 行为
+
+x
+
+## 守护用例
+
+- `{name}`
+"""
+
+
+def _contract(tmp_path: Path, name: str) -> Path:
+    path = tmp_path / "thing.md"
+    path.write_text(CONTRACT.format(name=name), encoding="utf-8")
+    return path
+
+
+def test_contract_without_guards_is_rejected(tmp_path):
+    path = tmp_path / "thing.md"
+    path.write_text("# contract\n\n## 行为\n\nx\n", encoding="utf-8")
+
+    assert check_specs.check_contract(path, {"test_real"}) == ["missing-guards"]
+
+
+def test_contract_without_guard_refs_is_rejected(tmp_path):
+    path = tmp_path / "thing.md"
+    path.write_text("# contract\n\n## 守护用例\n\n待补。\n", encoding="utf-8")
+
+    assert check_specs.check_contract(path, {"test_real"}) == ["no-guards"]
+
+
+def test_contract_guard_must_exist(tmp_path):
+    path = _contract(tmp_path, "test_missing")
+
+    assert check_specs.check_contract(path, {"test_real"}) == ["unknown-test:test_missing"]
+
+
+def test_contract_guard_passes_when_known(tmp_path):
+    path = _contract(tmp_path, "tests/test_x.py::test_real()")
+
+    assert check_specs.check_contract(path, {"test_real"}) == []
+
+
+def test_contract_guard_section_does_not_read_other_sections(tmp_path):
+    path = tmp_path / "thing.md"
+    path.write_text(
+        "# contract\n\n## 行为\n\n- `test_outside`\n\n## 守护用例\n\n- `test_real`\n",
+        encoding="utf-8",
+    )
+
+    assert check_specs.check_contract(path, {"test_real"}) == []
+
+
+def test_contract_dir_skips_readme(tmp_path):
+    (tmp_path / "README.md").write_text("# rules\n", encoding="utf-8")
+
+    assert check_specs.check_contract_dir(tmp_path, set()) == []
+
+
+def test_main_flags_contract_guard_problems(tmp_path, monkeypatch, capsys):
+    specs = tmp_path / "specs"
+    contracts = tmp_path / "contracts"
+    specs.mkdir()
+    contracts.mkdir()
+    (contracts / "thing.md").write_text(
+        "# contract\n\n## 守护用例\n\n- `test_missing`\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(check_specs, "SPECS", specs)
+    monkeypatch.setattr(check_specs, "CONTRACTS", contracts)
+    monkeypatch.setattr(check_specs, "defined_tests", lambda: {"test_real"})
+
+    assert check_specs.main() == 1
+    assert "unknown-test:test_missing" in capsys.readouterr().out
+
+
+def test_repository_contracts_declare_existing_guards():
+    failures = check_specs.check_contract_dir(check_specs.CONTRACTS, check_specs.defined_tests())
+
+    assert failures == []

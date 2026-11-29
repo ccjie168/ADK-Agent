@@ -21,6 +21,8 @@ REQUIRED = (
 )
 STATUS = re.compile(r"^状态:\s*(\w+)", re.MULTILINE)
 SLICE_NUMBER = re.compile(r"SLICE-(\d+)")
+CONTRACTS = ROOT / "docs" / "contracts"
+GUARD_SECTION = re.compile(r"^## 守护用例\s*$(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 # SLICE-146 introduced the reference check; earlier specs are historical records and keep their citations.
 REFERENCE_FLOOR = 146
 TEST_NAME = "test_[A-Za-z0-9_]+"
@@ -76,15 +78,38 @@ def check_dir(directory: Path, known_tests: set[str] | None = None) -> list[tupl
     return failures
 
 
+def check_contract(path: Path, known_tests: set[str]) -> list[str]:
+    match = GUARD_SECTION.search(path.read_text(encoding="utf-8"))
+    if match is None:
+        return ["missing-guards"]
+    names = set(TEST_REF.findall(match.group(1)))
+    if not names:
+        return ["no-guards"]
+    return sorted(f"unknown-test:{name}" for name in names - known_tests)
+
+
+def check_contract_dir(directory: Path, known_tests: set[str]) -> list[tuple[Path, list[str]]]:
+    failures = []
+    for path in sorted(directory.glob("*.md")):
+        if path.name == "README.md":
+            continue
+        problems = check_contract(path, known_tests)
+        if problems:
+            failures.append((path, problems))
+    return failures
+
+
 def main() -> int:
-    failures = check_dir(SPECS, defined_tests())
+    tests = defined_tests()
+    failures = check_dir(SPECS, tests)
+    failures.extend(check_contract_dir(CONTRACTS, tests))
     if failures:
         for path, problems in failures:
             print(f"[FAIL] {path.name}: {', '.join(problems)}")
         return 1
     print(
         "specs: active slices have intent, acceptance, counterexamples, threat-model, "
-        "evidence and only real test references"
+        "evidence and only real test references; contracts cite existing guard tests"
     )
     return 0
 

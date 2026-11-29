@@ -52,3 +52,8 @@
 `serve-audit --out` 启动时会用 `AuditPipeline` 按链重建已有文件，因此不能直接指向纯裸事件文件；
 它只会在启动之后容忍混入的裸行。
 读取端不做链校验，接受裸事件不会给写入者新增能力。
+
+## 守护用例
+
+- `tests/audit/test_audit_chain_canonical.py::test_record_hash_accepts_stored_event_json`
+- `tests/audit/test_pipeline.py::test_tenants_have_separate_chains`
