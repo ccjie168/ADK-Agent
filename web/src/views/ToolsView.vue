@@ -41,7 +41,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="工具目录" description="工具目录与授权关系" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 tools.read 能力，向管理员申请。</p>
     <p v-else-if="error" class="login-msg">{{ error }}</p>
     <EmptyState
       v-else-if="tools.length === 0"

@@ -74,7 +74,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="策略" description="访问策略与绑定" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 policy.read 能力，向管理员申请。</p>
     <p v-else-if="error" class="login-msg">{{ error }}</p>
     <template v-else>
       <p v-if="message" class="login-msg">{{ message }}</p>

@@ -35,7 +35,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="配额" description="配额用量与限制" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 ops.read 能力，向管理员申请。</p>
     <p v-else-if="error" class="login-msg">{{ error }}</p>
     <div v-else-if="quota" class="metric-grid">
       <div class="stat-card">

@@ -34,7 +34,7 @@ async function runImport() {
 <template>
   <div class="panel">
     <PageHeader title="导入" description="导入术语表或 Agent 清单" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 runs.read 能力，向管理员申请。</p>
     <template v-else>
       <div class="row">
         <select v-model="kind">

@@ -191,7 +191,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="模型" description="调用、别名、默认模型与提供方" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 model.read 能力，向管理员申请。</p>
     <p v-else-if="error" class="login-msg">{{ error }}</p>
     <template v-else>
       <div v-if="summary" class="metric-grid">

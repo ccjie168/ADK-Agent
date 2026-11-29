@@ -185,6 +185,28 @@ def test_seed_backfills_new_capabilities_into_builtin(tmp_path):
     assert asyncio.run(store.get("qa")) == RoleDefinition(name="qa", capabilities=("tools.read",))
 
 
+def test_business_role_is_seeded_additively(tmp_path):
+    from adk_agent import cli
+
+    store = FileRoleStore(tmp_path / "roles")
+    asyncio.run(store.add(RoleDefinition(name="admin", capabilities=("chat.run",), builtin=True)))
+    asyncio.run(store.add(RoleDefinition(name="qa", capabilities=("tools.read",))))
+
+    cli._seed_role_store(store)
+
+    business = asyncio.run(store.get("business"))
+    assert business is not None
+    assert business.builtin is True
+    assert set(business.capabilities) == {
+        "chat.run",
+        "runs.read",
+        "sessions.read",
+        "approvals.read",
+        "audit.read",
+    }
+    assert asyncio.run(store.get("qa")) == RoleDefinition(name="qa", capabilities=("tools.read",))
+
+
 def test_user_write_requires_capability(tmp_path):
     client, _, store = _client(tmp_path, roles=["operator"])
     with client:

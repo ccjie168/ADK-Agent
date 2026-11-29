@@ -16,17 +16,32 @@ export type NavSection = {
 
 export type NavGroup = {
   label: string;
+  area: "business" | "management";
   sections: NavSection[];
 };
 
 export const NAV_GROUPS: NavGroup[] = [
   {
+    label: "业务",
+    area: "business",
+    sections: [
+      {
+        items: [
+          { to: "/scenarios", label: "场景", icon: "plans", capabilities: ["runs.read"] },
+          { to: "/chat", label: "对话", icon: "chat", capabilities: ["chat.run"] },
+          { to: "/approvals", label: "审批", icon: "approvals", capabilities: ["approvals.read"] },
+          { to: "/audit", label: "记录", icon: "audit", capabilities: ["audit.read"] },
+        ],
+      },
+    ],
+  },
+  {
     label: "概览",
+    area: "management",
     sections: [
       {
         items: [
           { to: "/", label: "总览", icon: "home", capabilities: ["ops.read"] },
-          { to: "/scenarios", label: "场景", icon: "plans", capabilities: ["runs.read"] },
           { to: "/agents", label: "Agent", icon: "agent", capabilities: ["registry.read"] },
           { to: "/registry", label: "注册表", icon: "registry", capabilities: ["registry.read"] },
         ],
@@ -35,14 +50,13 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "运行",
+    area: "management",
     sections: [
       {
         items: [
           { to: "/runs", label: "运行", icon: "runs", capabilities: ["runs.read"] },
           { to: "/plans", label: "计划", icon: "plans", capabilities: ["runs.read"] },
           { to: "/sessions", label: "会话", icon: "sessions", capabilities: ["sessions.read"] },
-          { to: "/approvals", label: "审批", icon: "approvals", capabilities: ["approvals.read"] },
-          { to: "/chat", label: "聊天", icon: "chat", capabilities: ["chat.run"] },
           { to: "/ask-ai", label: "Ask AI", icon: "sparkles", capabilities: ["runs.read"] },
         ],
       },
@@ -50,6 +64,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "治理",
+    area: "management",
     sections: [
       {
         label: "访问控制",
@@ -63,7 +78,6 @@ export const NAV_GROUPS: NavGroup[] = [
       {
         label: "审计与合规",
         items: [
-          { to: "/audit", label: "审计", icon: "audit", capabilities: ["audit.read"] },
           { to: "/security", label: "安全", icon: "shield", capabilities: ["ops.read"] },
         ],
       },
@@ -83,6 +97,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "开发",
+    area: "management",
     sections: [
       {
         items: [
@@ -106,6 +121,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "设置",
+    area: "management",
     sections: [
       {
         items: [

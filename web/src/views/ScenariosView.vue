@@ -177,7 +177,7 @@ onMounted(load);
       title="场景"
       description="用业务语言挑选场景：看它解决什么问题、依赖什么系统、哪些步骤需要审批"
     />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 runs.read 能力，向管理员申请。</p>
     <p v-else-if="error" class="login-msg">{{ error }}</p>
     <p v-else-if="notice" class="login-msg">{{ notice }}</p>
     <EmptyState v-else-if="items.length === 0" description="模板随仓库发布在 templates/scenarios/">

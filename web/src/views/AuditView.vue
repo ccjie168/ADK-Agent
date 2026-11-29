@@ -49,7 +49,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="审计" description="共享审计事件" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 audit.read 能力，向管理员申请。</p>
     <p v-if="!denied && error" class="login-msg">{{ error }}</p>
     <p v-if="!denied && !error && template" class="card-meta">
       只显示模板 {{ template }} 的记录

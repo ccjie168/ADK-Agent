@@ -82,7 +82,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="用户绑定" description="用户与角色绑定" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 roles.read 能力，向管理员申请。</p>
     <template v-else>
       <p v-if="message" class="login-msg">{{ message }}</p>
       <div v-if="users.length > 0" class="table-wrap">

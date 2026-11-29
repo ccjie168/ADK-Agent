@@ -97,7 +97,7 @@ onMounted(async () => {
 <template>
   <div class="panel">
     <PageHeader title="聊天" description="与已加载的 Agent 对话" />
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 chat.run 能力，向管理员申请。</p>
     <template v-else>
       <div class="chat-log">
         <div v-for="(line, index) in log" :key="index" :class="['chat-line', line.who]">

@@ -133,7 +133,7 @@ onMounted(async () => {
     <div v-if="canCreate && !denied" class="row toolbar">
       <router-link class="btn" to="/agents/new">新建 Agent</router-link>
     </div>
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 registry.read 能力，向管理员申请。</p>
     <p v-else-if="error" class="login-msg">{{ error }}</p>
     <template v-else>
       <div v-if="isAdmin" class="row toolbar">

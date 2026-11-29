@@ -139,7 +139,7 @@ onMounted(async () => {
       <button v-if="!denied" class="secondary" @click="openCustomize">自定义首页</button>
     </PageHeader>
 
-    <p v-if="denied" class="placeholder">无访问权限</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 ops.read 能力，向管理员申请。</p>
     <template v-else>
       <section v-if="customizing" class="customize">
         <h2>首页区块</h2>
