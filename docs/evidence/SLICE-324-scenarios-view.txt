@@ -6,7 +6,7 @@ SLICE-324 场景业务视图（ADR-0048 切片 2）
       `web/src/views/ScenariosView.vue`（新）、`web/src/views/ChatView.vue`（query 预填）、
       `web/src/views/AuditView.vue`（按模板过滤）、`web/src/router/index.ts`、
       `web/src/nav.ts`、`web/src/App.vue`（侧边栏）、`web/dist/`（重建）、
-      `docs/contracts/scenarios.md`（控制台接口一节）、新增 13 条用例
+      `docs/contracts/scenarios.md`（控制台接口一节）、新增 17 条用例
 
 一、红绿说明
 
@@ -16,8 +16,8 @@ Vue 没有 `/scenarios` 路由，测试 404 或断言失败；实现后 13 条�
 二、用例
 
     $ python -m pytest tests/test_console_scenarios.py tests/test_console_vue_scenarios.py -q
-    .............                                                    [100%]
-    13 passed in 3.33s
+    .................                                                [100%]
+    17 passed in 3.39s
 
 后端：
 - `test_console_lists_scenarios_with_readiness`：模板 + 记录 + 连接器状态
@@ -29,6 +29,10 @@ Vue 没有 `/scenarios` 路由，测试 404 或断言失败；实现后 13 条�
 - `test_console_instantiate_unknown_scenario`：未知模板 404 `scenario_not_found`
 - `test_console_instantiate_tenant_check`：publisher 不能替别的租户实例化（403），
   自己租户可以
+- `test_console_lists_ready_connectors`：已启用连接器显示 `ready`
+- `test_console_scenarios_reject_unsafe_tenant`：非法租户 400 `unsafe_tenant`
+- `test_console_scenarios_admin_tenant_scope`：管理员按租户查看
+- `test_console_instantiate_rejects_invalid_json`：非空非法 JSON 400 `invalid_request`
 
 前端（源码检查，仓库没有 Vitest）：
 - `test_scenarios_view_fetches_and_gates`：`/api/scenarios`、`runs.read`、
@@ -85,7 +89,24 @@ Vue 没有 `/scenarios` 路由，测试 404 或断言失败；实现后 13 条�
 - 所有操作是带文字的 `<button>`，没有纯图标按钮；导航项有 `NavIcon` + 文字。
 - 390px 视口无横向溢出（截图）；按钮与表单沿用既有触控尺寸。
 
-六、门禁
+六、首轮验证修正（REJECT 后）
+
+首轮独立验证 REJECT（两个阻塞项），修正：
+
+- **B1** `GET /api/scenarios` 没校验 `tenant`，非法租户让 `safe_join` 抛
+  `UnsafePath` → 500。现在与 `/api/registry` 一致：非安全名字直接 400
+  `unsafe_tenant`（`test_console_scenarios_reject_unsafe_tenant`）。
+- **B2** 就绪状态只认 `list_all`，HTTP 连接器存储（`--registry-url`）没有该方法，
+  导致服务化部署下永远显示「未登记」。现在用 `connectors.list(target)`（文件、
+  Postgres、HTTP 都实现），（`test_console_lists_ready_connectors`）。
+- **N1** 非空但非法的 JSON 请求体曾被当成空体并真的安装。现在非空非法体 400
+  `invalid_request`（`test_console_instantiate_rejects_invalid_json`）。
+- **N2** 补偿自身失败曾被映射成 400 `scenario_invalid`。新增
+  `ScenarioRollbackError`，控制台映射 503 `scenario_instantiate_failed`。
+- **N3** 补了 `ready` 与管理员跨租户查看的用例；审计页的过滤提示移到空态之前，
+  过滤后 0 条也能看到「只显示模板 X 的记录」。
+
+七、门禁
 
     $ python scripts/check.py --full
     [PASS] format
@@ -100,7 +121,7 @@ Vue 没有 `/scenarios` 路由，测试 404 或断言失败；实现后 13 条�
     ALL PASS
 
     $ python -m pytest -q
-    2576 passed, 106 skipped
+    2580 passed, 106 skipped
 
 七、限制
 
@@ -110,6 +131,7 @@ Vue 没有 `/scenarios` 路由，测试 404 或断言失败；实现后 13 条�
   事件；更早的记录要靠审计服务的查询接口。
 - 没有场景详情页与安装历史；记录只有最新一次（按 `(tenant, 模板, 版本)`）。
 - 模板目录坏时列表整体失败（fail-closed），不逐文件跳过。
+- 连接器存储读取失败时静默降级为全部 `missing`（记日志），列表不失败。
 - 控制台的「重新安装」复用同一记录键，第二次点击直接返回已有记录（幂等）。
 
 八、范围外

@@ -89,6 +89,51 @@ def test_console_lists_scenarios_with_readiness(tmp_path):
     assert scenarios["contract-review"]["connectors"][0]["state"] == "missing"
 
 
+def test_console_lists_ready_connectors(tmp_path):
+    connectors = FileConnectorStore(tmp_path / "connectors")
+    import asyncio
+
+    asyncio.run(connectors.add(_placeholder(enabled=True)))
+    with TestClient(_app(tmp_path, connectors=connectors)) as client:
+        response = client.get("/api/scenarios", headers=AUTH)
+
+    scenarios = {item["id"]: item for item in response.json()["scenarios"]}
+    assert scenarios["support-ticket"]["connectors"][0]["state"] == "ready"
+
+
+def test_console_scenarios_reject_unsafe_tenant(tmp_path):
+    with TestClient(_app(tmp_path)) as client:
+        response = client.get("/api/scenarios?tenant=..%2Fetc", headers=AUTH)
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "unsafe_tenant"}
+
+
+def test_console_scenarios_admin_tenant_scope(tmp_path):
+    with TestClient(_app(tmp_path)) as client:
+        response = client.get("/api/scenarios?tenant=other", headers=AUTH)
+
+    assert response.status_code == 200
+    assert {item["id"] for item in response.json()["scenarios"]} == {
+        "support-ticket",
+        "contract-review",
+    }
+    assert all(item["instantiated_at"] is None for item in response.json()["scenarios"])
+
+
+@needs_crypto
+def test_console_instantiate_rejects_invalid_json(tmp_path):
+    with TestClient(_app(tmp_path, key=_key())) as client:
+        response = client.post(
+            "/api/scenarios/support-ticket/instantiate",
+            content=b"not json",
+            headers={**AUTH, "Content-Type": "application/json"},
+        )
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "invalid_request"}
+
+
 def test_console_scenarios_not_configured(tmp_path):
     with TestClient(_app(tmp_path, scenarios=False)) as client:
         listed = client.get("/api/scenarios", headers=AUTH)

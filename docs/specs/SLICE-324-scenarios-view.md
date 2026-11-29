@@ -36,6 +36,10 @@
 - [ ] 连接器冲突映射 409 -> `test_console_instantiate_conflict`
 - [ ] 未知模板 404 -> `test_console_instantiate_unknown_scenario`
 - [ ] 跨租户实例化需管理员 -> `test_console_instantiate_tenant_check`
+- [ ] 已启用连接器显示 `ready` -> `test_console_lists_ready_connectors`
+- [ ] 非法租户 400 而不是 500 -> `test_console_scenarios_reject_unsafe_tenant`
+- [ ] 管理员可按租户查看 -> `test_console_scenarios_admin_tenant_scope`
+- [ ] 非法 JSON 请求体 400 -> `test_console_instantiate_rejects_invalid_json`
 - [ ] Vue 视图拉取 `/api/scenarios` 并按能力显示按钮 -> `test_scenarios_view_fetches_and_gates`
 - [ ] 路由与导航包含 `/scenarios` -> `test_scenarios_route_and_nav`
 - [ ] 试运行跳转带 agent 与示例输入 -> `test_scenarios_view_run_links_to_chat`

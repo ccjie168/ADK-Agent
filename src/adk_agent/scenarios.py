@@ -49,6 +49,10 @@ class ScenarioInstantiateConflict(ScenarioError):
     pass
 
 
+class ScenarioRollbackError(ScenarioError):
+    """Instantiation failed and its compensation failed too."""
+
+
 class ScenarioTemplate(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -284,7 +288,7 @@ async def instantiate(
         try:
             await compensate()
         except Exception as rollback_exc:
-            raise ScenarioError(
+            raise ScenarioRollbackError(
                 f"instantiation failed ({type(exc).__name__}) and the rollback also failed"
             ) from rollback_exc
         raise
@@ -297,6 +301,7 @@ __all__ = [
     "ScenarioError",
     "ScenarioInstantiateConflict",
     "ScenarioNotFound",
+    "ScenarioRollbackError",
     "ScenarioTemplate",
     "instantiate",
     "instantiation_event",

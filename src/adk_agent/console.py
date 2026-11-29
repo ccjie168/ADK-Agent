@@ -4775,6 +4775,8 @@ def build_console_app(
         target = tenant or caller.tenant
         if tenant and tenant != caller.tenant and "admin" not in caller.roles:
             return JSONResponse({"error": "tenant_forbidden"}, status_code=403)
+        if not _SAFE_NAME.fullmatch(target):
+            return JSONResponse({"error": "unsafe_tenant"}, status_code=400)
         try:
             templates = load_templates(scenario_templates)
             records = await scenarios.list(target)
@@ -4785,9 +4787,9 @@ def build_console_app(
             logger.exception("scenario record read failed for tenant=%s", target)
             return JSONResponse({"error": "scenario_store_unavailable"}, status_code=503)
         specs: dict[str, Any] = {}
-        if connectors is not None and hasattr(connectors, "list_all"):
+        if connectors is not None:
             try:
-                specs = {spec.connector_id: spec for spec in await connectors.list_all()}
+                specs = {spec.connector_id: spec for spec in await connectors.list(target)}
             except Exception:  # noqa: BLE001
                 logger.exception("connector readiness read failed")
         recorded = {(record.template_id, record.template_version): record for record in records}
@@ -4847,6 +4849,7 @@ def build_console_app(
             ScenarioError,
             ScenarioInstantiateConflict,
             ScenarioNotFound,
+            ScenarioRollbackError,
             instantiate,
             load_template,
         )
@@ -4865,9 +4868,13 @@ def build_console_app(
             return JSONResponse({"error": "connectors_not_configured"}, status_code=404)
         if terminology is None:
             return JSONResponse({"error": "terminology_not_configured"}, status_code=404)
-        try:
-            body = await request.json()
-        except ValueError:
+        raw = await request.body()
+        if raw.strip():
+            try:
+                body = json.loads(raw)
+            except ValueError:
+                return JSONResponse({"error": "invalid_request"}, status_code=400)
+        else:
             body = {}
         if not isinstance(body, dict):
             return JSONResponse({"error": "invalid_request"}, status_code=400)
@@ -4906,6 +4913,9 @@ def build_console_app(
             return JSONResponse({"error": "connector_conflict"}, status_code=409)
         except RegistryConflict:
             return JSONResponse({"error": "registry_conflict"}, status_code=409)
+        except ScenarioRollbackError:
+            logger.exception("scenario rollback failed for tenant=%s", target)
+            return JSONResponse({"error": "scenario_instantiate_failed"}, status_code=503)
         except ScenarioStoreUnavailable:
             logger.exception("scenario record write failed for tenant=%s", target)
             return JSONResponse({"error": "scenario_store_unavailable"}, status_code=503)

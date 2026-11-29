@@ -121,14 +121,17 @@ version)`：
   `connectors`（`connector_id`/`kind`/`state`）、`examples`、`instantiated_at`
   （未实例化为 null）、`approvals`。
 - 连接器 `state`：`ready`（同名连接器已启用）、`pending`（占位存在但未启用）、
-  `missing`（未登记）。
+  `missing`（未登记）。就绪信息取自 `connectors.list(target)`，文件、Postgres 与
+  HTTP（`--registry-url`）连接器存储一致。
+- 非法 `tenant`（不符合安全名字）返回 400 `unsafe_tenant`，与 `/api/registry` 一致。
 - 未配置 404 `scenarios_not_configured`；模板目录坏 400 `scenario_invalid`；
   记录不可读 503 `scenario_store_unavailable`。
 
 ### POST /api/scenarios/{id}/instantiate
 
 - 能力：`registry.compose`（publisher 与 admin）。
-- 请求体可带 `{"tenant": "..."}`；缺省为调用方租户，跨租户需 admin。
+- 请求体可带 `{"tenant": "..."}`；缺省为调用方租户，跨租户需 admin。空体按 `{}`
+  处理；非空但不是合法 JSON 返回 400 `invalid_request`。
 - 使用控制台的 `--compose-key`/`--compose-key-id` 与构建密钥；浏览器不接触私钥。
 - 成功返回实例化记录 JSON，并写一条 `scenario.instantiated` 审计。
 - 错误码：`scenarios_not_configured`/`registry_not_configured`/`compose_not_configured`/
