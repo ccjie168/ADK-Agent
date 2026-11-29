@@ -2,7 +2,7 @@
 
 更新日期: 2026-11-29
 分支: master（工作区干净，只留本地工具目录未跟踪）
-最新提交: `2490de9` feat: add a loopback demo console and human error copy (SLICE-327) (#401)
+最新提交: `14c498b` feat: split business and management navigation (SLICE-328) (#404)
 状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）。
 
 ## 本次暂停交接
@@ -985,11 +985,21 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         证据 `docs/evidence/SLICE-327-demo.txt`。
         后续项：演示对话是固定文本模拟；wheel 打包只有配置级校验，未构建产物验证；
         `tests/test_demo.py` 第 64 行的 allowlist 实际非必需（复核 S 级，未阻断）。
+      - SLICE-328 导航分区与只读 business 角色（ADR-0050 切片 3）~~已合并 `14c498b`~~（#404）：
+        内置 `business` 恰好五项只读能力（`chat.run`、`runs.read`、`sessions.read`、
+        `approvals.read`、`audit.read`），启动种子对已有 store 只增不减；侧栏分「业务」
+        （场景/对话/审批/记录）与「管理」两区；26 个视图的无权限占位改为「需要 <能力>
+        能力，向管理员申请」。用户确认更新了内置角色集合断言。6 条用例。**两轮验证**
+        （首轮 REJECT：business 会看到只有子标题的空治理组、契约把总览写成业务区入口；
+        二轮 PASS，N 仅涉及测试解析器健壮性）。门禁 2621/106。
+        证据 `docs/evidence/SLICE-328-business-nav.txt`。
+      - **ADR-0050（业务化控制台）三个切片全部交付**：场景向导、演示模式、导航与
+        business 角色。
       - ADR-0051（业务化控制台：总览、我的任务、审批人话化、移动端）已确认
-        （2026-11-29），实现排在 0050-3 之后。
+        （2026-11-29），先于 ADR-0052 实现。
       - ADR-0052（安全测试补齐：鉴权矩阵、前端扫描、Agent 对抗性回归、被动 DAST、
-        平台扫描）已确认（2026-11-29），实现排在 ADR-0050 与 ADR-0051 之后。
-        下一步：0050-3（导航业务/管理分区与只读 `business` 角色）。
+        平台扫描）已确认（2026-11-29），实现排在 ADR-0051 之后。
+        下一步：0051-1（总览待办与我的任务）。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
