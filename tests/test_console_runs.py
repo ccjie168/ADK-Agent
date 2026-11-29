@@ -59,6 +59,12 @@ def test_runs_group_by_run_id():
     assert run["cost_usd"] == 0.002
 
 
+def test_run_summary_includes_subject():
+    [summary] = _summarize_runs([_event("r1", at=_START)], 50)
+
+    assert summary["subject"] == "console_user"
+
+
 def test_runs_limit_is_clamped():
     events = [_event(f"r{index}", at=_START + timedelta(seconds=index)) for index in range(3)]
 

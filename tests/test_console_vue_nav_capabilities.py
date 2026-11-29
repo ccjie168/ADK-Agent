@@ -13,7 +13,7 @@ def _app() -> str:
 
 
 ENTRIES = (
-    ("/", "ops.read"),
+    ("/", "runs.read"),
     ("/agents", "registry.read"),
     ("/registry", "registry.read"),
     ("/runs", "runs.read"),

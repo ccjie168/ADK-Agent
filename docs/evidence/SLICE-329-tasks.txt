@@ -1,0 +1,76 @@
+SLICE-329 总览待办与我的任务（ADR-0051 切片 1）
+
+日期: 2026-11-29
+范围: `web/src/views/OverviewView.vue`（业务待办分支）、新增
+      `web/src/views/TasksView.vue` 与 `/tasks` 路由、`nav.ts`/`App.vue` 业务区入口、
+      `console.py` 运行摘要新增 `subject`、`docs/contracts/console.md`、
+      `web/dist/`（重建）、新增 7 条用例。
+
+一、红绿说明
+
+先写 spec、契约与用例。实现前 `/` 对业务角色只显示「无访问权限」，没有 `/tasks`，
+运行摘要也没有 `subject`；7 条用例红。实现后转绿。
+
+二、用例
+
+    $ python -m pytest tests/test_console_vue_tasks.py \
+        tests/test_console_vue_business_nav.py tests/test_console_vue_shell.py \
+        tests/test_console_vue_command_palette.py tests/test_console_vue_home.py \
+        tests/test_console_vue_security.py tests/test_console_runs.py -q
+    45 passed in 1.84s
+
+新增：
+
+- `test_business_overview_builds_todo_from_existing_apis`：业务总览用
+  `/api/approvals`、`/api/scenarios`、`/api/runs?limit=50` 组装「待我审批 / 未就绪场景 /
+  最近失败」
+- `test_business_overview_survives_partial_failure`：三个来源各有错误态，单个失败只显示
+  固定提示
+- `test_tasks_view_maps_status_words`：四种业务状态词、未知状态归入进行中、只列当前
+  主体的运行
+- `test_tasks_view_folds_technical_details`：run id 与 trace id 在 `<details>` 里
+- `test_business_area_has_overview_and_tasks`：业务区含总览与我的任务，均只需
+  `runs.read`
+- `test_tasks_dist_built`：重建产物含「我的任务」「等待审批」与 `/tasks`
+- `test_run_summary_includes_subject`：`/api/runs` 摘要新增主体字段
+
+三、实现要点
+
+- 没有 `ops.read` 但有 `runs.read` 的主体，`/` 走业务待办分支；三个来源分别
+  try/catch，失败只影响本区块。有 `ops.read` 的主体仍是原运维总览。
+- `/tasks` 合并待审批请求与当前主体的运行；状态映射固定，技术字段折叠。
+- `_summarize_runs` 追加 `subject`（取最后一条事件的主体），契约同步；这是加字段，
+  既有字段与能力检查不变。
+- 导航业务区新增总览与我的任务；管理区「概览」只剩 Agent 与注册表，避免总览重复。
+
+四、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2628 passed, 106 skipped
+
+`--fast` 同样是 ALL PASS（2628 / 106）。
+
+五、限制
+
+- 「我的任务」的运行按主体过滤；待审批列表沿用 `/api/approvals` 的租户范围，审批人
+  会看到同租户全部待审批，这是审批角色的预期。
+- 任务详情仍是列表内的折叠信息，没有独立详情路由。
+- 业务总览依赖三个已有接口，任一未配置时显示固定提示，不提供配置入口。
+
+六、范围外
+
+- 0051-2 审批四行摘要与拒绝原因必填。
+- 0051-3 移动端底部导航与截图。
+- 后端任务聚合服务。

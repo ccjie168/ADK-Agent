@@ -106,8 +106,14 @@ onBeforeUnmount(() => {
           auth.hasCapability('chat.run') ||
           auth.hasCapability('approvals.read') ||
           auth.hasCapability('audit.read')" class="nav-group">
+          <router-link v-if="auth.hasCapability('runs.read')" to="/" class="nav-item" @click="closeNav">
+            <NavIcon name="home" /><span>总览</span>
+          </router-link>
           <router-link v-if="auth.hasCapability('runs.read')" to="/scenarios" class="nav-item" @click="closeNav">
             <NavIcon name="plans" /><span>场景</span>
+          </router-link>
+          <router-link v-if="auth.hasCapability('runs.read')" to="/tasks" class="nav-item" @click="closeNav">
+            <NavIcon name="runs" /><span>我的任务</span>
           </router-link>
           <router-link v-if="auth.hasCapability('chat.run')" to="/chat" class="nav-item" @click="closeNav">
             <NavIcon name="chat" /><span>对话</span>
@@ -120,12 +126,8 @@ onBeforeUnmount(() => {
           </router-link>
         </div>
         <div class="nav-area-label">管理</div>
-        <div v-if="auth.hasCapability('ops.read') ||
-          auth.hasCapability('registry.read')" class="nav-group">
+        <div v-if="auth.hasCapability('registry.read')" class="nav-group">
           <div class="nav-group-label">概览</div>
-          <router-link v-if="auth.hasCapability('ops.read')" to="/" class="nav-item" @click="closeNav">
-            <NavIcon name="home" /><span>总览</span>
-          </router-link>
           <router-link v-if="auth.hasCapability('registry.read')" to="/agents" class="nav-item" @click="closeNav">
             <NavIcon name="agent" /><span>Agent</span>
           </router-link>
