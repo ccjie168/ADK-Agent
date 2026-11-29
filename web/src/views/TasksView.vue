@@ -109,12 +109,13 @@ onMounted(async () => {
       无访问权限：需要 runs.read 能力，向管理员申请。
     </p>
     <p v-else-if="loading" class="placeholder">加载中…</p>
-    <p v-else-if="runsError && approvalsError" class="login-msg">{{ runsError }}</p>
-    <EmptyState v-else-if="tasks.length === 0" description="有新任务时会出现在这里">
+    <template v-else>
+    <p v-if="runsError" class="login-msg">{{ runsError }}</p>
+    <p v-if="approvalsError" class="login-msg">{{ approvalsError }}</p>
+    <EmptyState v-if="tasks.length === 0" description="有新任务时会出现在这里">
       还没有任务
     </EmptyState>
     <div v-else class="task-list">
-      <p v-if="approvalsError" class="login-msg">{{ approvalsError }}</p>
       <article v-for="task in tasks" :key="task.key" class="task-card">
         <header class="task-head">
           <h3>{{ task.title }}</h3>
@@ -129,6 +130,7 @@ onMounted(async () => {
         </details>
       </article>
     </div>
+    </template>
   </div>
 </template>
 
