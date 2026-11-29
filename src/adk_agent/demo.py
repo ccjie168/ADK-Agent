@@ -276,7 +276,6 @@ def summary(root: Path, port: int, host: str = "127.0.0.1") -> dict[str, Any]:
     return {
         "dir": str(root),
         "url": f"http://{shown}:{port}/",
-        "token": _DEMO_SECRET,
         "steps": [
             "打开上面的地址，登录框里填 demo-token",
             "进入「场景」点「开始使用」：场景与演示密钥都已备好",

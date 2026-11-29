@@ -34,9 +34,9 @@ def test_demo_prepares_and_prints_steps(tmp_path, capsys, no_kek):
 
     info = json.loads(capsys.readouterr().out)
     assert info["url"] == "http://127.0.0.1:8123/"
-    assert info["token"] == "demo-token"
     assert len(info["steps"]) == 3
     assert "开始使用" in "".join(info["steps"])
+    assert "demo-token" in "".join(info["steps"])
     assert (root / "scenarios").is_dir()
     assert (root / "templates" / "support-ticket.json").is_file()
 
@@ -133,7 +133,7 @@ def test_demo_console_lists_installed_scenarios(tmp_path, no_kek):
 
     app = build_console_app(
         demo_agents(),
-        auth_token="secret",
+        auth_token="secret",  # pragma: allowlist secret
         roles=["admin"],
         registry=FileAgentRegistry(root / "registry"),
         artifact_store=FileArtifactStore(root / "artifacts"),
@@ -146,7 +146,7 @@ def test_demo_console_lists_installed_scenarios(tmp_path, no_kek):
         audit_sink=JsonlAuditSink(root / "audit.jsonl"),
         audit_query=FileAuditQuery(root / "audit.jsonl"),
     )
-    headers = {"Authorization": "Bearer secret"}
+    headers = {"Authorization": "Bearer secret"}  # pragma: allowlist secret
     with TestClient(app) as client:
         payload = client.get("/api/scenarios", headers=headers).json()
         events = client.get("/api/audit?limit=100", headers=headers).json()

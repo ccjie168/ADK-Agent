@@ -59,7 +59,7 @@ SLICE-327 演示模式与人话错误（ADR-0050 切片 2）
     $ PYTHONIOENCODING=utf-8 python -m adk_agent demo \
         --dir C:/Users/Jie/AppData/Local/Temp/u327-demo-2 --port 8000 --no-serve
     {"dir": "C:\\Users\\Jie\\AppData\\Local\\Temp\\u327-demo-2",
-     "url": "http://127.0.0.1:8000/", "token": "demo-token",
+     "url": "http://127.0.0.1:8000/",
      "steps": ["打开上面的地址，登录框里填 demo-token",
                "进入「场景」点「开始使用」：场景与演示密钥都已备好",
                "点「开始对话」试运行；审批与记录在「审批」「查看记录」里"]}
@@ -126,6 +126,10 @@ SLICE-327 演示模式与人话错误（ADR-0050 切片 2）
 - 修 S1 时首轮直接把 `google.adk.models` 导进 `demo.py`，触发 ADK 隔离墙（3 条
   `test_adk_boundary`/`test_adk_sealed` 失败）。已改为从 `adapters.adk` 重新导出
   `BaseLlm`/`LlmRequest`/`LlmResponse`，墙与定向用例恢复全绿。
+- 修完后 CI 抓到两处：CodeQL high 认为 `cli.py` 把令牌变量放进 JSON 打印是明文
+  记录敏感数据，已从输出里去掉 `token` 字段（令牌仍写在步骤文案里）；secrets 在
+  `tests/test_demo.py` 命中 1 处，给两行测试用固定凭据加了
+  `pragma: allowlist secret`。
 
 七、限制
 
