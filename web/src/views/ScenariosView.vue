@@ -51,6 +51,10 @@ const notice = ref("");
 const busy = ref("");
 const denied = computed(() => !auth.hasCapability("runs.read"));
 const canInstantiate = computed(() => auth.hasCapability("registry.compose"));
+const activeId = ref("");
+const secret = ref("");
+const provisioning = ref(false);
+const active = computed(() => items.value.find((item) => item.id === activeId.value) ?? null);
 
 function approvalSteps(item: ScenarioItem): ScenarioStep[] {
   return item.steps.filter((step) => step.approval);
@@ -85,6 +89,45 @@ async function instantiate(item: ScenarioItem) {
     notice.value = "实例化失败：网络错误";
   } finally {
     busy.value = "";
+  }
+}
+
+function toggleWizard(item: ScenarioItem) {
+  activeId.value = activeId.value === item.id ? "" : item.id;
+  secret.value = "";
+}
+
+function allReady(item: ScenarioItem): boolean {
+  return item.connectors.every((connector) => connector.state === "ready");
+}
+
+async function provision(item: ScenarioItem) {
+  const value = secret.value.trim();
+  if (!value) {
+    notice.value = "先粘贴外部系统的密钥";
+    return;
+  }
+  provisioning.value = true;
+  notice.value = "";
+  try {
+    for (const connector of item.connectors) {
+      const response = await apiFetch(
+        `/api/scenarios/${encodeURIComponent(item.id)}/connectors/${encodeURIComponent(connector.connector_id)}/provision`,
+        { method: "POST", body: JSON.stringify({ secret: value }) },
+      );
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        notice.value = `密钥保存失败：${data.error ?? response.status}`;
+        return;
+      }
+    }
+    secret.value = "";
+    notice.value = `${item.title} 已就绪`;
+    await load();
+  } catch {
+    notice.value = "密钥保存失败：网络错误";
+  } finally {
+    provisioning.value = false;
   }
 }
 
@@ -151,19 +194,90 @@ onMounted(load);
           已安装于 {{ item.instantiated_at }}
         </p>
         <div class="row">
-          <button @click="tryRun(item)">试运行</button>
-          <button v-if="auth.hasCapability('audit.read')" @click="records(item)">查看记录</button>
           <button
             v-if="canInstantiate"
             class="primary"
             data-capability="registry.compose"
-            :disabled="busy === item.id"
-            @click="instantiate(item)"
+            @click="toggleWizard(item)"
           >
-            {{ item.instantiated_at ? "重新安装" : "一键安装" }}
+            {{ activeId === item.id ? "收起" : "开始使用" }}
           </button>
+          <button @click="tryRun(item)">试运行</button>
+          <button v-if="auth.hasCapability('audit.read')" @click="records(item)">查看记录</button>
         </div>
+        <section v-if="activeId === item.id && active" class="scenario-wizard">
+          <h4>开始使用 {{ item.title }}</h4>
+          <ol>
+            <li :data-step="item.instantiated_at ? 'done' : 'todo'">
+              <strong>1. 安装</strong>
+              <span v-if="item.instantiated_at">已安装</span>
+              <button
+                v-else
+                class="primary"
+                data-capability="registry.compose"
+                :disabled="busy === item.id"
+                @click="instantiate(item)"
+              >
+                一键安装
+              </button>
+            </li>
+            <li :data-step="allReady(item) ? 'done' : 'todo'">
+              <strong>2. 填密钥</strong>
+              <span v-if="allReady(item)">外部系统已就绪</span>
+              <template v-else>
+                <input
+                  v-model="secret"
+                  type="password"
+                  autocomplete="off"
+                  placeholder="粘贴外部系统的密钥"
+                  aria-label="外部系统密钥"
+                  :disabled="!item.instantiated_at || provisioning"
+                />
+                <button
+                  class="primary"
+                  data-capability="registry.compose"
+                  :disabled="!item.instantiated_at || provisioning"
+                  @click="provision(item)"
+                >
+                  保存密钥
+                </button>
+              </template>
+            </li>
+            <li :data-step="item.instantiated_at ? 'todo' : 'blocked'">
+              <strong>3. 试运行</strong>
+              <button :disabled="!item.instantiated_at" @click="tryRun(item)">开始对话</button>
+            </li>
+          </ol>
+        </section>
       </article>
     </div>
   </div>
 </template>
+
+<style scoped>
+.scenario-wizard {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border, #e5e5e5);
+}
+
+.scenario-wizard ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.scenario-wizard li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.scenario-wizard li[data-step="done"] strong::after {
+  content: " ✓";
+  color: var(--accent, #c2410c);
+}
+</style>

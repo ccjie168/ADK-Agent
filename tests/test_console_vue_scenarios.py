@@ -68,3 +68,29 @@ def test_scenarios_dist_built():
     bundled = "\n".join(path.read_text(encoding="utf-8") for path in assets)
     assert "一键安装" in bundled
     assert "/scenarios" in bundled
+
+
+def test_scenarios_view_has_three_step_wizard():
+    src = _read("src", "views", "ScenariosView.vue")
+
+    for token in ("开始使用", "1. 安装", "2. 填密钥", "3. 试运行", "保存密钥", "scenario-wizard"):
+        assert token in src, token
+    assert 'data-capability="registry.compose"' in src
+
+
+def test_scenarios_view_calls_provision():
+    src = _read("src", "views", "ScenariosView.vue")
+
+    assert "/provision" in src
+    assert "secret" in src
+    assert 'type="password"' in src
+    assert "await load()" in src
+
+
+def test_scenarios_wizard_dist_built():
+    assets = list((_WEB / "dist" / "assets").glob("*.js"))
+    assert assets
+    bundled = "\n".join(path.read_text(encoding="utf-8") for path in assets)
+    assert "开始使用" in bundled
+    assert "保存密钥" in bundled
+    assert "/provision" in bundled
