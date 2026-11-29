@@ -173,7 +173,9 @@ version)`：
   `scenario_not_found`。
 - 服务端用控制台的密钥后端（`ADK_SECRET_KEKS`/Vault）加密写入绑定（AAD 与
   `credentials register --secret-stdin` 相同），再调连接器存储的 `enable`：
-  - 已有同引用绑定：替换密文（轮换）；绑定指向别的引用：409 `credential_conflict`。
+  - 已有同引用绑定：替换密文（轮换）；绑定指向别的引用：409 `credential_conflict`；
+    绑定已被运维停用：409 `credential_disabled`（不静默重新启用，重新启用是运维动作）。
+  - 模板引用的租户段不安全（`safe_join` 拒绝）时 400 `invalid_connector`。
   - 连接器已启用：`enable` 原样返回。
   - 密钥后端缺失或非法：503 `secret_backend_unavailable`；凭据存储不可读：
     503 `credential_store_unavailable`。**绑定写失败时不启用连接器**，重试只补缺的那步。

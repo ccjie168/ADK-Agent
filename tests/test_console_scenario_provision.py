@@ -260,3 +260,96 @@ def test_provision_does_not_enable_when_binding_fails(tmp_path, monkeypatch):
     assert response.json() == {"error": "credential_store_unavailable"}
     spec = asyncio.run(connectors.get("ticket-system"))
     assert spec is not None and spec.enabled is False
+
+
+@needs_crypto
+def test_provision_accepts_the_boundary_length(tmp_path, monkeypatch):
+    _kek(monkeypatch)
+    _seed_placeholder(tmp_path)
+    with TestClient(_app(tmp_path)) as client:
+        at_limit = client.post(
+            "/api/scenarios/support-ticket/connectors/ticket-system/provision",
+            json={"secret": "x" * 4096},
+            headers=AUTH,
+        )
+        over_limit = client.post(
+            "/api/scenarios/support-ticket/connectors/ticket-system/provision",
+            json={"secret": "x" * 4097},
+            headers=AUTH,
+        )
+        missing = client.post(
+            "/api/scenarios/support-ticket/connectors/ticket-system/provision",
+            json={},
+            headers=AUTH,
+        )
+
+    assert at_limit.status_code == 200
+    assert over_limit.status_code == 400
+    assert over_limit.json() == {"error": "invalid_request"}
+    assert missing.status_code == 400
+
+
+@needs_crypto
+def test_provision_does_not_reenable_a_disabled_binding(tmp_path, monkeypatch):
+    _kek(monkeypatch)
+    _seed_placeholder(tmp_path)
+    store = FileCredentialStore(tmp_path / "credentials")
+
+    async def seed():
+        from datetime import datetime, timezone
+
+        from adk_agent.core import CredentialBinding
+
+        await store.add(
+            CredentialBinding(
+                credential_id="ticket-system-token",
+                tenant="local",
+                secret_ref="secret://local/ticket-system-token",  # pragma: allowlist secret
+                created_by="ops",
+                created_at=datetime.now(timezone.utc),
+                enabled=False,
+            )
+        )
+
+    asyncio.run(seed())
+    with TestClient(_app(tmp_path)) as client:
+        response = client.post(
+            "/api/scenarios/support-ticket/connectors/ticket-system/provision",
+            json={"secret": "x"},
+            headers=AUTH,
+        )
+
+    assert response.status_code == 409
+    assert response.json() == {"error": "credential_disabled"}
+    spec = asyncio.run(FileConnectorStore(tmp_path / "connectors").get("ticket-system"))
+    assert spec is not None and spec.enabled is False
+    binding = asyncio.run(store.get("local", "ticket-system-token"))
+    assert binding is not None and binding.enabled is False
+
+
+@needs_crypto
+def test_provision_rejects_an_unsafe_reference(tmp_path, monkeypatch):
+    _kek(monkeypatch)
+    raw = json.loads((_TEMPLATES / "support-ticket.json").read_text(encoding="utf-8"))
+    raw["connectors"][0]["auth_ref"] = "secret://../evil"
+    templates = tmp_path / "templates"
+    templates.mkdir()
+    (templates / "support-ticket.json").write_text(json.dumps(raw), encoding="utf-8")
+    app = build_console_app(
+        {"probe": LlmAgent(name="probe", model="gemini-2.5-pro", instruction="x")},
+        auth_token="secret",
+        roles=["admin"],
+        connectors=FileConnectorStore(tmp_path / "connectors"),
+        credentials=FileCredentialStore(tmp_path / "credentials"),
+        scenarios=FileScenarioStore(tmp_path / "scenarios"),
+        scenario_templates=str(templates),
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/scenarios/support-ticket/connectors/ticket-system/provision",
+            json={"secret": "x"},
+            headers=AUTH,
+        )
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "invalid_connector"}

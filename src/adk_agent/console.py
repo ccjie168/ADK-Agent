@@ -5020,10 +5020,16 @@ def build_console_app(
                 )
             elif existing.secret_ref != declaration.auth_ref:
                 return JSONResponse({"error": "credential_conflict"}, status_code=409)
+            elif not existing.enabled:
+                # An operator disabled this binding; re-enabling it is theirs to do.
+                return JSONResponse({"error": "credential_disabled"}, status_code=409)
             else:
                 await credentials.replace_wrapped(ref_tenant, ref_name, wrapped, key_id)
         except CredentialConflict:
             return JSONResponse({"error": "credential_conflict"}, status_code=409)
+        except ValueError:
+            # An unsafe tenant segment from the template (safe_join rejects it).
+            return JSONResponse({"error": "invalid_connector"}, status_code=400)
         except CredentialStoreError:
             logger.exception("scenario provision: credential store failed")
             return JSONResponse({"error": "credential_store_unavailable"}, status_code=503)

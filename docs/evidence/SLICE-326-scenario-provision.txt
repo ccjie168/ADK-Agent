@@ -3,8 +3,8 @@ SLICE-326 场景向导与连接器一键配置（ADR-0050 切片 1）
 日期: 2026-11-29
 范围: `console.py`（`POST /api/scenarios/{id}/connectors/{connector_id}/provision`）、
       `web/src/views/ScenariosView.vue`（三步向导）、`web/dist/`（重建）、
-      `docs/contracts/scenarios.md`（provision 一节）、新增 11 条用例
-      （8 后端 + 3 前端源码/产物检查）
+      `docs/contracts/scenarios.md`（provision 一节）、新增 14 条用例
+      （11 后端 + 3 前端源码/产物检查）
 
 一、红绿说明
 
@@ -17,7 +17,7 @@ SLICE-326 场景向导与连接器一键配置（ADR-0050 切片 1）
         tests/test_console_vue_scenarios.py tests/test_console_scenarios.py \
         tests/test_scenarios.py -q
     .................................................................. [100%]
-    66 passed in 3.98s
+    69 passed in 4.34s
 
 新增：
 
@@ -32,6 +32,11 @@ SLICE-326 场景向导与连接器一键配置（ADR-0050 切片 1）
   `secret_backend_unavailable`
 - `test_provision_does_not_enable_when_binding_fails`：凭据写失败返回 503 且连接器
   仍是禁用状态（先写绑定、后启用的顺序被用例锁住）
+- `test_provision_accepts_the_boundary_length`：4096 通过、4097 与缺字段 400
+- `test_provision_does_not_reenable_a_disabled_binding`：被运维停用的绑定返回 409
+  `credential_disabled`，连接器保持禁用
+- `test_provision_rejects_an_unsafe_reference`：模板引用租户段越界时 400
+  `invalid_connector`
 - `test_scenarios_view_has_three_step_wizard`：视图含「开始使用 / 1. 安装 / 2. 填密钥 /
   3. 试运行」与能力门控
 - `test_scenarios_view_calls_provision`：密码输入框、`/provision` 调用、成功后刷新
@@ -79,13 +84,28 @@ SLICE-326 场景向导与连接器一键配置（ADR-0050 切片 1）
     ALL PASS
 
     $ python -m pytest -q
-    2603 passed, 106 skipped
+    2606 passed, 106 skipped
 
 首轮门禁失败三处：导入顺序（lint）、一个文件未格式化（format）、测试里的假密钥被
 detect-secrets 报 5 处。导入已排序、文件已格式化，假密钥逐行加
 `# pragma: allowlist secret`（本地 `detect_secrets scan` 0 命中）。
 
-六、限制
+六、首轮验证修正
+
+- **B1**（合并顺序）：ADR-0050 当时只在未合并分支上。已先合并 ADR（`3e47d95` / #398），
+  本切片再合。
+- **S1**：4096 上限没有边界用例。补 `test_provision_accepts_the_boundary_length`
+  （4096 通过、4097 与缺字段 400）。
+- **S2**：运维停用的绑定被 provision 静默重新启用后会出现在界面上是 ready、运行时却
+  「secret disabled」。现在返回 409 `credential_disabled`，不静默重启；重新启用是运维
+  动作（`test_provision_does_not_reenable_a_disabled_binding`，契约同步）。
+- **N1**：模板引用租户段不安全（`secret://../evil`）时 `safe_join` 抛 `UnsafePath`，
+  原先是 500。现在 `ValueError` 映射 400 `invalid_connector`
+  （`test_provision_rejects_an_unsafe_reference`）。
+- **N2**：连接器已启用、模板 `auth_ref` 被改后再 provision 会保留旧引用；契约「已启用
+  原样返回」允许，记录为已知行为，不在本切片修改。
+
+七、限制
 
 - provision 需要连接器存储实现 `enable`：文件与 Postgres 可以，`--registry-url`
   的 HTTP 连接器存储返回 503 `connector_store_unavailable`。
@@ -94,8 +114,11 @@ detect-secrets 报 5 处。导入已排序、文件已格式化，假密钥逐�
   目前只能逐个场景重填（按场景通常只有一个外部系统设计）。
 - 向导只负责「装好、填好、能试运行」；审批与运行仍在对话页。
 - 演示控制台的截图没有真正的密钥后端，成功路径以后端用例为准。
+- 绑定被运维停用后，向导会返回 409 `credential_disabled`；重新启用需要运维操作
+  （刻意不做静默重启）。
+- 连接器已启用且模板换了 `auth_ref` 时，provision 保留旧引用（`enable` 原样返回）。
 
-七、范围外
+八、范围外
 
 - 0050-2 演示模式与错误文案；0050-3 导航与业务角色。
 - 控制面（serve-registry）的 provision 端点。

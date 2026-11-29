@@ -38,6 +38,9 @@
 - [ ] 非 compose 角色 403 -> `test_provision_requires_compose`
 - [ ] 没有密钥后端 503 -> `test_provision_without_key_backend`
 - [ ] 凭据写失败时不启用连接器 -> `test_provision_does_not_enable_when_binding_fails`
+- [ ] 密钥长度边界（4096 通过、4097 与缺字段拒绝） -> `test_provision_accepts_the_boundary_length`
+- [ ] 被运维停用的绑定不会静默重新启用 -> `test_provision_does_not_reenable_a_disabled_binding`
+- [ ] 模板引用的租户段不安全时 400 -> `test_provision_rejects_an_unsafe_reference`
 - [ ] 场景页三步向导 -> `test_scenarios_view_has_three_step_wizard`
 - [ ] 向导调用 provision 并刷新就绪 -> `test_scenarios_view_calls_provision`
 - [ ] `web/dist` 重建包含向导 -> `test_scenarios_wizard_dist_built`
