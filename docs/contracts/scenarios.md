@@ -110,7 +110,9 @@ adk-agent scenario instantiate ID --tenant T --templates-dir DIR \
 
 - `list` 输出 `{"scenarios": [...]}`，每项含 `id`、`version`、`title`、`audience`、
   `agents`、`connectors`、`approvals`。
-- `instantiate` 输出实例化记录 JSON；失败退出 1 并打印原因。
-- 错误码：`templates_unreadable`、`scenario_invalid`、`scenario_not_found`、
-  `platform_too_old`、`scenario_conflict`、`connector_conflict`、
-  `scenario_store_unavailable`。
+- `instantiate` 输出实例化记录 JSON；失败退出 1，stderr 前缀固定为
+  `scenario failed:`。原因包括模板目录不可读、模板非法、模板不存在、平台版本过低、
+  记录冲突、连接器冲突（`connector ... already has a different definition` /
+  `tool id ... is already owned`）、记录存储不可读与发布冲突。
+- 补偿退役用的 lifecycle 存储默认落在 `--registry` 目录，与注册表同根；调用方不传
+  lifecycle 时不做补偿。
