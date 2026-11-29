@@ -128,8 +128,9 @@ SLICE-327 演示模式与人话错误（ADR-0050 切片 2）
   `BaseLlm`/`LlmRequest`/`LlmResponse`，墙与定向用例恢复全绿。
 - 修完后 CI 抓到两处：CodeQL high 认为 `cli.py` 把令牌变量放进 JSON 打印是明文
   记录敏感数据，已从输出里去掉 `token` 字段（令牌仍写在步骤文案里）；secrets 在
-  `tests/test_demo.py` 命中 1 处，给两行测试用固定凭据加了
-  `pragma: allowlist secret`。
+  `tests/test_demo.py` 命中 1 处。用 Python 3.13 容器复现后定位到第 69 行的
+  `"secret://local/ticket-system-token"` 字样（Secret Keyword 插件），已给两处引用
+  断言加 `pragma: allowlist secret`，容器内重扫该文件 0 命中。
 
 七、限制
 

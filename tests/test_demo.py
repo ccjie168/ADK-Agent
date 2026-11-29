@@ -61,12 +61,12 @@ def test_demo_seed_state(tmp_path, no_kek):
     assert spec is not None
     assert spec.enabled is True
     assert spec.base_url == f"http://127.0.0.1:{port}"
-    assert spec.auth_ref == "secret://local/ticket-system-token"
+    assert spec.auth_ref == "secret://local/ticket-system-token"  # pragma: allowlist secret
     binding = asyncio.run(
         FileCredentialStore(root / "credentials").get("local", "ticket-system-token")
     )
     assert binding is not None
-    assert binding.secret_ref == "secret://local/ticket-system-token"
+    assert binding.secret_ref == "secret://local/ticket-system-token"  # pragma: allowlist secret
     assert (root / "kek.json").is_file()
     audit = (root / "audit.jsonl").read_text(encoding="utf-8")
     assert audit.count("scenario.instantiated") == 2
