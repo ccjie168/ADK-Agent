@@ -1393,3 +1393,65 @@ button.link {
 .palette-hint {
   border-top: 1px solid var(--border);
 }
+
+.bottom-nav {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .bottom-item {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 6px 4px;
+    color: var(--text-subtle);
+    font-size: 13px;
+    text-decoration: none;
+    background: none;
+    border: 0;
+  }
+
+  .bottom-item.router-link-active {
+    color: var(--accent);
+  }
+
+  .main {
+    padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+
+  .table-wrap {
+    overflow-x: visible;
+  }
+
+  .data-table thead {
+    display: none;
+  }
+
+  .data-table tr {
+    display: block;
+    margin-bottom: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: var(--space-2);
+  }
+
+  .data-table td {
+    display: block;
+    border: 0;
+    padding: 4px 0;
+  }
+}

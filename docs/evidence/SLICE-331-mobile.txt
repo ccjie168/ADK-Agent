@@ -1,0 +1,65 @@
+SLICE-331 移动端底部导航与卡片化（ADR-0051 切片 3）
+
+日期: 2026-11-29
+范围: `web/src/App.vue`（底部导航）、`web/src/style.css`（640px 断点）、
+      `docs/contracts/console.md`、`web/dist/`（重建）、新增 4 条用例。
+
+一、红绿说明
+
+先写 spec、契约与用例。实现前没有底部导航，640px 下没有表格卡片化规则，触控目标
+没有 44px 下限；4 条用例红。实现后转绿。
+
+二、用例
+
+    $ python -m pytest tests/test_console_vue_mobile.py \
+        tests/test_console_vue_shell.py tests/test_console_vue_business_nav.py \
+        tests/test_console_vue_tasks.py tests/test_console_vue_tables.py \
+        tests/test_console_vue_phone_layout.py -q
+    34 passed in 0.19s
+
+新增：
+
+- `test_mobile_bottom_nav_has_four_items`：底部导航含总览、我的任务、审批、更多；
+  前三项按能力显示，「更多」打开侧栏
+- `test_mobile_breakpoint_turns_tables_into_cards`：640px 断点内隐藏表头、行按块
+  显示、表格容器不再横向滚动
+- `test_mobile_touch_targets`：底部导航项最小高度 44px
+- `test_mobile_nav_dist_built`：重建产物含底部导航文案
+
+三、实现要点
+
+- 底部导航固定在视口底部，只在 640px 以下显示；桌面侧栏、960px 抽屉与既有 600px
+  手机布局保持不变。
+- 表格在窄屏改为卡片：隐藏 `thead`，每行成为带边框的块，单元格纵向排列。
+- 主内容区在窄屏增加底部内边距，避开底部导航与手势条。
+- 导航项沿用 `runs.read` / `approvals.read` 能力门控；服务端授权不变。
+
+四、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2637 passed, 106 skipped
+
+`--fast` 同样是 ALL PASS（2637 / 106）。
+
+五、限制
+
+- 本切片用源码与产物断言，没有新增浏览器截图；移动端视觉走查可后补。
+- 「更多」只是打开既有侧栏抽屉，没有单独的移动端管理页。
+- 表格卡片化是通用 CSS，不针对单个页面定制列名。
+
+六、范围外
+
+- 新的移动端路由或手势。
+- ADR-0052 的安全测试补齐。
