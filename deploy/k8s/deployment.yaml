@@ -20,6 +20,8 @@ spec:
         - name: adk-agent
           image: adk-agent@sha256:0000000000000000000000000000000000000000000000000000000000000000
           imagePullPolicy: IfNotPresent
+          securityContext:
+            readOnlyRootFilesystem: true
           ports:
             - containerPort: 8080
           env:

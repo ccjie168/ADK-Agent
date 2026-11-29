@@ -1,0 +1,69 @@
+SLICE-334 平台扫描与依赖更新（ADR-0052 切片 3）
+
+日期: 2026-11-30
+范围: `deploy/k8s/*.yaml`（只读根文件系统）、`.github/workflows/ci.yml`（Trivy
+      config）、新增 `.github/dependabot.yml`、新增
+      `tests/security/test_properties.py`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 k8s 清单有 5 条 `KSV-0014` HIGH（未声明 `readOnlyRootFilesystem`），CI 不扫
+配置，依赖更新靠手动，解析器没有属性用例。补上后用例与 Trivy config 都转绿。
+
+二、用例
+
+    $ python -m pytest tests/security/test_properties.py -q
+    16 passed in 2.71s
+
+- `test_read_only_root_filesystem_is_declared`：两个清单里每个容器都声明
+  `readOnlyRootFilesystem: true`
+- `test_trivy_scans_manifests`：CI 含 k8s 与 Dockerfile 两条 `trivy config`
+- `test_dependabot_covers_pip_npm_actions_docker`：四个生态都在
+- `test_safe_join_keeps_every_safe_segment_under_the_root`：100 组随机安全段
+- `test_safe_join_rejects_traversal_shapes`：`..`、`.`、斜杠、反斜杠、空串、NUL
+- `test_credential_reference_round_trips_safe_segments`：100 组随机引用往返
+- `test_credential_reference_rejects_malformed_values`：段数、协议、换行等畸形值
+
+三、实现要点
+
+- 五个容器补容器级 `securityContext.readOnlyRootFilesystem: true`；Trivy config
+  从 5 条 HIGH 降到 0（本地 `aquasec/trivy:0.76.2` 实跑）。
+- CI 在镜像扫描后用同一 Trivy 版本扫 `deploy/k8s` 与 `Dockerfile`，HIGH/CRITICAL
+  失败。
+- Dependabot 每周检查 pip、npm、github-actions、docker 四个生态。
+- 属性用例用固定种子，不依赖随机失败；不新增依赖。
+- GitHub 仓库设置已确认：`secret_scanning`、`secret_scanning_push_protection`、
+  `dependabot_security_updates` 均为 enabled（`gh api repos/...` 读取）。
+
+四、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2664 passed, 106 skipped
+
+`--fast` 同样是 ALL PASS（2664 / 106）。
+
+五、限制
+
+- Trivy config 只扫清单与 Dockerfile，不扫运行中的集群。
+- `secret_scanning_non_provider_patterns` 与 validity checks 仍关闭；本切片只承诺
+  secret scanning 与 push protection。
+- 属性测试是固定种子的随机采样，不是穷举证明。
+- 只读根文件系统后，若运行时需要写 `/tmp` 或缓存目录，需要另加 emptyDir；当前清单
+  没有声明卷的四个服务依赖这一假设。
+
+六、范围外
+
+- 0052-4 被动 DAST baseline。
+- 集群网络策略与 Pod Security Admission。
