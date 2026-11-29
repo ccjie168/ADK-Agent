@@ -51,6 +51,15 @@
 - [ ] `scenario instantiate` 端到端 -> `test_cli_scenario_instantiate`
 - [ ] 未知模板报找不到 -> `test_unknown_template_is_reported`
 - [ ] 模板要求更高平台版本即拒绝 -> `test_template_requiring_a_newer_platform_is_rejected`
+- [ ] 已发布同版本且 artifact digest 相同即复用，不误报冲突 -> `test_instantiate_reuses_an_identical_existing_version`
+- [ ] artifact 存储写入失败时把已发布的退役 -> `test_instantiate_retires_agent_when_artifact_store_fails`
+- [ ] 记录写入失败时把已发布的退役 -> `test_instantiate_retires_agents_when_record_write_fails`
+- [ ] 审计失败时撤回记录并退役 -> `test_instantiate_retracts_record_when_audit_fails`
+- [ ] 记录存储 `list` 拒绝不安全租户 -> `test_scenario_store_list_rejects_unsafe_tenant`
+- [ ] 非 ADK 安全的 agent 名在加载期即拒绝 -> `test_template_rejects_non_adk_agent_name`
+- [ ] 模板声明 compose 不能授予的工具即拒绝 -> `test_template_rejects_tools_compose_cannot_grant`
+- [ ] CLI 存储错误退出 1 且无 traceback -> `test_cli_scenario_instantiate_reports_store_errors`
+- [ ] CLI 接受 `--lifecycle-dir` -> `test_cli_scenario_instantiate_accepts_lifecycle_dir`
 - [ ] `--full` 门禁通过
 
 ## 反例

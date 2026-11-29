@@ -14,6 +14,8 @@ from .connectors import ConnectorKind, ConnectorSpec, HttpMethod
 from .policy import DataClass, RiskLevel
 
 _SAFE_ID = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+# ADK agent names (compose validates the same shape); plan step ids stay looser.
+_ADK_NAME = r"^[A-Za-z_][A-Za-z0-9_]{0,63}$"
 _SECRET_REF = r"^secret://"  # nosec B105  # URI scheme, not a credential
 _VERSION = r"^\d+(\.\d+)*$"
 _MAX_RESPONSE = 8 * 1024 * 1024
@@ -25,7 +27,7 @@ KNOWN_CAPABILITIES = frozenset(
 class ScenarioAgent(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    name: str = Field(pattern=_SAFE_ID)
+    name: str = Field(pattern=_ADK_NAME)
     instruction: str = Field(min_length=1, max_length=4000)
     description: str | None = None
     tools: list[str] = Field(default_factory=list)
@@ -36,7 +38,7 @@ class ScenarioStep(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str = Field(pattern=_SAFE_ID)
-    agent: str = Field(pattern=_SAFE_ID)
+    agent: str = Field(pattern=_ADK_NAME)
     input: str = ""
     depends_on: list[str] = Field(default_factory=list)
     approval: bool = False

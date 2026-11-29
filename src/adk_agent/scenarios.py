@@ -11,7 +11,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import __version__
-from .compose import build_composed, compose_and_publish
+from .compose import COMPOSE_TOOLS, build_composed, compose_and_publish
 from .core.audit import AuditEvent
 from .core.identity import Principal
 from .core.scenarios import (
@@ -77,6 +77,13 @@ class ScenarioTemplate(BaseModel):
             raise ValueError("connector ids must be unique")
         for connector in self.connectors:
             connector.to_spec(None)
+        for agent in self.agents:
+            unknown = sorted(set(agent.tools) - COMPOSE_TOOLS)
+            if unknown:
+                raise ValueError(
+                    f"agent {agent.name!r} asks for tools compose cannot grant: "
+                    f"{', '.join(unknown)}"
+                )
         return self
 
 
@@ -180,12 +187,14 @@ async def instantiate(
         built.append((agent, data))
 
     published_versions = {
-        (record.manifest.id, record.manifest.version): record.digest
+        (record.manifest.id, record.manifest.version): (
+            record.artifact.digest if record.artifact is not None else None
+        )
         for record in await registry.list(tenant)
     }
     for agent, data in built:
-        prior = published_versions.get((agent.name, template.version))
-        if prior is not None and prior != artifact_digest(data):
+        key = (agent.name, template.version)
+        if key in published_versions and published_versions[key] != artifact_digest(data):
             raise ScenarioInstantiateConflict(
                 f"{tenant}/{agent.name}@{template.version} is already published "
                 "with a different artifact"
@@ -196,7 +205,43 @@ async def instantiate(
     if template.terminology is not None:
         await terminology.put(tenant, template.terminology)
 
-    published: list[str] = []
+    record = InstantiatedScenario(
+        template_id=template.id,
+        template_version=template.version,
+        tenant=tenant,
+        instantiated_at=now or datetime.now(timezone.utc),
+        agents=[agent.name for agent in template.agents],
+        connectors=[connector.connector_id for connector in template.connectors],
+        plan_id=template.plan.plan_id,
+        approvals=template.plan.approvals,
+        terminology=(template.terminology.scheme_id if template.terminology is not None else None),
+    )
+    stored: InstantiatedScenario | None = None
+
+    async def compensate() -> None:
+        """Retire what this run published, then drop the record if one was written."""
+        if lifecycle is not None:
+            after = await registry.list(tenant)
+            for agent in template.agents:
+                if (agent.name, template.version) in published_versions:
+                    continue
+                if not any(
+                    current.manifest.id == agent.name
+                    and current.manifest.version == template.version
+                    for current in after
+                ):
+                    continue
+                await lifecycle.set(
+                    tenant,
+                    agent.name,
+                    template.version,
+                    status="retired",
+                    changed_by="scenario_installer",
+                    reason=f"scenario {template.id}@{template.version} failed",
+                )
+        if stored is not None:
+            await scenario_store.remove(tenant, template.id, template.version)
+
     try:
         for agent in template.agents:
             await compose_and_publish(
@@ -216,39 +261,17 @@ async def instantiate(
                 builder_key_id=builder_key_id,
                 now=now,
             )
-            published.append(agent.name)
-    except Exception:
-        if lifecycle is not None and published:
-            try:
-                for name in published:
-                    await lifecycle.set(
-                        tenant,
-                        name,
-                        template.version,
-                        status="retired",
-                        changed_by="scenario_installer",
-                        reason=f"scenario {template.id}@{template.version} failed",
-                    )
-            except Exception as retire_exc:
-                raise ScenarioError(
-                    "instantiation failed and the published agents could not be retired"
-                ) from retire_exc
+        stored = await scenario_store.put(record)
+        if audit is not None:
+            await audit.emit(instantiation_event(stored))
+    except Exception as exc:
+        try:
+            await compensate()
+        except Exception as rollback_exc:
+            raise ScenarioError(
+                f"instantiation failed ({type(exc).__name__}) and the rollback also failed"
+            ) from rollback_exc
         raise
-
-    record = InstantiatedScenario(
-        template_id=template.id,
-        template_version=template.version,
-        tenant=tenant,
-        instantiated_at=now or datetime.now(timezone.utc),
-        agents=[agent.name for agent in template.agents],
-        connectors=[connector.connector_id for connector in template.connectors],
-        plan_id=template.plan.plan_id,
-        approvals=template.plan.approvals,
-        terminology=(template.terminology.scheme_id if template.terminology is not None else None),
-    )
-    stored = await scenario_store.put(record)
-    if audit is not None:
-        await audit.emit(instantiation_event(stored))
     return stored
 
 

@@ -82,15 +82,21 @@ version)`：
 ## 实例化顺序与回滚
 
 1. 校验模板；对每个 agent 用 compose 构建工件并计算 digest。
-2. 预检注册表：目标版本已存在且 digest 不同即失败（不写任何东西）。
+2. 预检注册表：目标版本已存在且 **artifact digest** 不同即失败（不写任何东西）；
+   digest 相同视为已就绪，继续。
 3. 登记连接器占位（禁用的 `ConnectorSpec`）；冲突即失败，此时还没有 agent。
 4. 导入术语表。
 5. 用 `compose_and_publish` 逐个发布 agent。
 6. 写实例化记录并发 `scenario.instantiated` 审计。
 
-第 5 步中途失败时，调用方给出 lifecycle 存储的话，本次已发布的 agent 被置为
-`retired`（不计入记录）；没有给出时只保留"先校验后写"的顺序保证。已登记的连接器
-占位与术语表不回收：它们按定义幂等，重跑即可复用。
+第 5、6 步任一步失败时都会补偿：调用方给出 lifecycle 存储的话，本次新发布的
+agent 被置为 `retired`（用注册表重列出判定"本次新发布"，因此
+`compose_and_publish` 在 `publish` 之后、artifact 写入时失败也算）；已写出的记录
+被删除（`FileScenarioStore.remove`，只供实例化回滚使用，不让下一次调用拿到半成品
+记录）。审计写入失败按失败处理：记录撤回、agent 退役、错误照常抛出，重试会重新
+安装并重新审计。没有给出 lifecycle 时只做记录撤回，不给顺序之外的保证。
+
+已登记的连接器占位与术语表不回收：它们按定义幂等，重跑即可复用。
 
 ## 审计
 
@@ -114,5 +120,7 @@ adk-agent scenario instantiate ID --tenant T --templates-dir DIR \
   `scenario failed:`。原因包括模板目录不可读、模板非法、模板不存在、平台版本过低、
   记录冲突、连接器冲突（`connector ... already has a different definition` /
   `tool id ... is already owned`）、记录存储不可读与发布冲突。
-- 补偿退役用的 lifecycle 存储默认落在 `--registry` 目录，与注册表同根；调用方不传
-  lifecycle 时不做补偿。
+- 补偿退役用的 lifecycle 存储默认为 `--registry` 目录；`--lifecycle-dir` 可另指。
+  调用方不传 lifecycle 时只撤回记录，不退役 agent。
+- 不传任何 `--audit-*` 时不写 `scenario.instantiated`（与 `compose` 一致）；审计是
+  服务的责任，CLI 不静默伪造事件。

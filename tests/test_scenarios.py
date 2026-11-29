@@ -436,3 +436,194 @@ def test_cli_scenario_instantiate(tmp_path, capsys, monkeypatch):
     assert (tmp_path / "registry" / "acme" / "support_triage" / "1.0.0.json").is_file()
     event = json.loads(audit.read_text(encoding="utf-8").splitlines()[-1])
     assert event["action"] == "scenario.instantiated"
+
+
+class _FailingArtifacts:
+    async def put(self, artifact, data):
+        raise RuntimeError("artifact store is down")
+
+
+class _FailingScenarioStore:
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    async def get(self, *args):
+        return await self.inner.get(*args)
+
+    async def put(self, record):
+        from adk_agent.registry.scenarios import ScenarioStoreUnavailable
+
+        raise ScenarioStoreUnavailable("record store is down")
+
+    async def list(self, tenant):
+        return await self.inner.list(tenant)
+
+    async def remove(self, *args):
+        return await self.inner.remove(*args)
+
+
+class _ExplodingSink:
+    async def emit(self, event):
+        raise RuntimeError("audit is down")
+
+
+def _run_instantiate(stores, template, key, **overrides):
+    kwargs = {
+        "tenant": "acme",
+        "registry": stores.registry,
+        "artifact_store": stores.artifacts,
+        "connectors": stores.connectors,
+        "terminology": stores.terminology,
+        "scenario_store": stores.scenarios,
+        "private_key": key,
+        "key_id": "publisher-1",
+        "builder_key": key,
+        "builder_key_id": "builder-1",
+    }
+    kwargs.update(overrides)
+    return asyncio.run(instantiate(template, **kwargs))
+
+
+def test_instantiate_reuses_an_identical_existing_version(tmp_path):
+    template = load_template(_TEMPLATES, "support-ticket")
+    key = _key(tmp_path)[0]
+    stores = _Stores(tmp_path)
+    first = _run_instantiate(stores, template, key)
+
+    assert asyncio.run(stores.scenarios.remove("acme", "support-ticket", "1.0.0")) is True
+    second = _run_instantiate(stores, template, key)
+
+    assert second.template_id == first.template_id
+    assert second.agents == first.agents
+    assert len(asyncio.run(stores.registry.list("acme"))) == 1
+
+
+def test_instantiate_retires_agent_when_artifact_store_fails(tmp_path):
+    template = load_template(_TEMPLATES, "support-ticket")
+    key = _key(tmp_path)[0]
+    stores = _Stores(tmp_path)
+    lifecycle = _LifecycleSpy()
+
+    with pytest.raises(RuntimeError):
+        _run_instantiate(
+            stores,
+            template,
+            key,
+            artifact_store=_FailingArtifacts(),
+            lifecycle=lifecycle,
+        )
+
+    assert lifecycle.calls == [("support_triage", "retired")]
+    assert asyncio.run(stores.scenarios.list("acme")) == []
+
+
+def test_instantiate_retires_agents_when_record_write_fails(tmp_path):
+    from adk_agent.registry.scenarios import ScenarioStoreUnavailable
+
+    template = load_template(_TEMPLATES, "support-ticket")
+    key = _key(tmp_path)[0]
+    stores = _Stores(tmp_path)
+    lifecycle = _LifecycleSpy()
+
+    with pytest.raises(ScenarioStoreUnavailable):
+        _run_instantiate(
+            stores,
+            template,
+            key,
+            scenario_store=_FailingScenarioStore(stores.scenarios),
+            lifecycle=lifecycle,
+        )
+
+    assert lifecycle.calls == [("support_triage", "retired")]
+
+
+def test_instantiate_retracts_record_when_audit_fails(tmp_path):
+    template = load_template(_TEMPLATES, "support-ticket")
+    key = _key(tmp_path)[0]
+    stores = _Stores(tmp_path)
+    lifecycle = _LifecycleSpy()
+
+    with pytest.raises(RuntimeError, match="audit is down"):
+        _run_instantiate(stores, template, key, audit=_ExplodingSink(), lifecycle=lifecycle)
+
+    assert lifecycle.calls == [("support_triage", "retired")]
+    assert asyncio.run(stores.scenarios.list("acme")) == []
+
+
+def test_scenario_store_list_rejects_unsafe_tenant(tmp_path):
+    from adk_agent.registry.paths import UnsafePath
+
+    with pytest.raises(UnsafePath):
+        asyncio.run(FileScenarioStore(tmp_path).list("../evil"))
+
+
+def test_template_rejects_non_adk_agent_name():
+    raw = _raw()
+    raw["agents"][0]["name"] = "foo-bar"
+    raw["plan"]["steps"][0]["agent"] = "foo-bar"
+    raw["plan"]["steps"][1]["agent"] = "foo-bar"
+
+    with pytest.raises(ValidationError):
+        ScenarioTemplate.model_validate(raw)
+
+
+def test_template_rejects_tools_compose_cannot_grant():
+    raw = _raw()
+    raw["agents"][0]["tools"] = ["rm"]
+
+    with pytest.raises(ValidationError):
+        ScenarioTemplate.model_validate(raw)
+
+
+@needs_crypto
+def test_cli_scenario_instantiate_reports_store_errors(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("ARTIFACT_URL", raising=False)
+    _, key_path = _key(tmp_path)
+    bad = tmp_path / "scenarios" / "acme" / "support-ticket" / "1.0.0.json"
+    bad.parent.mkdir(parents=True)
+    bad.write_text("{not json", encoding="utf-8")
+    from adk_agent.cli import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "scenario",
+                "instantiate",
+                "support-ticket",
+                "--tenant",
+                "acme",
+                "--templates-dir",
+                str(_TEMPLATES),
+                "--registry",
+                str(tmp_path / "registry"),
+                "--artifact-dir",
+                str(tmp_path / "artifacts"),
+                "--key",
+                str(key_path),
+                "--key-id",
+                "publisher-1",
+                "--builder-key",
+                str(key_path),
+                "--builder-key-id",
+                "builder-1",
+                "--connectors-dir",
+                str(tmp_path / "connectors"),
+                "--terminology-dir",
+                str(tmp_path / "terminology"),
+                "--scenarios-dir",
+                str(tmp_path / "scenarios"),
+            ]
+        )
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "scenario failed:" in err
+    assert "Traceback" not in err
+
+
+def test_cli_scenario_instantiate_accepts_lifecycle_dir(capsys):
+    from adk_agent.cli import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(["scenario", "instantiate", "--help"])
+    assert exc.value.code == 0
+    assert "--lifecycle-dir" in capsys.readouterr().out

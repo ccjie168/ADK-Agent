@@ -66,11 +66,20 @@ class FileScenarioStore:
         return self._read(path)
 
     async def list(self, tenant: str) -> list[InstantiatedScenario]:
-        base = self.root / tenant
+        base = safe_join(self.root, tenant)
         if not base.is_dir():
             return []
         records = [self._read(path) for path in sorted(base.glob("*/*.json"))]
         return sorted(records, key=lambda record: (record.template_id, record.template_version))
+
+    async def remove(self, tenant: str, template_id: str, version: str) -> bool:
+        """Drop one record; only instantiation rollback calls this."""
+        path = self._path(tenant, template_id, version)
+        with self._lock:
+            if not path.is_file():
+                return False
+            path.unlink()
+        return True
 
     @staticmethod
     def _read(path: Path) -> InstantiatedScenario:

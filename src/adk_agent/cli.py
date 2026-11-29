@@ -2364,6 +2364,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     p_sc_inst.add_argument("--terminology-dir", required=True, help="terminology store directory")
     p_sc_inst.add_argument(
+        "--lifecycle-dir",
+        default=None,
+        help="lifecycle store for rollback (defaults to the --registry directory)",
+    )
+    p_sc_inst.add_argument(
         "--scenarios-dir",
         default=os.environ.get("ADK_SCENARIOS_DIR", "scenarios"),
         help="instantiation record directory (defaults to $ADK_SCENARIOS_DIR, then ./scenarios)",
@@ -3422,9 +3427,18 @@ def main(argv: list[str] | None = None) -> None:
             with contextlib.suppress(Exception):
                 asyncio.run(credential_store.aclose())
     elif args.cmd == "scenario":
+        from .compose import ComposeError
         from .core.connectors import ConnectorStoreError
-        from .registry import FileAgentRegistry, FileArtifactStore, FileScenarioStore, RegistryError
+        from .registry import (
+            ArtifactStoreError,
+            FileAgentLifecycleStore,
+            FileAgentRegistry,
+            FileArtifactStore,
+            FileScenarioStore,
+            RegistryError,
+        )
         from .registry.connectors import FileConnectorStore
+        from .registry.scenarios import ScenarioStoreError
         from .registry.signing import PublishUnavailable, load_private_key
         from .registry.terminology import FileConceptSchemeStore
         from .scenarios import (
@@ -3478,14 +3492,21 @@ def main(argv: list[str] | None = None) -> None:
                         key_id=args.key_id,
                         builder_key=load_private_key(args.builder_key),
                         builder_key_id=args.builder_key_id,
-                        lifecycle=_lifecycle_source(args, registry),
+                        lifecycle=(
+                            FileAgentLifecycleStore(args.lifecycle_dir)
+                            if args.lifecycle_dir
+                            else _lifecycle_source(args, registry)
+                        ),
                         audit=_audit_sink(args),
                     )
                 )
             except (
                 ScenarioError,
+                ScenarioStoreError,
                 ConnectorStoreError,
+                ComposeError,
                 RegistryError,
+                ArtifactStoreError,
                 PublishUnavailable,
                 ValueError,
                 OSError,
