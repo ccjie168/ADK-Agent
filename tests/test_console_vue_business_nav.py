@@ -34,6 +34,22 @@ def test_nav_has_business_and_management_areas():
         assert f'"{route}"' in management, route
 
 
+def test_sidebar_groups_have_no_orphan_conditions():
+    app = _read("src", "App.vue")
+    groups = re.findall(
+        r'<div v-if="(?P<condition>[^"]*)" class="nav-group">'
+        r'(?P<body>.*?)(?=<div (?:v-if="[^"]*" )?class="nav-group">|\n      </nav>)',
+        app,
+        re.DOTALL,
+    )
+    assert groups
+
+    for condition, body in groups:
+        outer = set(re.findall(r"auth\.hasCapability\('([^']+)'\)", condition))
+        links = set(re.findall(r"auth\.hasCapability\('([^']+)'\)", body))
+        assert outer <= links, f"group shown for {sorted(outer - links)} with no link"
+
+
 def test_views_explain_required_capability():
     views = list((_WEB / "src" / "views").glob("*.vue"))
     assert len(views) >= 20

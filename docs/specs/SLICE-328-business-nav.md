@@ -13,22 +13,24 @@
 ## 契约（先改）
 
 - `docs/contracts/console.md`：内置角色表新增 `business` 及其能力集；导航分「业务」与
-  「管理」两区，业务区固定为总览/场景/对话/审批/记录，管理区按能力出现；权限提示
-  统一为「无访问权限：需要 <能力> 能力，向管理员申请。」
+  「管理」两区，业务区固定为场景/对话/审批/记录（总览等 ADR-0051 的业务视图），管理区
+  按能力出现；权限提示统一为「无访问权限：需要 <能力> 能力，向管理员申请。」
 - `docs/guides/scenarios.md`：补「业务用户看到什么」，列出业务区入口与 `business`
   角色的能力边界。
 
 ## 完成判据
 
-- [ ] `business` 角色恰好只有只读能力 `chat.run`、`runs.read`、`sessions.read`、
+- [x] `business` 角色恰好只有只读能力 `chat.run`、`runs.read`、`sessions.read`、
   `approvals.read`、`audit.read`，不含任何写/管理能力 -> `test_business_role_is_read_only`
-- [ ] 已有角色 store 的 console 启动会幂等补种 `business`，不改动已有角色 ->
+- [x] 已有角色 store 的 console 启动会幂等补种 `business`，不改动已有角色 ->
   `test_business_role_is_seeded_additively`
-- [ ] 导航源码分成业务区与管理区，业务区条目的能力都在 `business` 能力集内 ->
+- [x] 导航源码分成业务区与管理区，业务区条目的能力都在 `business` 能力集内 ->
   `test_nav_has_business_and_management_areas`
-- [ ] 所有视图的无权限占位都带所需能力与申请指引 -> `test_views_explain_required_capability`
-- [ ] 重建后的 `web/dist` 含两区文案 -> `test_business_nav_dist_built`
-- [ ] `--full` 门禁通过
+- [x] 侧栏每个分组的显示条件都能被组内某个入口满足，不出现空分组 ->
+  `test_sidebar_groups_have_no_orphan_conditions`
+- [x] 所有视图的无权限占位都带所需能力与申请指引 -> `test_views_explain_required_capability`
+- [x] 重建后的 `web/dist` 含两区文案 -> `test_business_nav_dist_built`
+- [x] `--full` 门禁通过
 
 已获用户确认：`tests/test_core_roles.py:69` 的内置角色集合断言加入 `business`
 （2026-11-29 会话确认）。

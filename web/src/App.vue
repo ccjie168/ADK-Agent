@@ -134,9 +134,7 @@ onBeforeUnmount(() => {
           </router-link>
         </div>
         <div v-if="auth.hasCapability('runs.read') ||
-          auth.hasCapability('sessions.read') ||
-          auth.hasCapability('approvals.read') ||
-          auth.hasCapability('chat.run')" class="nav-group">
+          auth.hasCapability('sessions.read')" class="nav-group">
           <div class="nav-group-label">运行</div>
           <router-link v-if="auth.hasCapability('runs.read')" to="/runs" class="nav-item" @click="closeNav">
             <NavIcon name="runs" /><span>运行</span>
@@ -152,7 +150,6 @@ onBeforeUnmount(() => {
           </router-link>
         </div>
         <div v-if="auth.hasCapability('ops.read') ||
-          auth.hasCapability('audit.read') ||
           auth.hasCapability('policy.read') ||
           auth.hasCapability('roles.read') ||
           auth.hasCapability('tools.read') ||
