@@ -7,22 +7,22 @@ SLICE-325 场景手册与 OpenAPI 连接器（ADR-0048 切片 3）
       （实例化传模板目录）、`templates/scenarios/openapi/contract-review.json`（新）、
       `templates/scenarios/contract-review.json`（改用文档）、
       `docs/guides/scenarios.md`（新）、`docs/contracts/scenarios.md`、
-      `docs/contracts/connectors.md`、新增 11 条用例
+      `docs/contracts/connectors.md`、新增 10 条用例
 
 一、红绿说明
 
 先写 spec 与两份契约，再写用例：实现前 `ScenarioConnector` 没有 `openapi_spec`、
 连接器存储没有 `enable`、CLI 没有 `connectors enable`、手册不存在，用例在收集期或
-断言处失败；实现后 8 条全绿。
+断言处失败；实现后逐条转绿，首轮验证后又补到 10 条。
 
 二、用例
 
     $ python -m pytest tests/test_scenarios_guide.py tests/test_scenarios.py \
         tests/test_cli_connectors.py tests/test_console_scenarios.py -q
-    .........................................................        [100%]
-    57 passed in 4.91s
+    ...........................................................      [100%]
+    59 passed in 4.12s
 
-新增/相关的 8 条：
+新增/相关的 10 条：
 
 - `test_template_openapi_spec_is_imported`：实例化合同审阅模板，占位连接器带
   `contract-store.list/create/get` 三个操作，`create` 是 POST、L3、write；

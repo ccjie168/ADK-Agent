@@ -120,7 +120,7 @@ class ScenarioConnector(BaseModel):
 
     def to_spec(self, tenant: str | None) -> ConnectorSpec:
         """The disabled placeholder this declaration registers."""
-        if self.base_url is None:
+        if self.openapi_spec is not None or self.base_url is None:
             raise ValueError("openapi-backed connectors are built from their document")
         return ConnectorSpec(
             connector_id=self.connector_id,

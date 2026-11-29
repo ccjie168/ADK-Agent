@@ -69,7 +69,8 @@ adk-agent scenario instantiate support-ticket \
      --credentials-dir data/credentials --secret-stdin
    ```
 
-   引用名必须与模板的 `auth_ref` 完全一致。
+   引用名必须与模板的 `auth_ref` 完全一致。`--secret-stdin` 需要配置好密钥后端
+   （`ADK_SECRET_KEKS` 或 Vault，见 `docs/guides/operations.md`）。
 
 2. 启用占位：
 

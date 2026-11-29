@@ -38,7 +38,7 @@ def _placeholder(enabled: bool) -> ConnectorSpec:
         connector_id="ticket-system",
         kind="openapi",
         base_url="https://tickets.example.invalid",
-        auth_ref="secret://support-ticket/ticket-system-token",
+        auth_ref="secret://local/ticket-system-token",
         methods=["GET"],
         path_prefixes=["/tickets"],
         enabled=enabled,
