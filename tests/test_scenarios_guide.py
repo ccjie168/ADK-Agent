@@ -61,6 +61,10 @@ def test_guide_flags_exist_in_help(capsys):
     for flag in ("--connectors-dir", "--id", "--auth-ref"):
         assert flag in connectors_enable, flag
 
+    credentials_register = _help(capsys, ["credentials", "register"])
+    for flag in ("--tenant", "--id", "--secret-ref", "--secret-stdin", "--credentials-dir"):
+        assert flag in credentials_register, flag
+
     console = _help(capsys, ["console"])
     for flag in (
         "--scenarios-dir",

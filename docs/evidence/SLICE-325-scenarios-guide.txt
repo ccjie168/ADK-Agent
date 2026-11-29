@@ -7,7 +7,7 @@ SLICE-325 场景手册与 OpenAPI 连接器（ADR-0048 切片 3）
       （实例化传模板目录）、`templates/scenarios/openapi/contract-review.json`（新）、
       `templates/scenarios/contract-review.json`（改用文档）、
       `docs/guides/scenarios.md`（新）、`docs/contracts/scenarios.md`、
-      `docs/contracts/connectors.md`、新增 8 条用例
+      `docs/contracts/connectors.md`、新增 11 条用例
 
 一、红绿说明
 
@@ -38,6 +38,11 @@ SLICE-325 场景手册与 OpenAPI 连接器（ADR-0048 切片 3）
 - `test_guide_covers_the_full_walkthrough`：手册含 list/instantiate/enable/
   credentials/审计/未就绪/试运行/查看记录等要点
 - `test_guide_flags_exist_in_help`：手册里的命令与参数在对应 `--help` 中真实存在
+  （含 `credentials register` 的全部参数）
+- `test_connector_enable_keeps_an_enabled_connector`：已启用的连接器再启用原样返回，
+  不改写 `auth_ref`
+- `test_template_openapi_spec_needs_openapi_kind`：带 `openapi_spec` 的模板必须声明
+  `kind=openapi`
 
 三、实现要点
 
@@ -91,9 +96,27 @@ SLICE-325 场景手册与 OpenAPI 连接器（ADR-0048 切片 3）
     ALL PASS
 
     $ python -m pytest -q
-    2590 passed, 106 skipped
+    2592 passed, 106 skipped
 
-六、限制
+六、首轮验证修正（REJECT 后）
+
+- **B1** 手册的 `credentials register` 按原样必然失败：`secret://` 的租户段必须等于
+  凭据绑定登记的租户，也等于工具网关的 `--connector-tenant`（默认 `local`），而手册
+  写的是安装租户与模板 id 拼出的引用。现在模板统一用平台级
+  `secret://local/<name>`，手册改用 `--tenant local --credentials-dir data/credentials`
+  并补上「启用后重启网关、`--connector-tenant` 必须与引用租户段一致」的说明；
+  契约写明 `auth_ref` 是平台级引用。
+- **B2** `enable` 对已启用连接器会静默改写 `auth_ref`，与「已经启用时返回原定义」
+  的契约相反。现在两个后端都先 `if spec.enabled: return spec`
+  （`test_connector_enable_keeps_an_enabled_connector`）。
+- **B3** Postgres 后端把非法 `auth_ref` 的 `ValueError` 包成 `ConnectorStoreUnavailable`。
+  现在单独透传 `ValueError`，与文件后端一致。
+- **N**：手册「四个目录」改正为五个并补凭据目录；`openapi_spec` 只允许
+  `kind=openapi`（`test_template_openapi_spec_needs_openapi_kind`），契约写明模板的
+  `risk_level`/`data_classes` 不覆盖文档；`test_guide_flags_exist_in_help` 增加
+  `credentials register` 参数检查。
+
+七、限制
 
 - `openapi_spec` 的连接器级 `risk_level`/`data_classes` 取导入默认（文档里的
   `x-risk-level`/`x-data-classes` 只作用于操作）；模板里给的值目前不覆盖文档。
@@ -102,6 +125,6 @@ SLICE-325 场景手册与 OpenAPI 连接器（ADR-0048 切片 3）
   或 Vault），配置见 `docs/guides/operations.md`。
 - ADR-0048 至此全部交付。
 
-七、范围外
+八、范围外
 
 - 可视化编排画布与在线模板市场（ADR 已否决）。

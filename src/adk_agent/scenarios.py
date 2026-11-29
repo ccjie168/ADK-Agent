@@ -180,7 +180,11 @@ def _connector_spec(connector: ScenarioConnector, templates_dir: Any) -> Any:
             f"openapi_spec {connector.openapi_spec!r} was rejected ({exc.code})"
         ) from None
     return imported.connector.model_copy(
-        update={"tenant": None, "enabled": False, "auth_ref": connector.auth_ref}
+        update={
+            "tenant": None,
+            "enabled": False,
+            "auth_ref": connector.auth_ref,
+        }
     )
 
 

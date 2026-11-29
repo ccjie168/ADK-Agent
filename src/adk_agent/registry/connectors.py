@@ -132,6 +132,8 @@ class FileConnectorStore:
             if not path.is_file():
                 raise ConnectorNotFound(f"connector not found: {connector_id}")
             spec = ConnectorSpec.model_validate_json(path.read_text(encoding="utf-8"))
+            if spec.enabled:
+                return spec
             updated = _enabled_spec(spec, auth_ref)
             if updated == spec:
                 return spec

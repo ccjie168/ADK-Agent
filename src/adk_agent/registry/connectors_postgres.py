@@ -163,6 +163,8 @@ class PostgresConnectorStore:
                 if row is None:
                     raise ConnectorNotFound(f"connector not found: {connector_id}")
                 spec = self._parse(row, connector_id)
+                if spec.enabled:
+                    return spec
                 updated = _enabled_spec(spec, auth_ref)
                 if updated == spec:
                     return spec
@@ -174,7 +176,7 @@ class PostgresConnectorStore:
                     datetime.now(timezone.utc),
                 )
                 return updated
-        except ConnectorStoreError:
+        except (ConnectorStoreError, ValueError):
             raise
         except Exception as exc:  # noqa: BLE001
             raise ConnectorStoreUnavailable(

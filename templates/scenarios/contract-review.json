@@ -52,7 +52,7 @@
       "kind": "openapi",
       "openapi_spec": "openapi/contract-review.json",
       "base_url": "https://contracts.example.invalid",
-      "auth_ref": "secret://contract-review/contract-store-token",
+      "auth_ref": "secret://local/contract-store-token",
       "data_classes": [
         "confidential"
       ],

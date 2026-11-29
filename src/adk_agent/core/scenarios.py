@@ -111,6 +111,8 @@ class ScenarioConnector(BaseModel):
         if self.openapi_spec is not None:
             if self.openapi_spec.startswith("/") or ".." in self.openapi_spec.split("/"):
                 raise ValueError("openapi_spec must be relative and stay inside the template dir")
+            if self.kind != "openapi":
+                raise ValueError("openapi_spec connectors must declare kind=openapi")
             return self
         if not self.base_url:
             raise ValueError("a connector needs base_url or openapi_spec")

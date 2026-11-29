@@ -160,7 +160,7 @@ def test_template_openapi_spec_is_imported(tmp_path):
     assert spec.kind == "openapi"
     assert spec.enabled is False
     assert spec.tenant is None
-    assert spec.auth_ref == "secret://contract-review/contract-store-token"
+    assert spec.auth_ref == "secret://local/contract-store-token"
     assert {operation.tool_id for operation in spec.operations} == {
         "contract-store.list",
         "contract-store.create",
@@ -169,6 +169,14 @@ def test_template_openapi_spec_is_imported(tmp_path):
     create = next(op for op in spec.operations if op.tool_id == "contract-store.create")
     assert create.risk_level == "L3"
     assert create.write is True
+
+
+def test_template_openapi_spec_needs_openapi_kind():
+    raw = _raw("contract-review")
+    raw["connectors"][0]["kind"] = "http"
+
+    with pytest.raises(ValidationError):
+        ScenarioTemplate.model_validate(raw)
 
 
 def test_template_openapi_spec_cannot_escape_the_directory():
@@ -198,7 +206,7 @@ def test_placeholder_connectors_are_registered_disabled(tmp_path):
     assert spec is not None
     assert spec.enabled is False
     assert spec.tenant is None
-    assert spec.auth_ref == "secret://support-ticket/ticket-system-token"
+    assert spec.auth_ref == "secret://local/ticket-system-token"
 
 
 def test_instantiate_publishes_agents(tmp_path):

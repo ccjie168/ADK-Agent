@@ -10,7 +10,8 @@
 
 - 发布密钥与构建密钥（Ed25519 PEM）。生成办法见
   `docs/guides/compose-signing.md`；`in_process` 工件必须带构建签名。
-- 四个目录：注册表、工件、连接器、术语、场景记录（下面用 `data/` 下的子目录）。
+- 五个目录：注册表、工件、连接器、术语、场景记录（下面用 `data/` 下的子目录），
+  以及供网关读取的凭据目录 `data/credentials`。
 - 审计文件（可选）：`--audit-file data/audit.jsonl`，控制台的审计页也读它。
 
 ## 1. 看有哪些场景
@@ -58,15 +59,17 @@ adk-agent scenario instantiate support-ticket \
 
 填密钥并启用的顺序：
 
-1. 在凭据存储里登记引用（值只进密钥后端，不进仓库）：
+1. 在凭据存储里登记引用（值只进密钥后端，不进仓库）。连接器是平台级对象，
+   `secret://` 的**租户段**必须等于登记的 `--tenant`，也要等于工具网关的
+   `--connector-tenant`（默认 `local`）。模板里的引用就是 `secret://local/...`：
 
    ```bash
-   adk-agent credentials register --tenant acme --id support-ticket-ticket-system-token \
-     --secret-ref secret://support-ticket/ticket-system-token --secret-stdin
+   adk-agent credentials register --tenant local --id ticket-system-token \
+     --secret-ref secret://local/ticket-system-token \
+     --credentials-dir data/credentials --secret-stdin
    ```
 
-   引用名必须与模板里的 `auth_ref` 一致（`secret://support-ticket/ticket-system-token`
-   的第二段）。
+   引用名必须与模板的 `auth_ref` 完全一致。
 
 2. 启用占位：
 
@@ -74,12 +77,22 @@ adk-agent scenario instantiate support-ticket \
    adk-agent connectors enable \
      --connectors-dir data/connectors \
      --id ticket-system \
-     --auth-ref secret://support-ticket/ticket-system-token
+     --auth-ref secret://local/ticket-system-token
    ```
 
-   `--auth-ref` 必须是 `secret://` 引用，否则退出 1。启用后其余定义不变，网关按定义
-   生成工具。`--registry-url` 的注册表服务没有启用端点，命令会提示改用
-   `--connectors-dir`。
+   `--auth-ref` 必须是 `secret://` 引用，否则退出 1。已经启用的连接器再执行会原样
+   返回，不会改写引用（轮换凭据另走 `credentials` 流程）。`--registry-url` 的注册表
+   服务没有启用端点，命令会提示改用 `--connectors-dir`。
+
+3. 让工具网关加载新工具（启用后重启或重新加载网关）：
+
+   ```bash
+   adk-agent serve-tool-gateway --connectors-dir data/connectors \
+     --connector-tenant local --credentials-dir data/credentials ...
+   ```
+
+   `--connector-tenant` 要与 `secret://` 的租户段一致，否则密钥解析会报
+   「belongs to another tenant」。
 
 没有启用连接器时场景仍能安装与试运行：agent 与计划照常工作，只是相关工具不可用；
 就绪状态会一直显示「待填密钥」。

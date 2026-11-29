@@ -31,6 +31,8 @@
 - [ ] 控制台实例化 OpenAPI 模板 -> `test_console_instantiate_openapi_scenario`
 - [ ] CLI 启用占位连接器 -> `test_cli_connector_enable`
 - [ ] 启用必须给 `secret://` 引用 -> `test_connector_enable_requires_secret_reference`
+- [ ] 已启用的连接器再启用不改写引用 -> `test_connector_enable_keeps_an_enabled_connector`
+- [ ] 带 `openapi_spec` 的模板必须声明 `kind=openapi` -> `test_template_openapi_spec_needs_openapi_kind`
 - [ ] 手册覆盖完整演练与未就绪行为 -> `test_guide_covers_the_full_walkthrough`
 - [ ] `--full` 门禁通过
 
