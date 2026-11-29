@@ -70,6 +70,9 @@
 - 其余定义（方法、路径、操作、风险）不变；启用后按定义生成工具。
 - 只有文件后端提供该操作；`--registry-url` 的注册表服务没有启用端点，命令直接
   提示改用 `--connectors-dir`。
+- 控制台的 `POST /api/scenarios/{id}/connectors/{connector_id}/provision`（场景向导
+  的「保存密钥」）把凭据写入与这里的 `enable` 合成一步；业务用户不直接接触
+  `enable`，见 `docs/contracts/scenarios.md`。
 
 ## OpenAPI 导入
 
