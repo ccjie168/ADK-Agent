@@ -249,6 +249,20 @@ def _idempotency_store(args: argparse.Namespace) -> Any:
     return None
 
 
+def _plugin_tool_specs(args: argparse.Namespace, sink: Any, tenant: str) -> list[Any]:
+    """Plugin tools for the gateway; nothing loads unless ``--plugins`` is set."""
+    if not getattr(args, "plugins", False):
+        return []
+    from .plugins import failure_event, load_plugins, plugin_tools
+
+    plugin_set = load_plugins()
+    for failure in plugin_set.failures:
+        print(f"plugin failed: {failure.entry_point}: {failure.reason}", file=sys.stderr)
+        if sink is not None:
+            asyncio.run(sink.emit(failure_event(failure, tenant)))
+    return plugin_tools(plugin_set)
+
+
 def _connector_store(args: argparse.Namespace) -> Any:
     """Build the connector store from ``--connectors-dir`` or ``--registry-url``."""
     from .registry import FileConnectorStore, HttpConnectorStore
@@ -1870,6 +1884,11 @@ def main(argv: list[str] | None = None) -> None:
         help="directory of registered connectors to expose as tools",
     )
     p_tools.add_argument(
+        "--plugins",
+        action="store_true",
+        help="load adk_agent.plugins entry points as extra tool sources",
+    )
+    p_tools.add_argument(
         "--mcp-allow-command",
         action="append",
         default=[],
@@ -2031,6 +2050,11 @@ def main(argv: list[str] | None = None) -> None:
         ),
     )
     _add_audit_args(p_registry)
+
+    p_plugins = sub.add_parser("plugins", help="list installed tools plugins")
+    plugins_sub = p_plugins.add_subparsers(dest="plugins_cmd", required=True)
+    p_plugins_list = plugins_sub.add_parser("list", help="list plugins and load failures")
+    p_plugins_list.add_argument("--group", default=None, help="entry point group override")
 
     p_verify = sub.add_parser("verify-audit", help="verify an audit chain file")
     p_verify.add_argument("path", nargs="?", help="path to a chained audit JSONL file")
@@ -3022,6 +3046,7 @@ def main(argv: list[str] | None = None) -> None:
                     TenantSecretProvider(key_backend, credential_store, audit=sink),
                     inner,
                 )
+            specs.extend(_plugin_tool_specs(args, sink, args.connector_tenant))
             scoped_secrets = TenantScopedSecretProvider(inner, args.connector_tenant)
             specs.extend(build_connector_tools(connector_specs, secrets=scoped_secrets))
             for mcp_spec in connector_specs:
@@ -3338,6 +3363,31 @@ def main(argv: list[str] | None = None) -> None:
             # Same cross-loop caveat as the console command.
             with contextlib.suppress(Exception):
                 asyncio.run(credential_store.aclose())
+    elif args.cmd == "plugins":
+        from .core.plugins import PLUGIN_GROUP
+        from .plugins import load_plugins
+
+        plugin_set = load_plugins(args.group or PLUGIN_GROUP)
+        print(
+            json.dumps(
+                {
+                    "plugins": [
+                        {
+                            "name": plugin.name,
+                            "version": getattr(plugin, "version", None),
+                            "tools": "declared"
+                            if getattr(plugin, "tools", None) is not None
+                            else None,
+                        }
+                        for plugin in plugin_set.plugins
+                    ],
+                    "failures": [
+                        {"entry_point": failure.entry_point, "reason": failure.reason}
+                        for failure in plugin_set.failures
+                    ],
+                }
+            )
+        )
     elif args.cmd == "verify-audit":
         from .audit import (
             AuditChainBroken,

@@ -1,0 +1,94 @@
+SLICE-322 插件入口（ADR-0047 切片 3）
+
+日期: 2026-11-29
+范围: `core/plugins.py`（新）、`plugins.py` 加载器（新）、`cli.py`（`plugins list`、
+      `serve-tool-gateway --plugins`、失败审计）、`docs/contracts/plugins.md`（新）、
+      `examples/plugins/demo_plugin.py`（新）、新增 12 条用例
+
+一、红绿说明
+
+先写 spec 与契约，再写实现，最后补用例（与前两刀相同的顺序偏差，如实记录）。实现前
+`core/plugins.py`、加载器与 `plugins` 子命令都不存在，用例必然 ImportError。
+
+首轮跑用例抓到两处实现问题：加载器对 `entry_point.load()` 的结果又调用了一次（入口点
+必须指向工厂）；`plugins list` 在列举时直接调用 `tools()`，会触发插件副作用甚至异常。
+现在入口点约定为工厂、列举只报告 `tools: "declared"`。
+
+二、用例
+
+    $ python -m pytest tests/test_plugins.py -q
+    ............                                                     [100%]
+    12 passed in 2.50s
+
+- `test_loader_reads_entry_points`：按组加载
+- `test_api_mismatch_is_rejected`：`api` 不匹配拒绝并记录
+- `test_failed_plugin_does_not_block_others`：一个插件抛错不影响其它插件
+- `test_plugin_tools_are_raised_to_l3`：L2/未标风险的工具抬到 L3 且要求审批与幂等
+- `test_high_risk_plugin_tools_are_kept`：L4 保持 L4
+- `test_plugin_without_tools_is_valid`：缺 `tools()` 合法、无工具
+- `test_tuple_tools_and_duplicates`：三元组形式、重复 id 与非法条目
+- `test_plugin_tool_conflicts_with_gateway_tools`：与既有工具冲突即拒
+- `test_plugin_tools_failure_is_recorded`：`tools()` 抛错记失败
+- `test_cli_plugins_list`：JSON 列出插件与失败项
+- `test_plugin_failure_is_audited`：`plugin.load_failed` 审计（target/error_code/tenant）
+- `test_gateway_does_not_load_plugins_by_default`：没有 `--plugins` 完全不碰 entry point
+
+三、实现要点
+
+- `core/plugins.py`：`PLUGINS_API = 1`、`PLUGIN_GROUP = "adk_agent.plugins"`、
+  `PluginFailure(entry_point, reason)`、`validate_plugin`（name/api/tools 可调用）。
+- `plugins.py`：`load_plugins()` 逐入口点加载，任何失败都变成 `PluginFailure`（只记
+  异常类型名，不打印内容）；`plugin_tools()` 把 `ToolSpec` 或三元组转成工具，风险
+  不足 L3 的一律抬到 L3 并要求审批；重复 id 记失败；`failure_event()` 生成审计事件。
+- CLI：`plugins list`（只读，不调用 `tools()`）；`serve-tool-gateway --plugins`
+  通过 `_plugin_tool_specs` 加载，缺省 `False` 时直接返回空列表；失败打印到 stderr
+  并发 `plugin.load_failed` 审计。
+- 示例插件 `examples/plugins/demo_plugin.py`：声明 L2，加载后被抬到 L3。
+
+四、实机验证
+
+    $ python -c "... validate_plugin('demo', DemoPlugin()); plugin_tools(...) ..."
+    [('demo.platform_clock', 'L3', True)]
+    {'now': '2026-11-29T00:05:16.047107+00:00'}
+
+真实插件对象（不是测试替身）经校验、抬风险后可直接调用。
+
+五、门禁
+
+    $ python scripts/check.py --fast
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] secrets
+    ALL PASS
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q
+    2527 passed, 106 skipped
+
+六、限制
+
+- 插件是进程内代码，不隔离、不热加载；只在 `serve-tool-gateway --plugins` 时加载，
+  控制台与控制面不加载。
+- 插件的「连接器执行方式」与「compose 模板」两个扩展点还没有落地：本切片只实现了
+  工具源，契约里也按这个范围写。后续要加时先扩 `plugins_api` 的语义。
+- 失败审计依赖启动时传入的 `sink`；没有 `--audit-file` 时只打印 stderr。
+- `plugins list` 不执行插件代码（只 `load()` 工厂），因此看不到工具数量。
+
+七、范围外
+
+- 0048 场景模板与业务视图。
