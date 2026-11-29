@@ -20,6 +20,8 @@ def test_mobile_bottom_nav_has_four_items():
     for route in ('to="/"', 'to="/tasks"', 'to="/approvals"'):
         assert route in app, route
     assert "navOpen = true" in app
+    assert ':aria-expanded="navOpen"' in app
+    assert 'aria-controls="console-nav"' in app
 
 
 def test_mobile_breakpoint_turns_tables_into_cards():
@@ -28,17 +30,22 @@ def test_mobile_breakpoint_turns_tables_into_cards():
 
     assert ".bottom-nav" in block
     assert "display: grid" in block
-    assert ".data-table thead" in block
-    assert ".data-table tr" in block
+    assert ".table-wrap table" in block
+    assert "min-width: 0" in block
     assert "display: block" in block
     assert "display: none" in block
+    assert "min-width: 720px" not in block
 
 
 def test_mobile_touch_targets():
     css = _read("src", "style.css")
     block = css.split("@media (max-width: 640px)", 1)[1]
 
+    assert "button," in block
+    assert "input," in block
     assert "min-height: 44px" in block
+    assert "var(--card)" in block
+    assert "z-index: 20" in block
 
 
 def test_mobile_nav_dist_built():

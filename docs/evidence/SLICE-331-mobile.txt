@@ -53,13 +53,26 @@ SLICE-331 移动端底部导航与卡片化（ADR-0051 切片 3）
 
 `--fast` 同样是 ALL PASS（2637 / 106）。
 
-五、限制
+五、验证修正（首轮 REJECT）
+
+- **B1（窄屏仍横向滚动）**：640px 段只把 `.data-table` 行改成块，既没覆盖
+  `.table-wrap table { min-width: 720px }`，也漏掉四处没有 `data-table` 类的裸表；
+  同时把 `.table-wrap` 的横向滚动关掉，页面仍会右移。已改为 `.table-wrap table`
+  选择器，补 `min-width: 0`，并让用例断言 `min-width: 0`、不得出现 720px、选择器
+  必须覆盖 `.table-wrap table`。
+- **S2（底栏透明）**：`var(--surface)` 未定义。改用 `var(--card)`，用例锁定。
+- **S3（44px 覆盖不足）**：44px 只落在底栏。640px 段对 `button`、`.nav-item`、
+  `input`、`select`、`textarea`、`.filter` 统一 `min-height: 44px`。
+- **N4（层级与可访问性）**：底栏 `z-index` 从 40 降到 20，低于抽屉 30 与遮罩 25；
+  「更多」补 `aria-controls` 与 `aria-expanded`。
+
+六、限制
 
 - 本切片用源码与产物断言，没有新增浏览器截图；移动端视觉走查可后补。
 - 「更多」只是打开既有侧栏抽屉，没有单独的移动端管理页。
 - 表格卡片化是通用 CSS，不针对单个页面定制列名。
 
-六、范围外
+七、范围外
 
 - 新的移动端路由或手势。
 - ADR-0052 的安全测试补齐。

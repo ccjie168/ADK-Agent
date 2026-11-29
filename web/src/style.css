@@ -1406,10 +1406,20 @@ button.link {
     right: 0;
     bottom: 0;
     left: 0;
-    z-index: 40;
-    background: var(--surface);
+    z-index: 20;
+    background: var(--card);
     border-top: 1px solid var(--border);
     padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  button,
+  .nav-item,
+  .bottom-item,
+  input,
+  select,
+  textarea,
+  .filter {
+    min-height: 44px;
   }
 
   .bottom-item {
@@ -1437,11 +1447,16 @@ button.link {
     overflow-x: visible;
   }
 
-  .data-table thead {
+  .table-wrap table {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .table-wrap table thead {
     display: none;
   }
 
-  .data-table tr {
+  .table-wrap table tr {
     display: block;
     margin-bottom: var(--space-3);
     border: 1px solid var(--border);
@@ -1449,7 +1464,7 @@ button.link {
     padding: var(--space-2);
   }
 
-  .data-table td {
+  .table-wrap table td {
     display: block;
     border: 0;
     padding: 4px 0;

@@ -268,7 +268,13 @@ onBeforeUnmount(() => {
         >
           审批
         </router-link>
-        <button type="button" class="bottom-item bottom-more" @click="navOpen = true">
+        <button
+          type="button"
+          class="bottom-item bottom-more"
+          aria-controls="console-nav"
+          :aria-expanded="navOpen"
+          @click="navOpen = true"
+        >
           更多
         </button>
       </nav>
