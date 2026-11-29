@@ -107,6 +107,48 @@ version)`：
 
 已登记的连接器占位与术语表不回收：它们按定义幂等，重跑即可复用。
 
+## 控制台接口（SLICE-324）
+
+`console --scenarios-dir DIR [--scenarios-templates-dir DIR]` 开启两个接口；模板目录
+缺省 `templates/scenarios`。两个接口都先解析主体、再做能力检查。
+
+### GET /api/scenarios
+
+- 能力：`runs.read`（基础能力）。
+- 查询参数 `tenant`：缺省为调用方租户；管理员可指定；跨租户 403 `tenant_forbidden`。
+- 返回 `{"scenarios": [...]}`，每项含 `id`、`version`、`title`、`description`、
+  `audience`、`agents`（名字与描述）、`steps`（`id`/`agent`/`approval`）、
+  `connectors`（`connector_id`/`kind`/`state`）、`examples`、`instantiated_at`
+  （未实例化为 null）、`approvals`。
+- 连接器 `state`：`ready`（同名连接器已启用）、`pending`（占位存在但未启用）、
+  `missing`（未登记）。就绪信息取自 `connectors.list(target)`，文件、Postgres 与
+  HTTP（`--registry-url`）连接器存储一致。
+- 非法 `tenant`（不符合安全名字）返回 400 `unsafe_tenant`，与 `/api/registry` 一致。
+- 未配置 404 `scenarios_not_configured`；模板目录坏 400 `scenario_invalid`；
+  记录不可读 503 `scenario_store_unavailable`。
+
+### POST /api/scenarios/{id}/instantiate
+
+- 能力：`registry.compose`（publisher 与 admin）。
+- 请求体可带 `{"tenant": "..."}`；缺省为调用方租户，跨租户需 admin，非法租户名
+  400 `unsafe_tenant`。空体按 `{}` 处理；非空但不是合法 JSON 返回 400
+  `invalid_request`。
+- 使用控制台的 `--compose-key`/`--compose-key-id` 与构建密钥；浏览器不接触私钥。
+- 成功返回实例化记录 JSON，并写一条 `scenario.instantiated` 审计。
+- 错误码：`scenarios_not_configured`/`registry_not_configured`/`compose_not_configured`/
+  `connectors_not_configured`/`terminology_not_configured`（404）、
+  `scenario_not_found`（404）、`invalid_request`/`scenario_invalid`（400）、
+  `tenant_forbidden`（403）、`scenario_conflict`/`connector_conflict`/
+  `registry_conflict`（409）、`scenario_store_unavailable`/`artifact_store_unavailable`/
+  `scenario_instantiate_failed`（503）。
+
+### 前端
+
+- `/scenarios`（`runs.read` 可见）：业务语言列表、连接器就绪徽标、需审批步骤；
+  「实例化」按钮仅 `registry.compose` 显示（服务端仍检查）。
+- 「试运行」跳 `/chat?agent=<agent>&text=<示例输入>`，对话页预填；「查看记录」跳
+  `/audit?template=<id>`，审计页只显示该模板的事件。
+
 ## 审计
 
 - `action="scenario.instantiated"`，`template_id` 为模板 id，`target` 为

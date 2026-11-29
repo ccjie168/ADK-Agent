@@ -1,0 +1,152 @@
+SLICE-324 场景业务视图（ADR-0048 切片 2）
+
+日期: 2026-11-29
+范围: `console.py`（`GET /api/scenarios`、`POST /api/scenarios/{id}/instantiate`、
+      `--scenarios-dir`/`--scenarios-templates-dir`）、`cli.py`（两个 console 参数）、
+      `web/src/views/ScenariosView.vue`（新）、`web/src/views/ChatView.vue`（query 预填）、
+      `web/src/views/AuditView.vue`（按模板过滤）、`web/src/router/index.ts`、
+      `web/src/nav.ts`、`web/src/App.vue`（侧边栏）、`web/dist/`（重建）、
+      `docs/contracts/scenarios.md`（控制台接口一节）、新增 19 条用例
+
+一、红绿说明
+
+先写 spec 与契约（控制台接口与前端行为），再写用例：实现前控制台没有这两个接口、
+Vue 没有 `/scenarios` 路由，测试 404 或断言失败；实现后逐条转绿，首轮验证后又补到 18 条。
+
+二、用例
+
+    $ python -m pytest tests/test_console_scenarios.py tests/test_console_vue_scenarios.py -q
+    ...................                                              [100%]
+    19 passed in 3.49s
+
+后端：
+- `test_console_lists_scenarios_with_readiness`：模板 + 记录 + 连接器状态
+  （占位未启用 `pending`、未登记 `missing`），未安装时 `instantiated_at` 为 null
+- `test_console_scenarios_not_configured`：未开 `--scenarios-dir` 时两个接口都 404
+- `test_console_instantiate_requires_compose`：只有 `runs.read` 的角色 403
+- `test_console_instantiate_publishes`：管理员一键实例化并写 `scenario.instantiated`
+- `test_console_instantiate_conflict`：连接器定义冲突映射 409 `connector_conflict`
+- `test_console_instantiate_unknown_scenario`：未知模板 404 `scenario_not_found`
+- `test_console_instantiate_tenant_check`：publisher 不能替别的租户实例化（403），
+  自己租户可以
+- `test_console_lists_ready_connectors`：已启用连接器显示 `ready`
+- `test_console_scenarios_reject_unsafe_tenant`：非法租户 400 `unsafe_tenant`
+- `test_console_scenarios_admin_tenant_scope`：管理员按租户查看
+- `test_console_scenarios_reject_long_tenant`：超过存储长度上限的租户 400
+- `test_console_instantiate_rejects_unsafe_tenant`：请求体里的非法租户 400
+- `test_console_instantiate_rejects_invalid_json`：非空非法 JSON 400 `invalid_request`
+
+前端（源码检查，仓库没有 Vitest）：
+- `test_scenarios_view_fetches_and_gates`：`/api/scenarios`、`runs.read`、
+  `data-capability="registry.compose"`、三种就绪文案
+- `test_scenarios_route_and_nav`：`/scenarios` 路由与导航项
+- `test_scenarios_view_run_links_to_chat`：试运行带 `agent` 与 `text`
+- `test_scenarios_view_records_link_and_audit_filter`：查看记录带 `template`，
+  审计页按 `template_id` 过滤
+- `test_chat_view_reads_query_prefill`：对话页读 `route.query.agent/text`
+- `test_scenarios_dist_built`：重建后的 `web/dist` 含「一键安装」与 `/scenarios`
+
+三、实现要点
+
+- `GET /api/scenarios`（`runs.read`）：模板 + 本租户记录 + 连接器就绪状态；跨租户
+  需 admin；模板目录坏 400，记录不可读 503。
+- `POST /api/scenarios/{id}/instantiate`（`registry.compose`）：用控制台的
+  `--compose-*` 密钥调用 0048-1 的 `instantiate`；404/400/403/409/503 与契约一致；
+  未知异常只记日志、返回固定 `scenario_instantiate_failed`。
+- `console --scenarios-dir DIR`（可选 `--scenarios-templates-dir`，缺省
+  `templates/scenarios`）开启两个接口；不开时 404。
+- Vue：`/scenarios` 用现有卡片系统展示业务语言（谁会收到、需审批的步骤、外部系统
+  就绪徽标）；「实例化」按钮同时受 `registry.compose` 与 `data-capability` 门控；
+  「试运行」跳 `/chat?agent=&text=`；「查看记录」跳 `/audit?template=`。
+- 侧边栏在 App.vue 里仍是字面量（SLICE-307 的取舍），已同步加「场景」并把该分组
+  的可见条件加上 `runs.read`。
+
+四、实机验证
+
+用 `examples/minimal/agent.py` 起控制台（`--ui vue --scenarios-dir` + 模板目录 +
+连接器目录 + compose 密钥，端口 8097），以只读主体（`console_user`，能力
+`chat.run`/`runs.read`/`sessions.read`）访问：
+
+    $ curl -s http://127.0.0.1:8097/api/scenarios
+    {"scenarios":[{"id":"contract-review",...,"connectors":[{"connector_id":
+     "contract-store","kind":"openapi","state":"missing"}],"instantiated_at":null,...
+
+- `docs/evidence/ui/SLICE-324-scenarios.png`：桌面视图，侧边栏「场景」高亮，两张
+  场景卡，外部系统显示「未登记」徽标；只读主体只看到「试运行」（实例化与查看记录
+  按钮隐藏，与能力门控一致）。
+- `docs/evidence/ui/SLICE-324-scenarios-phone.png`：390×844 手机视口，单列卡片，
+  无横向滚动。
+- `docs/evidence/ui/SLICE-324-run-prefill.png`：点击「试运行」后跳到
+  `#/chat?agent=contract_reviewer&text=<示例输入>`，输入框已预填
+  「供应商发来的三年期框架合同，请标出违约与付款风险」；该示例控制台没有发布
+  `contract_reviewer`，所以下拉回退到已加载的 `minimal_agent`（设计如此：只预选已
+  加载的 agent）。
+
+- `docs/evidence/ui/SLICE-324-audit-filter.png`：以 admin 主体访问
+  `#/audit?template=support-ticket`，页头横幅「只显示模板 support-ticket 的记录」与
+  事件行 `scenario.instantiated local/support-ticket@1.0.0` 同时出现（B1 回归的现场
+  复核）。
+
+截图用 headless Edge（CDP）拍摄；控制台重启后才加载新构建（index.html 在启动时缓存）。
+
+五、可访问性检查
+
+- 标题层级：`PageHeader` 的 h1（「场景」）+ 卡片 h3。
+- 就绪状态不只靠颜色：徽标文字「已就绪 / 待填密钥 / 未登记」，颜色只是辅助。
+- 所有操作是带文字的 `<button>`，没有纯图标按钮；导航项有 `NavIcon` + 文字。
+- 390px 视口无横向溢出（截图）；按钮与表单沿用既有触控尺寸。
+
+六、首轮验证修正（REJECT 后）
+
+首轮独立验证 REJECT（两个阻塞项），修正：
+
+- **B1** `GET /api/scenarios` 没校验 `tenant`，非法租户让 `safe_join` 抛
+  `UnsafePath` → 500。现在与 `/api/registry` 一致：非安全名字直接 400
+  `unsafe_tenant`（`test_console_scenarios_reject_unsafe_tenant`）。
+- **B2** 就绪状态只认 `list_all`，HTTP 连接器存储（`--registry-url`）没有该方法，
+  导致服务化部署下永远显示「未登记」。现在用 `connectors.list(target)`（文件、
+  Postgres、HTTP 都实现），（`test_console_lists_ready_connectors`）。
+- **N1** 非空但非法的 JSON 请求体曾被当成空体并真的安装。现在非空非法体 400
+  `invalid_request`（`test_console_instantiate_rejects_invalid_json`）。
+- **N2** 补偿自身失败曾被映射成 400 `scenario_invalid`。新增
+  `ScenarioRollbackError`，控制台映射 503 `scenario_instantiate_failed`。
+- **N3** 补了 `ready`、管理员跨租户与超长租户的用例。审计页的过滤提示改为独立
+  `v-if`，不再作为 `v-else-if` 分支吞掉事件列表；测试断言横幅不是链分支、
+  `audit-log` 由 `visible.length > 0` 守卫。
+- **第二轮 B1**：上一版把横幅放成 `v-else-if="template"`，带 `?template=` 时只显示
+  横幅、事件列表被吞掉。现在横幅是独立节点，空态与列表各自由 `visible` 守卫。
+- **第二轮 B2**：130 字符租户绕过本地名字检查后仍会在 `safe_join` 抛 `UnsafePath`。
+  现在 `scenarios.list` 的 `ValueError` 映射 400 `unsafe_tenant`，与
+  `/api/registry` 一致（`test_console_scenarios_reject_long_tenant`）。
+
+七、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q
+    2582 passed, 106 skipped
+
+八、限制
+
+- `GET /api/scenarios` 用基础能力 `runs.read`，任何登录用户都能看到场景文案与就绪
+  状态（不含密钥）；实例化仍需 `registry.compose`。
+- 「查看记录」的过滤在浏览器里按 `template_id` 做，只覆盖审计页当前拉取的 100 条
+  事件；更早的记录要靠审计服务的查询接口。
+- 没有场景详情页与安装历史；记录只有最新一次（按 `(tenant, 模板, 版本)`）。
+- 模板目录坏时列表整体失败（fail-closed），不逐文件跳过。
+- 连接器存储读取失败时静默降级为全部 `missing`（记日志），列表不失败。
+- 控制台的「重新安装」复用同一记录键，第二次点击直接返回已有记录（幂等）。
+
+九、范围外
+
+- 0048-3 手册与合同审阅模板接入 OpenAPI 导入。

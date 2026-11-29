@@ -3000,6 +3000,8 @@ def build_console_app(
     compose_key_id: str | None = None,
     compose_builder_key: Any | None = None,
     compose_builder_key_id: str | None = None,
+    scenarios: Any | None = None,
+    scenario_templates: str | None = None,
 ) -> FastAPI:
     """Build the console FastAPI app with one Runner per agent."""
     install_log_sanitizer()
@@ -4759,6 +4761,178 @@ def build_console_app(
             }
         )
 
+    @app.get("/api/scenarios")
+    async def list_scenarios(request: Request, tenant: str | None = None) -> Any:
+        from .registry.scenarios import ScenarioStoreUnavailable
+        from .scenarios import ScenarioError, load_templates
+
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "runs.read")
+        if denied is not None:
+            return denied
+        if scenarios is None or not scenario_templates:
+            return JSONResponse({"error": "scenarios_not_configured"}, status_code=404)
+        target = tenant or caller.tenant
+        if tenant and tenant != caller.tenant and "admin" not in caller.roles:
+            return JSONResponse({"error": "tenant_forbidden"}, status_code=403)
+        if not _SAFE_NAME.fullmatch(target):
+            return JSONResponse({"error": "unsafe_tenant"}, status_code=400)
+        try:
+            templates = load_templates(scenario_templates)
+            records = await scenarios.list(target)
+        except ScenarioError:
+            logger.exception("scenario template read failed")
+            return JSONResponse({"error": "scenario_invalid"}, status_code=400)
+        except ValueError:
+            # A tenant that passes the local check but not the store's length cap.
+            return JSONResponse({"error": "unsafe_tenant"}, status_code=400)
+        except ScenarioStoreUnavailable:
+            logger.exception("scenario record read failed")
+            return JSONResponse({"error": "scenario_store_unavailable"}, status_code=503)
+        specs: dict[str, Any] = {}
+        if connectors is not None:
+            try:
+                specs = {spec.connector_id: spec for spec in await connectors.list(target)}
+            except Exception:  # noqa: BLE001
+                logger.exception("connector readiness read failed")
+        recorded = {(record.template_id, record.template_version): record for record in records}
+        payload = []
+        for template in templates:
+            readiness = []
+            for connector in template.connectors:
+                spec = specs.get(connector.connector_id)
+                if spec is None:
+                    state = "missing"
+                elif spec.enabled:
+                    state = "ready"
+                else:
+                    state = "pending"
+                readiness.append(
+                    {
+                        "connector_id": connector.connector_id,
+                        "kind": connector.kind,
+                        "state": state,
+                    }
+                )
+            record = recorded.get((template.id, template.version))
+            payload.append(
+                {
+                    "id": template.id,
+                    "version": template.version,
+                    "title": template.title,
+                    "description": template.description,
+                    "audience": template.audience,
+                    "agents": [
+                        {"name": agent.name, "description": agent.description}
+                        for agent in template.agents
+                    ],
+                    "steps": [
+                        {"id": step.id, "agent": step.agent, "approval": step.approval}
+                        for step in template.plan.steps
+                    ],
+                    "connectors": readiness,
+                    "examples": template.examples,
+                    "instantiated_at": (
+                        record.instantiated_at.isoformat() if record is not None else None
+                    ),
+                    "approvals": (
+                        record.approvals if record is not None else template.plan.approvals
+                    ),
+                }
+            )
+        return JSONResponse({"scenarios": payload})
+
+    @app.post("/api/scenarios/{scenario_id}/instantiate")
+    async def instantiate_scenario(scenario_id: str, request: Request) -> Any:
+        from .compose import ComposeError
+        from .core.connectors import ConnectorConflict, ConnectorToolIdConflict
+        from .registry.artifacts import ArtifactStoreError
+        from .registry.scenarios import ScenarioStoreUnavailable
+        from .scenarios import (
+            ScenarioError,
+            ScenarioInstantiateConflict,
+            ScenarioNotFound,
+            ScenarioRollbackError,
+            instantiate,
+            load_template,
+        )
+
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "registry.compose")
+        if denied is not None:
+            return denied
+        if scenarios is None or not scenario_templates:
+            return JSONResponse({"error": "scenarios_not_configured"}, status_code=404)
+        if registry is None:
+            return JSONResponse({"error": "registry_not_configured"}, status_code=404)
+        if compose_key is None or compose_key_id is None:
+            return JSONResponse({"error": "compose_not_configured"}, status_code=404)
+        if connectors is None:
+            return JSONResponse({"error": "connectors_not_configured"}, status_code=404)
+        if terminology is None:
+            return JSONResponse({"error": "terminology_not_configured"}, status_code=404)
+        raw = await request.body()
+        if raw.strip():
+            try:
+                body = json.loads(raw)
+            except ValueError:
+                return JSONResponse({"error": "invalid_request"}, status_code=400)
+        else:
+            body = {}
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        target = body.get("tenant") or caller.tenant
+        if not isinstance(target, str):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        if target != caller.tenant and "admin" not in caller.roles:
+            return JSONResponse({"error": "tenant_forbidden"}, status_code=403)
+        if not _SAFE_NAME.fullmatch(target):
+            return JSONResponse({"error": "unsafe_tenant"}, status_code=400)
+        try:
+            template = load_template(scenario_templates, scenario_id)
+        except ScenarioNotFound:
+            return JSONResponse({"error": "scenario_not_found"}, status_code=404)
+        except ScenarioError:
+            return JSONResponse({"error": "scenario_invalid"}, status_code=400)
+        if artifact_store is None and not hasattr(registry, "upload_artifact"):
+            return JSONResponse({"error": "artifact_store_unavailable"}, status_code=503)
+        try:
+            record = await instantiate(
+                template,
+                tenant=target,
+                registry=registry,
+                artifact_store=artifact_store,
+                connectors=connectors,
+                terminology=terminology,
+                scenario_store=scenarios,
+                private_key=compose_key,
+                key_id=compose_key_id,
+                builder_key=compose_builder_key,
+                builder_key_id=cast("str", compose_builder_key_id),
+                lifecycle=lifecycle,
+                audit=audit,
+            )
+        except ScenarioInstantiateConflict:
+            return JSONResponse({"error": "scenario_conflict"}, status_code=409)
+        except (ConnectorConflict, ConnectorToolIdConflict):
+            return JSONResponse({"error": "connector_conflict"}, status_code=409)
+        except RegistryConflict:
+            return JSONResponse({"error": "registry_conflict"}, status_code=409)
+        except ScenarioRollbackError:
+            logger.exception("scenario rollback failed")
+            return JSONResponse({"error": "scenario_instantiate_failed"}, status_code=503)
+        except ScenarioStoreUnavailable:
+            logger.exception("scenario record write failed")
+            return JSONResponse({"error": "scenario_store_unavailable"}, status_code=503)
+        except ArtifactStoreError:
+            return JSONResponse({"error": "artifact_store_unavailable"}, status_code=503)
+        except (ScenarioError, ComposeError, ValueError):
+            return JSONResponse({"error": "scenario_invalid"}, status_code=400)
+        except Exception:  # noqa: BLE001
+            logger.exception("scenario instantiate failed")
+            return JSONResponse({"error": "scenario_instantiate_failed"}, status_code=503)
+        return JSONResponse(record.model_dump(mode="json"))
+
     @app.get("/api/tools")
     async def list_tools(request: Request, tenant: str | None = None) -> Any:
         caller = _principal_for(request)
@@ -6448,6 +6622,8 @@ def run_console(
     compose_key_id: str | None = None,
     compose_builder_key: Any | None = None,
     compose_builder_key_id: str | None = None,
+    scenarios: Any | None = None,
+    scenario_templates: str | None = None,
 ) -> None:
     """Serve the console (blocking)."""
     app = build_console_app(
@@ -6503,6 +6679,8 @@ def run_console(
         compose_key_id=compose_key_id,
         compose_builder_key=compose_builder_key,
         compose_builder_key_id=compose_builder_key_id,
+        scenarios=scenarios,
+        scenario_templates=scenario_templates,
     )
 
     import uvicorn

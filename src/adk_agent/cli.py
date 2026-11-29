@@ -2128,6 +2128,16 @@ def main(argv: list[str] | None = None) -> None:
     )
     _add_peer_store_args(p_console)
     p_console.add_argument(
+        "--scenarios-dir",
+        default=None,
+        help="scenario instantiation record directory for the Scenarios view (ADR-0048)",
+    )
+    p_console.add_argument(
+        "--scenarios-templates-dir",
+        default=None,
+        help="scenario template directory (defaults to templates/scenarios when --scenarios-dir is set)",
+    )
+    p_console.add_argument(
         "--terminology-dir",
         default=None,
         help="terminology store directory for the Semantics panel",
@@ -3668,6 +3678,8 @@ def main(argv: list[str] | None = None) -> None:
         console_builder_keys = _builder_trust(args)
         artifact_store = _artifact_store(args)
         registry_client = _agent_registry(args)
+        from .registry import FileScenarioStore
+
         console_lifecycle = _lifecycle_source(args, registry_client)
         tool_grants = _tool_grant_store(args)
         console_connectors: Any = None
@@ -3754,6 +3766,12 @@ def main(argv: list[str] | None = None) -> None:
             compose_key_id=compose_key_id,
             compose_builder_key=compose_builder_key,
             compose_builder_key_id=compose_builder_key_id,
+            scenarios=(FileScenarioStore(args.scenarios_dir) if args.scenarios_dir else None),
+            scenario_templates=(
+                (args.scenarios_templates_dir or "templates/scenarios")
+                if args.scenarios_dir
+                else None
+            ),
         )
         if isinstance(audit_query, PostgresAuditQuery):
             # The pool may have opened in uvicorn's loop, which is now closed;

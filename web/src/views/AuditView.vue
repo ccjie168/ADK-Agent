@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import { useRoute } from "vue-router";
 import { getJson } from "../api/client";
 import { useAuthStore } from "../stores/auth";
 import PageHeader from "../components/PageHeader.vue";
@@ -12,12 +13,20 @@ interface AuditEvent {
   latency_ms?: number | null;
   run_id?: string;
   trace_id?: string;
+  template_id?: string | null;
 }
 
 const auth = useAuthStore();
+const route = useRoute();
+const template = computed(() =>
+  typeof route.query.template === "string" ? route.query.template : "",
+);
 const events = ref<AuditEvent[]>([]);
 const error = ref("");
 const denied = computed(() => !auth.hasCapability("audit.read"));
+const visible = computed(() =>
+  template.value ? events.value.filter((event) => event.template_id === template.value) : events.value,
+);
 
 function lineOf(event: AuditEvent): string {
   const latency = event.latency_ms ?? "-";
@@ -41,13 +50,16 @@ onMounted(async () => {
   <div class="panel">
     <PageHeader title="审计" description="共享审计事件" />
     <p v-if="denied" class="placeholder">无访问权限</p>
-    <p v-else-if="error" class="login-msg">{{ error }}</p>
+    <p v-if="!denied && error" class="login-msg">{{ error }}</p>
+    <p v-if="!denied && !error && template" class="card-meta">
+      只显示模板 {{ template }} 的记录
+    </p>
     <EmptyState
-      v-else-if="events.length === 0"
+      v-if="!denied && !error && visible.length === 0"
       description="审计事件在运行、工具调用与配置变更时写入；用 --audit-file 或审计服务收集后在此查看。"
     >暂无审计事件</EmptyState>
-    <div v-else class="audit-log">
-      <div v-for="(event, index) in events" :key="index" class="audit-line">
+    <div v-if="!denied && !error && visible.length > 0" class="audit-log">
+      <div v-for="(event, index) in visible" :key="index" class="audit-line">
         {{ lineOf(event) }}
       </div>
     </div>

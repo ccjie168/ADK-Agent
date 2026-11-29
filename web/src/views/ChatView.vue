@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import { useRoute } from "vue-router";
 import { apiFetch, getJson } from "../api/client";
 import { useAuthStore } from "../stores/auth";
 import PageHeader from "../components/PageHeader.vue";
@@ -20,6 +21,7 @@ interface SseEvent {
 }
 
 const auth = useAuthStore();
+const route = useRoute();
 const agents = ref<AgentInfo[]>([]);
 const selectedAgent = ref("");
 const message = ref("");
@@ -83,6 +85,12 @@ onMounted(async () => {
   } catch {
     agents.value = [];
   }
+  const wantedAgent = typeof route.query.agent === "string" ? route.query.agent : "";
+  if (wantedAgent && agents.value.some((agent) => agent.name === wantedAgent)) {
+    selectedAgent.value = wantedAgent;
+  }
+  const wantedText = typeof route.query.text === "string" ? route.query.text : "";
+  if (wantedText) message.value = wantedText;
 });
 </script>
 
