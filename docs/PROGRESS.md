@@ -2,7 +2,7 @@
 
 更新日期: 2026-11-30
 分支: master（工作区干净，只留本地工具目录未跟踪）
-最新提交: `2db76fc` docs: add slice tiers, spec risk level and progress states (SLICE-336) (#426)
+最新提交: `25a57ed` feat: require guard tests on contracts (SLICE-337) (#427)
 状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）。
 
 ## 本次暂停交接
@@ -1073,10 +1073,14 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `docs/specs/_template.md` 增加 `风险级别` 字段与 high 档的 STRIDE/数据流图要求，
         本文件增加 `blocked`/`needs-spec`/`needs-reverify` 状态定义。契约章节的守护用例
         标注与 `check_specs.py` 校验由 SLICE-337 落地。
-      - SLICE-337 契约守护用例标注与校验（full，#427）：`docs/contracts/*.md`（README 除外）
+      - SLICE-337 契约守护用例标注与校验（full）~~已合并 `25a57ed`~~（#427）：`docs/contracts/*.md`（README 除外）
         各加 `## 守护用例`；`scripts/check_specs.py` 校验缺失、空引用与不存在的用例名，
         契约正文与围栏里的假标题不算守护；README 写明规则。11 条新用例；门禁 2681/106。
         证据 `docs/evidence/SLICE-337-contract-guards.txt`。
+      - SLICE-338 控制台按请求读取 `index.html`（micro）：8000/8102 演示进程在 `web/dist`
+        重建后仍返回旧壳，引用已删除的哈希资源导致白屏；`build_console_app` 改为每次
+        `GET /` 与 `/auth/callback` 读取当前 `index.html`，legacy 壳不变。先红后绿；
+        门禁 2682/106。证据 `docs/evidence/SLICE-338-console-shell.txt`。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
