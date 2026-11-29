@@ -23,6 +23,8 @@ spec:
         - name: console
           image: adk-agent@sha256:0000000000000000000000000000000000000000000000000000000000000000
           imagePullPolicy: IfNotPresent
+          securityContext:
+            readOnlyRootFilesystem: true
           command:
             - python
             - -m
@@ -138,6 +140,8 @@ spec:
         - name: mcp
           image: adk-agent@sha256:0000000000000000000000000000000000000000000000000000000000000000
           imagePullPolicy: IfNotPresent
+          securityContext:
+            readOnlyRootFilesystem: true
           command:
             - python
             - -m
@@ -243,6 +247,8 @@ spec:
         - name: audit
           image: adk-agent@sha256:0000000000000000000000000000000000000000000000000000000000000000
           imagePullPolicy: IfNotPresent
+          securityContext:
+            readOnlyRootFilesystem: true
           command:
             - python
             - -m
@@ -325,6 +331,8 @@ spec:
         - name: registry
           image: adk-agent@sha256:0000000000000000000000000000000000000000000000000000000000000000
           imagePullPolicy: IfNotPresent
+          securityContext:
+            readOnlyRootFilesystem: true
           command:
             - python
             - -m

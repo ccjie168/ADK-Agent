@@ -27,6 +27,8 @@ jobs:
         with:
           version: v0.76.2
       - run: trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile .trivyignore.yaml adk-agent:${{ github.sha }}
+      - run: trivy config --severity HIGH,CRITICAL --exit-code 1 deploy/k8s
+      - run: trivy config --severity HIGH,CRITICAL --exit-code 1 Dockerfile
       - run: python scripts/sbom.py -o sbom.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
