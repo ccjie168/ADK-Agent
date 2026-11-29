@@ -1,6 +1,11 @@
 # SLICE-NNN <标题>
 
 状态: draft | planned | in_progress | review | gated | merged
+风险级别: low | medium | high
+
+> 命中鉴权、密钥、出网、租户隔离任一项就填 `high`。`high` 必须把下面的 5 问
+> 扩成 STRIDE（六类逐条写“不适用 / 由谁缓解”），补一张数据流图（Mermaid 或
+> ASCII），并为每类威胁写至少一条负向用例。
 
 ## 意图（要什么，不写怎么写）
 
