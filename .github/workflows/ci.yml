@@ -32,3 +32,12 @@ jobs:
         with:
           name: sbom
           path: sbom.json
+
+  frontend-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      # Node and npm ship with the runner image; the lockfile pins the tree.
+      - run: npm ci --prefix web --ignore-scripts
+      - run: npm audit --prefix web --registry=https://registry.npmjs.org --audit-level=high

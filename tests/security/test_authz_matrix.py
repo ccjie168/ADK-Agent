@@ -1,0 +1,189 @@
+"""SLICE-332: every console API route goes through the authz matrix (ADR-0052)."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from google.adk.agents import LlmAgent
+
+from adk_agent.console import build_console_app
+from adk_agent.registry import FileAgentRegistry
+
+ROOT = Path(__file__).resolve().parents[2]
+AUTH = {"Authorization": "Bearer secret"}
+
+# (method, path pattern, required capability or "authenticated").
+MATRIX = [
+    ("GET", r"/api/agents", "registry.read"),
+    ("GET", r"/api/approvals", "approvals.read"),
+    ("GET", r"/api/approvals/history", "approvals.read"),
+    ("POST", r"/api/approvals/\{[^}]+\}", "approvals.decide"),
+    ("POST", r"/api/ask-ai", "runs.read"),
+    ("GET", r"/api/audit", "audit.read"),
+    ("POST", r"/api/chat", "chat.run"),
+    ("POST", r"/api/chat/stream", "chat.run"),
+    ("POST", r"/api/compose", "registry.compose"),
+    ("POST", r"/api/compose/preview", "registry.compose"),
+    ("GET", r"/api/compose/templates", "registry.compose"),
+    ("GET", r"/api/connector-requests", "connectors.read"),
+    ("POST", r"/api/connector-requests", "connectors.manage"),
+    ("POST", r"/api/connector-requests/\{[^}]+\}/decide", "connectors.manage"),
+    ("GET", r"/api/connectors", "connectors.read"),
+    ("POST", r"/api/connectors", "connectors.manage"),
+    ("POST", r"/api/connectors/\{[^}]+\}/check", "connectors.manage"),
+    ("POST", r"/api/connectors/\{[^}]+\}/disable", "connectors.manage"),
+    ("GET", r"/api/credentials", "connectors.read"),
+    ("POST", r"/api/credentials", "connectors.manage"),
+    ("POST", r"/api/credentials/\{[^}]+\}/disable", "connectors.manage"),
+    ("POST", r"/api/import/agent", "registry.publish"),
+    ("POST", r"/api/import/terminology", "semantics.write"),
+    ("GET", r"/api/live", "authenticated"),
+    ("GET", r"/api/me", "authenticated"),
+    ("GET", r"/api/model", "model.read"),
+    ("GET", r"/api/model-config", "model.read"),
+    ("PUT", r"/api/model-config", "model.write"),
+    ("GET", r"/api/model-providers", "model.read"),
+    ("PUT", r"/api/model-providers/\{[^}]+\}", "model.write"),
+    ("PUT", r"/api/model-providers/\{[^}]+\}/key", "model.write"),
+    ("DELETE", r"/api/model-providers/\{[^}]+\}/key", "model.write"),
+    ("GET", r"/api/overview", "ops.read"),
+    ("GET", r"/api/peers", "peers.read"),
+    ("POST", r"/api/peers", "peers.manage"),
+    ("POST", r"/api/peers/\{[^}]+\}/disable", "peers.manage"),
+    ("POST", r"/api/peers/\{[^}]+\}/grants", "peers.manage"),
+    ("DELETE", r"/api/peers/\{[^}]+\}/grants/\{[^}]+\}", "peers.manage"),
+    ("GET", r"/api/plans", "runs.read"),
+    ("GET", r"/api/quota", "ops.read"),
+    ("GET", r"/api/rag", "ops.read"),
+    ("GET", r"/api/registry", "registry.read"),
+    ("POST", r"/api/registry/load", "registry.load"),
+    ("POST", r"/api/registry/unload", "registry.load"),
+    ("GET", r"/api/registry/\{[^}]+\}/\{[^}]+\}/\{[^}]+\}/eval", "registry.read"),
+    ("GET", r"/api/remote-agents", "peers.read"),
+    ("POST", r"/api/remote-agents", "peers.manage"),
+    ("POST", r"/api/remote-agents/\{[^}]+\}/disable", "peers.manage"),
+    ("POST", r"/api/remote-agents/\{[^}]+\}/refresh", "peers.manage"),
+    ("GET", r"/api/roles", "roles.read"),
+    ("PUT", r"/api/roles/\{[^}]+\}", "roles.manage"),
+    ("DELETE", r"/api/roles/\{[^}]+\}", "roles.manage"),
+    ("GET", r"/api/runs", "runs.read"),
+    ("GET", r"/api/scenarios", "runs.read"),
+    ("POST", r"/api/scenarios/\{[^}]+\}/connectors/\{[^}]+\}/provision", "registry.compose"),
+    ("POST", r"/api/scenarios/\{[^}]+\}/instantiate", "registry.compose"),
+    ("GET", r"/api/security", "ops.read"),
+    ("GET", r"/api/semantics", "ops.read"),
+    ("POST", r"/api/semantics/route", "ops.read"),
+    ("GET", r"/api/sessions", "sessions.read"),
+    ("GET", r"/api/tenants", "ops.read"),
+    ("GET", r"/api/tool-grants", "grants.read"),
+    ("POST", r"/api/tool-grants", "grants.request"),
+    ("GET", r"/api/tool-grants/usage", "grants.read"),
+    ("POST", r"/api/tool-grants/\{[^}]+\}/decide", "grants.decide"),
+    ("GET", r"/api/tools", "tools.read"),
+    ("GET", r"/api/traces/\{[^}]+\}", "runs.read"),
+    ("GET", r"/api/users", "roles.read"),
+    ("PUT", r"/api/users/\{[^}]+\}", "roles.manage"),
+    ("DELETE", r"/api/users/\{[^}]+\}", "roles.manage"),
+]
+
+LOW_PRIVILEGE_DENIED = [
+    "/api/roles",
+    "/api/users",
+    "/api/credentials",
+    "/api/audit",
+    "/api/connectors",
+    "/api/registry",
+    "/api/tools",
+    "/api/security",
+    "/api/tool-grants",
+    "/api/model-config",
+]
+
+
+def _agents() -> dict[str, LlmAgent]:
+    return {"probe": LlmAgent(name="probe", model="gemini-2.5-pro", instruction="x")}
+
+
+def _app(roles: list[str], root: Path | None = None):
+    registry = FileAgentRegistry(root / "registry") if root is not None else None
+    return build_console_app(_agents(), auth_token="secret", roles=roles, registry=registry)
+
+
+def _api_routes(app) -> list[tuple[str, str]]:
+    routes = []
+    for route in app.routes:
+        path = getattr(route, "path", "")
+        if not path.startswith("/api/"):
+            continue
+        for method in sorted(getattr(route, "methods", set()) or set()):
+            if method in {"GET", "POST", "PUT", "DELETE", "PATCH"}:
+                routes.append((method, path))
+    return routes
+
+
+def _classified(method: str, path: str) -> bool:
+    return any(
+        rule_method == method and re.fullmatch(pattern, path) for rule_method, pattern, _ in MATRIX
+    )
+
+
+def test_every_api_route_is_classified():
+    with TestClient(_app(["admin"])) as client:
+        routes = _api_routes(client.app)
+
+    assert routes
+    missing = [(method, path) for method, path in routes if not _classified(method, path)]
+    assert missing == []
+
+
+def test_anonymous_is_rejected():
+    with TestClient(_app(["admin"])) as client:
+        routes = _api_routes(client.app)
+        failures = []
+        for method, path in routes:
+            url = re.sub(r"\{[^}]+\}", "x", path)
+            response = client.request(method, url)
+            if response.status_code != 401:
+                failures.append((method, url, response.status_code))
+
+    assert failures == []
+
+
+def test_low_privilege_cannot_read_admin_panels():
+    with TestClient(_app(["requester"])) as client:
+        for path in LOW_PRIVILEGE_DENIED:
+            response = client.get(path, headers=AUTH)
+            assert response.status_code == 403, path
+            assert response.json() == {"error": "forbidden"}, path
+
+        assert client.get("/api/me", headers=AUTH).status_code == 200
+        assert client.get("/api/runs", headers=AUTH).status_code == 200
+
+
+def test_cross_tenant_reads_are_forbidden(tmp_path):
+    with TestClient(_app(["operator"], tmp_path)) as client:
+        response = client.get("/api/registry?tenant=other", headers=AUTH)
+
+    assert response.status_code == 403
+    assert response.json() == {"error": "tenant_forbidden"}
+
+
+def test_codeql_scans_typescript():
+    workflow = (ROOT / ".github" / "workflows" / "codeql.yml").read_text(encoding="utf-8")
+
+    assert "javascript-typescript" in workflow
+    assert '"web/**"' in workflow
+
+
+def test_ci_runs_npm_audit():
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    assert "npm audit" in workflow
+    assert "--audit-level=high" in workflow
+
+
+if __name__ == "__main__":
+    pytest.main([__file__])
