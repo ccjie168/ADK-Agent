@@ -22,7 +22,6 @@ REQUIRED = (
 STATUS = re.compile(r"^状态:\s*(\w+)", re.MULTILINE)
 SLICE_NUMBER = re.compile(r"SLICE-(\d+)")
 CONTRACTS = ROOT / "docs" / "contracts"
-GUARD_SECTION = re.compile(r"^## 守护用例\s*$(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 # SLICE-146 introduced the reference check; earlier specs are historical records and keep their citations.
 REFERENCE_FLOOR = 146
 TEST_NAME = "test_[A-Za-z0-9_]+"
@@ -78,11 +77,32 @@ def check_dir(directory: Path, known_tests: set[str] | None = None) -> list[tupl
     return failures
 
 
+def guard_body(text: str) -> str | None:
+    """Return the body of the first `## 守护用例` section, ignoring fenced headings."""
+    fence = False
+    body: list[str] | None = None
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            fence = not fence
+            if body is not None:
+                body.append(line)
+            continue
+        if not fence and line.startswith("## "):
+            if body is not None:
+                break
+            if line.strip() == "## 守护用例":
+                body = []
+            continue
+        if body is not None:
+            body.append(line)
+    return None if body is None else "\n".join(body)
+
+
 def check_contract(path: Path, known_tests: set[str]) -> list[str]:
-    match = GUARD_SECTION.search(path.read_text(encoding="utf-8"))
-    if match is None:
+    body = guard_body(path.read_text(encoding="utf-8"))
+    if body is None:
         return ["missing-guards"]
-    names = set(TEST_REF.findall(match.group(1)))
+    names = set(TEST_REF.findall(body))
     if not names:
         return ["no-guards"]
     return sorted(f"unknown-test:{name}" for name in names - known_tests)

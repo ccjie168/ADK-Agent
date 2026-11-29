@@ -199,3 +199,33 @@ def test_repository_contracts_declare_existing_guards():
     failures = check_specs.check_contract_dir(check_specs.CONTRACTS, check_specs.defined_tests())
 
     assert failures == []
+
+
+def test_contract_guard_ignores_headings_inside_fences(tmp_path):
+    path = tmp_path / "thing.md"
+    path.write_text(
+        "# contract\n\n## 行为\n\n```\n## 守护用例\n\n- `test_fake`\n```\n",
+        encoding="utf-8",
+    )
+
+    assert check_specs.check_contract(path, {"test_real"}) == ["missing-guards"]
+
+
+def test_contract_guard_section_stops_at_next_heading(tmp_path):
+    path = tmp_path / "thing.md"
+    path.write_text(
+        "# contract\n\n## 守护用例\n\n- `test_real`\n\n## 其它\n\n- `test_outside`\n",
+        encoding="utf-8",
+    )
+
+    assert check_specs.check_contract(path, {"test_real"}) == []
+
+
+def test_contract_guard_reports_only_unknown_names(tmp_path):
+    path = tmp_path / "thing.md"
+    path.write_text(
+        "# contract\n\n## 守护用例\n\n- `test_real`\n- `test_missing`\n",
+        encoding="utf-8",
+    )
+
+    assert check_specs.check_contract(path, {"test_real"}) == ["unknown-test:test_missing"]

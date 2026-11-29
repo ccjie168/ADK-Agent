@@ -9,7 +9,8 @@ SLICE-337 契约守护用例标注与校验（流程补丁第 3 项）
 
 先写 spec 与 8 条用例。实现前 `check_contract` 不存在，用例报 AttributeError；
 契约没有守护节时 `check_specs.py` 仍然通过，引用不存在的用例也不被拦。
-补齐校验与 19 份契约标注后全部转绿。
+补齐校验与 19 份契约标注后转绿。首版用正则截取守护节，验证代理指出围栏里的假标题会被
+当成守护节；先补一条围栏用例（红），再改成逐行解析（忽略代码围栏）。
 
 红态（实现前）:
 
@@ -18,12 +19,15 @@ SLICE-337 契约守护用例标注与校验（流程补丁第 3 项）
     8 failed, 8 passed in 1.04s
 
 其中只有 `test_repository_contracts_declare_existing_guards` 在实现校验后、标注契约前
-仍为红，用来证明仓库内的契约确实需要逐个补标注。
+仍为红，用来证明仓库内的契约确实需要逐个补标注。围栏用例在首版实现后单独跑红:
+
+    $ python -m pytest tests/test_check_specs.py -q
+    1 failed, 18 passed in 1.60s
 
 二、用例
 
     $ python -m pytest tests/test_check_specs.py -q
-    16 passed
+    19 passed
 
 - `test_contract_without_guards_is_rejected`：缺 `## 守护用例` -> `missing-guards`
 - `test_contract_without_guard_refs_is_rejected`：有节但没有反引号用例 -> `no-guards`
@@ -33,14 +37,20 @@ SLICE-337 契约守护用例标注与校验（流程补丁第 3 项）
 - `test_contract_dir_skips_readme`：README 不要求守护节
 - `test_main_flags_contract_guard_problems`：`main()` 汇总契约问题并退出 1
 - `test_repository_contracts_declare_existing_guards`：仓库内 19 份契约全部通过
+- `test_contract_guard_ignores_headings_inside_fences`：代码围栏里的假 `## 守护用例`
+  不算守护节
+- `test_contract_guard_section_stops_at_next_heading`：守护节在下一个二级标题处结束
+- `test_contract_guard_reports_only_unknown_names`：存在与不存在的用例混写时只报后者
 
 三、实现要点
 
-- `scripts/check_specs.py` 新增 `CONTRACTS`、`GUARD_SECTION`、`check_contract`、
+- `scripts/check_specs.py` 新增 `CONTRACTS`、`guard_body`、`check_contract`、
   `check_contract_dir`；`main()` 把契约问题与 spec 问题一起汇总，沿用 `[FAIL] <文件>: <问题>`
   输出与非零退出，门禁 specs 步不需要改。
-- 守护节只取 `## 守护用例` 到下一个 `## ` 之间的内容，避免把契约正文里的用例名误当守护；
-  用例名仍用 AST 枚举的 `defined_tests()` 校验，不执行任何被引用的代码。
+- `guard_body` 逐行取 `## 守护用例` 到下一个二级标题之间的内容，并跟踪代码围栏；
+  围栏里的假标题不算节，节内围栏中的标题也不会提前截断。契约正文里的用例名不算守护。
+- 用例名用 AST 枚举的 `defined_tests()` 校验，不执行任何被引用的代码；路径前缀只作说明，
+  本次不校验它是否存在（README 已注明）。
 - 19 份 `.md` 契约各补一节，每节 1–2 条与契约行为直接相关的用例；README 写入规则并明确
   自己豁免。
 - JSON schema 不在本次范围：它们由 `tests/core/test_contracts.py::test_contracts_in_sync`
@@ -61,9 +71,9 @@ SLICE-337 契约守护用例标注与校验（流程补丁第 3 项）
     ALL PASS
 
     $ python -m pytest -q   （gate 的 test 步）
-    2678 passed, 106 skipped
+    2681 passed, 106 skipped
 
-`--fast` 同样是 ALL PASS（2678 / 106）。
+`--fast` 同样是 ALL PASS（2681 / 106）。
 
 五、限制
 

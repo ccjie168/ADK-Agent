@@ -29,6 +29,12 @@ specs 步检查这一节存在、至少引用一个用例、且引用的用例�
   `test_contract_dir_skips_readme`
 - [x] 仓库内所有契约都声明了真实存在的守护用例 ->
   `test_repository_contracts_declare_existing_guards`
+- [x] 围栏里的假标题不算守护节 ->
+  `test_contract_guard_ignores_headings_inside_fences`
+- [x] 守护节在下一个二级标题处结束 ->
+  `test_contract_guard_section_stops_at_next_heading`
+- [x] 同时引用存在与不存在的用例时只报后者 ->
+  `test_contract_guard_reports_only_unknown_names`
 - [x] `--full` 门禁通过
 
 ## 反例

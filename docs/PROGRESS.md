@@ -1075,7 +1075,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         标注与 `check_specs.py` 校验由 SLICE-337 落地。
       - SLICE-337 契约守护用例标注与校验（full，#427）：`docs/contracts/*.md`（README 除外）
         各加 `## 守护用例`；`scripts/check_specs.py` 校验缺失、空引用与不存在的用例名，
-        契约正文里的用例名不算守护；README 写明规则。8 条新用例；门禁 2678/106。
+        契约正文与围栏里的假标题不算守护；README 写明规则。11 条新用例；门禁 2681/106。
         证据 `docs/evidence/SLICE-337-contract-guards.txt`。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
