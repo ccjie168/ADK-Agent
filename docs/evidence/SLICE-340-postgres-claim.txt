@@ -1,0 +1,97 @@
+SLICE-340 Postgres 多副本审批恢复 claim
+
+日期: 2026-11-30
+范围: `src/adk_agent/approval_resumer.py`、`src/adk_agent/approvals_postgres.py`、
+      `tests/test_approval_resumer.py`、`tests/test_approvals_postgres.py`、
+      `docs/guides/deferred-approvals.md`、`docs/specs/SLICE-340-postgres-claim.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写用例。实现前 `ApprovalResumer` 没有 `claim` 参数，`PostgresApprovalInbox` 没有
+`claim_resume`：三条单元用例报 AttributeError/TypeError。
+
+首版红态:
+
+    $ python -m pytest tests/test_approval_resumer.py tests/test_approvals_postgres.py -q
+    ...
+    3 failed, 14 passed, 13 skipped in 3.31s
+
+独立验证指出 B1：首版在 claim 之前就把请求记进 `_seen` 并推进 watermark，claim 抛
+数据库异常时该决定在本进程内永远不会再被轮询到。补 `test_claim_error_does_not_consume_the_entry`
+并把 claim 移到消费之前；该用例对修正前实现会在第一次 `run_once` 抛 `RuntimeError`。
+
+二、用例
+
+    $ python -m pytest tests/test_approval_resumer.py tests/test_approvals_postgres.py -q
+    19 passed, 15 skipped
+
+    $ TEST_POSTGRES_URL=<本机 Postgres DSN> \
+      python -m pytest tests/test_approvals_postgres.py -q
+    17 passed
+
+- `test_claim_callable_allows_one_winner`：显式 claim 回调只允许一个恢复器处理
+- `test_inbox_claim_resume_is_used_automatically`：inbox 自带 claim_resume 时自动使用
+- `test_async_claim_is_awaited`：异步 claim 返回 False 时跳过，而不是当作真值
+- `test_claim_error_does_not_consume_the_entry`：claim 抛错后条目不入 `_seen`、
+  watermark 不前进，下一轮成功恢复
+- `test_claim_error_does_not_advance_past_later_entries`：旧条目 claim 失败时本轮中止，
+  更新的条目不会把 watermark 推过它
+- `test_postgres_claim_resume_has_one_winner`（live，`asyncio.gather` 并发）：两个
+  inbox 实例抢同一 id，恰好一个 True
+- `test_prune_keeps_claims_for_archived_requests`（live）：归档后 claim 行保留，新副本
+  不会重跑已恢复的归档决定
+- `test_prune_delete_removes_resume_claims`（live）：硬删除时在同一事务里清理 claim
+- `test_claim_dir_allows_one_winner`、`test_claim_rejects_unsafe_request_ids`：文件锁
+  行为不变
+
+三、实现要点
+
+- `ApprovalResumer` 新增可选 `claim` 回调；`_claim` 改为异步，优先用显式 `claim`，
+  否则用 inbox 的 `claim_resume`，再否则用 `claim_dir` 文件锁，最后回退为不限制。
+- 消费顺序：先 claim，成功或明确失败后才 `_consume`（记 `_seen` + 推进 watermark）；
+  claim 抛非 `ValueError` 异常时记录日志并中止本轮，防止更新的条目把 watermark 推过
+  未消费的旧条目，下一轮重试；非法 id 的 `ValueError` 仍然传播。
+- `PostgresApprovalInbox.claim_resume` 用
+  `INSERT INTO adk_approval_resumes ... ON CONFLICT DO NOTHING RETURNING`，
+  主键保证跨主机只有一个副本成功；schema 初始化创建该表。
+- `prune` 在同一个事务里归档/删除审批；归档保留 claim，硬删除时清理。
+- `docs/guides/deferred-approvals.md` 更新单赢家说明与故障表，删掉“Postgres 多副本
+  没有跨主机锁”的已知缺口。
+
+四、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2690 passed, 109 skipped
+
+`--fast` 同样是 ALL PASS（2690 / 109）。skip 包含三条需要 `TEST_POSTGRES_URL` 的
+live 用例；本机已用 55432 上的 Postgres 单独跑过，17 passed。
+
+五、限制
+
+- claim 表只按 request id 记账，不设租约/TTL。副本 claim 成功后、handler 执行前崩溃，
+  claim 行在归档后仍保留，只有硬删除才清除，因此该决定不会再被其它副本恢复，需要按
+  审计/计数人工重放；这是单赢家的代价，接多副本前应配合运维告警。
+- claim 以 request id 为键：若一个 id 在归档后被复用，硬删除新记录会连带清掉共享的
+  claim，新副本仍可能重跑旧的归档决定。request id 应视为一次性，不能复用。
+- 运维在恢复器批处理途中执行硬删除（`archive=False`）时，已读入批内的条目仍可能在其
+  claim 行被删后抢到 claim，造成第二次恢复；硬删除应避开活跃的恢复器。
+- `history` 的游标只有时间，`since` 用严格 `>` 过滤；同一 `terminal_at` 的终态条目超过
+  `batch` 时，批次外的同刻条目不会被后续轮询拉到。复合 `(terminal_at, request_id)`
+  游标是后续项。
+- 自定义 inbox 若不实现 `claim_resume`，需要显式传 `claim=`，否则回退到 `claim_dir`
+  或不做限制；手册已写明。
+- 归档审批的 claim 行会长期保留（每行只有 request_id 与时间），这是防止新副本重跑
+  已恢复决定所必需的；重复轮询依赖内存 `_seen` 与 claim 双重去重。

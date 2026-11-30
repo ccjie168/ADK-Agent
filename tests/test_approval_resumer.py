@@ -238,6 +238,113 @@ def test_claim_rejects_unsafe_request_ids(tmp_path):
         asyncio.run(resumer.run_once())
 
 
+def test_claim_callable_allows_one_winner():
+    entries = [_entry("req-callable")]
+    handled: list[str] = []
+    taken: set[str] = set()
+
+    async def handler(entry):
+        handled.append(entry.request.request_id)
+
+    async def claim(request_id):
+        if request_id in taken:
+            return False
+        taken.add(request_id)
+        return True
+
+    first = ApprovalResumer(FakeInbox(entries), handler, claim=claim)
+    second = ApprovalResumer(FakeInbox(entries), handler, claim=claim)
+    asyncio.run(first.run_once())
+    asyncio.run(second.run_once())
+
+    assert handled == ["req-callable"]
+    assert first.handled == 1
+    assert second.handled == 0
+    assert second.skipped == 1
+
+
+def test_inbox_claim_resume_is_used_automatically():
+    entries = [_entry("req-inbox")]
+    handled: list[str] = []
+
+    class ClaimingInbox(FakeInbox):
+        def __init__(self, rows):
+            super().__init__(rows)
+            self.taken: set[str] = set()
+
+        async def claim_resume(self, request_id):
+            if request_id in self.taken:
+                return False
+            self.taken.add(request_id)
+            return True
+
+    async def handler(entry):
+        handled.append(entry.request.request_id)
+
+    inbox = ClaimingInbox(entries)
+    first = ApprovalResumer(inbox, handler)
+    second = ApprovalResumer(inbox, handler)
+    asyncio.run(first.run_once())
+    asyncio.run(second.run_once())
+
+    assert handled == ["req-inbox"]
+    assert second.handled == 0
+    assert second.skipped == 1
+
+
+def test_async_claim_is_awaited():
+    async def claim(request_id):
+        return False
+
+    resumer = ApprovalResumer(FakeInbox([_entry("req-async")]), lambda entry: None, claim=claim)
+
+    assert asyncio.run(resumer.run_once()) == 0
+    assert resumer.skipped == 1
+
+
+def test_claim_error_does_not_consume_the_entry():
+    entries = [_entry("req-retry")]
+    handled: list[str] = []
+    calls = {"n": 0}
+
+    async def claim(request_id):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("db down")
+        return True
+
+    async def handler(entry):
+        handled.append(entry.request.request_id)
+
+    resumer = ApprovalResumer(FakeInbox(entries), handler, claim=claim)
+    asyncio.run(resumer.run_once())
+    asyncio.run(resumer.run_once())
+
+    assert handled == ["req-retry"]
+    assert calls["n"] == 2
+
+
+def test_claim_error_does_not_advance_past_later_entries():
+    entries = [_entry("req-a", minutes=0), _entry("req-b", minutes=1)]
+    handled: list[str] = []
+    failures = {"req-a": 1}
+
+    async def claim(request_id):
+        if failures.get(request_id):
+            failures[request_id] -= 1
+            raise RuntimeError("db down")
+        return True
+
+    async def handler(entry):
+        handled.append(entry.request.request_id)
+
+    resumer = ApprovalResumer(FakeInbox(entries), handler, claim=claim)
+    asyncio.run(resumer.run_once())
+    asyncio.run(resumer.run_once())
+
+    assert handled == ["req-a", "req-b"]
+
+
 def test_runbook_documents_deferred_approvals():
     from pathlib import Path as _Path
 
