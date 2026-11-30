@@ -1106,7 +1106,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         2786/16（16 个 `a2a-sdk` 用例因未锁驱动而跳过）。首轮 CI gate 因 dev.lock 缺
         asyncpg/sqlalchemy 13 failed，补 `postgres` extra 并重编译锁文件后转绿。
         证据 `docs/evidence/SLICE-341-ci-postgres.txt`。
-      - SLICE-342 设置页替换占位符（full）：`/settings` 从 `PlaceholderView` 换成
+      - SLICE-342 设置页替换占位符（full，#433）：`/settings` 从 `PlaceholderView` 换成
         `SettingsView`，含外观（浅色/深色，与顶栏通过 provide/inject 共享状态）、身份
         （租户/主体/角色/能力，只读）与关于（包版本）；重建 `web/dist`。5 条源码检查
         用例先红后绿；门禁 2792/15。证据 `docs/evidence/SLICE-342-settings.txt`。
