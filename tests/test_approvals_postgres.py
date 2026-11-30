@@ -496,9 +496,9 @@ def test_postgres_claim_resume_has_one_winner():
         first = PostgresApprovalInbox(_LIVE_URL)
         second = PostgresApprovalInbox(_LIVE_URL)
         try:
-            return (
-                await first.claim_resume(request_id),
-                await second.claim_resume(request_id),
+            return await asyncio.gather(
+                first.claim_resume(request_id),
+                second.claim_resume(request_id),
             )
         finally:
             await first.aclose()
@@ -509,8 +509,7 @@ def test_postgres_claim_resume_has_one_winner():
     finally:
         _delete_claim(request_id)
 
-    assert first_won is True
-    assert second_won is False
+    assert sorted([first_won, second_won]) == [False, True]
 
 
 @_live

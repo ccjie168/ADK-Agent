@@ -29,6 +29,8 @@
   `test_claim_dir_allows_one_winner`、`test_claim_rejects_unsafe_request_ids`
 - [x] `prune` 归档或删除终态审批时同步清理 claim 行 ->
   `test_prune_removes_resume_claims`
+- [x] claim 抛非 ValueError 异常时不消费条目，下一轮重试 ->
+  `test_claim_error_does_not_consume_the_entry`
 - [x] `--full` 门禁通过
 
 ## 反例

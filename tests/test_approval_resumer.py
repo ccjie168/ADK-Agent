@@ -302,6 +302,28 @@ def test_async_claim_is_awaited():
     assert resumer.skipped == 1
 
 
+def test_claim_error_does_not_consume_the_entry():
+    entries = [_entry("req-retry")]
+    handled: list[str] = []
+    calls = {"n": 0}
+
+    async def claim(request_id):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("db down")
+        return True
+
+    async def handler(entry):
+        handled.append(entry.request.request_id)
+
+    resumer = ApprovalResumer(FakeInbox(entries), handler, claim=claim)
+    asyncio.run(resumer.run_once())
+    asyncio.run(resumer.run_once())
+
+    assert handled == ["req-retry"]
+    assert calls["n"] == 2
+
+
 def test_runbook_documents_deferred_approvals():
     from pathlib import Path as _Path
 

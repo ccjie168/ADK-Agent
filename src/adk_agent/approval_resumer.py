@@ -72,14 +72,21 @@ class ApprovalResumer:
             request_id = entry.request.request_id
             if request_id in self._seen or entry.status not in _TERMINAL:
                 continue
-            self._remember(request_id)
-            if self._watermark is None or entry.terminal_at > self._watermark:
-                self._watermark = entry.terminal_at
             if entry.status in _SKIPPED:
+                self._consume(request_id, entry.terminal_at)
                 continue
-            if not await self._claim(request_id):
+            try:
+                claimed = await self._claim(request_id)
+            except ValueError:
+                raise
+            except Exception:  # noqa: BLE001  # retry this entry on the next poll
+                logger.warning("approval claim failed for %s", request_id, exc_info=True)
+                continue
+            if not claimed:
                 self.skipped += 1
+                self._consume(request_id, entry.terminal_at)
                 continue
+            self._consume(request_id, entry.terminal_at)
             try:
                 result = self.handler(entry)
                 if inspect.isawaitable(result):
@@ -91,6 +98,11 @@ class ApprovalResumer:
             self.handled += 1
             handled += 1
         return handled
+
+    def _consume(self, request_id: str, terminal_at: datetime) -> None:
+        self._remember(request_id)
+        if self._watermark is None or terminal_at > self._watermark:
+            self._watermark = terminal_at
 
     async def _claim(self, request_id: str) -> bool:
         """Claim a decision so two resumers never both resume it."""

@@ -440,7 +440,7 @@ class PostgresApprovalInbox:
         statement = _PRUNE_ARCHIVE if archive else _PRUNE_DELETE
         try:
             pool = await self._pool.get()
-            async with pool.acquire() as conn:
+            async with pool.acquire() as conn, conn.transaction():
                 rows = await conn.fetch(statement, float(max_age_seconds))
                 if rows:
                     await conn.execute(
