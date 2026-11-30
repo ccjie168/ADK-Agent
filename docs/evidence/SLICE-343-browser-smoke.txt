@@ -1,0 +1,87 @@
+SLICE-343 浏览器端到端冒烟（ADR-0053）
+
+日期: 2026-12-01
+范围: `web/package.json`、`web/package-lock.json`、`web/playwright.config.ts`、
+      `web/e2e/smoke.spec.ts`、`.github/workflows/ci.yml`、`tests/test_browser_e2e.py`、
+      `docs/specs/SLICE-343-browser-smoke.md`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写 5 条静态用例（配置、CI job、主路径、demo-token、依赖声明）。实现前没有
+`web/playwright.config.ts`、`web/e2e/` 与 `browser-smoke` job，前四条红；依赖那条在
+`npm install @playwright/test` 写入 `package.json` 后转绿。
+
+红态（节选）:
+
+    $ python -m pytest tests/test_browser_e2e.py -q
+    4 failed, 1 passed
+
+实现后:
+
+    $ python -m pytest tests/test_browser_e2e.py -q
+    5 passed
+
+本机实跑首次出现 1 条失败：设置页「深色」按钮与顶栏切换按钮同名，Playwright 严格模式
+命中 2 个元素。改为 `name: "深色", exact: true` 后全部通过（选择器修复，不改产品代码）。
+
+二、用例
+
+    $ python -m pytest tests/test_browser_e2e.py -q
+    5 passed
+
+- `test_playwright_dependency_is_declared`：`web/package.json` 有 `@playwright/test`
+- `test_playwright_config_points_at_the_demo`：baseURL 为 `http://127.0.0.1:8080`，
+  失败保留 trace，Chromium
+- `test_ci_runs_browser_smoke_against_the_demo`：job 含装 Chromium、起 demo、等
+  `/healthz`、跑测试、失败传 artifact
+- `test_e2e_covers_the_main_paths`：登录、总览、审批、场景、设置、390 宽度都在用例里
+- `test_e2e_logs_in_with_the_demo_token`：用 `demo-token` 与 `Bearer token` 登录
+
+三、浏览器实跑
+
+演示环境（本机全新数据目录，回环 8080，前端 `web/dist` 为 SLICE-342 构建）:
+
+    $ curl -fsS http://127.0.0.1:8080/healthz
+    {"status":"ok"}
+
+    $ cd web && npx playwright test
+      ok 1 [chromium] › e2e\smoke.spec.ts:15:3 › console smoke › 总览渲染指标卡 (370ms)
+      ok 2 [chromium] › e2e\smoke.spec.ts:20:3 › console smoke › 审批页渲染 (282ms)
+      ok 3 [chromium] › e2e\smoke.spec.ts:25:3 › console smoke › 场景页渲染 (297ms)
+      ok 4 [chromium] › e2e\smoke.spec.ts:30:3 › console smoke › 设置页与主题切换 (361ms)
+      ok 5 [chromium] › e2e\smoke.spec.ts:41:3 › mobile › 390 宽度显示底部导航且无横向溢出 (301ms)
+
+      5 passed (2.4s)
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --fast
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2797 passed, 15 skipped
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+五、限制
+
+- 只覆盖回环演示环境与 `demo-token`，不接真实 OIDC，不出网。
+- 浏览器冒烟验证的是 `web/dist` 产物；CI 的 `browser-smoke` job 首次在 PR 上运行。
+- 依赖 `@playwright/test ^1.65.1` 已锁进 `web/package-lock.json`；CI 用
+  `npx playwright install --with-deps chromium` 取对应版本浏览器。
