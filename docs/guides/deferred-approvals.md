@@ -29,7 +29,8 @@
    （`.resume-<id>.lock`），先到者执行、后到者跳过并计入 `skipped`。Postgres 后端用
    `adk_approval_resumes` 表（`claim_resume`，`INSERT ... ON CONFLICT DO NOTHING`），
    恢复器会自动使用 inbox 的 `claim_resume`；自定义 inbox 可传 `claim=` 回调。
-   跨主机多副本部署用 Postgres 后端即可。`prune` 归档或删除终态审批时同步清理 claim 行。
+   跨主机多副本部署用 Postgres 后端即可。`prune` 归档时保留 claim 行（防止新副本
+   重跑已恢复的归档决定）；硬删除时清理 claim。
 4. **到期**：请求带 `expires_at`（未给步骤超时时用默认 `defer_ttl_seconds`）。
    过期的决定不会被采纳，执行器记 `approval_timeout` 并放弃该步骤。
 5. **通知**：`SUPPORT_NOTIFY_WEBHOOK_URL` 与密钥环境变量；缺密钥只记日志并禁用通知，

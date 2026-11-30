@@ -24,11 +24,11 @@ SLICE-340 Postgres 多副本审批恢复 claim
 二、用例
 
     $ python -m pytest tests/test_approval_resumer.py tests/test_approvals_postgres.py -q
-    19 passed, 14 skipped
+    19 passed, 15 skipped
 
     $ TEST_POSTGRES_URL=postgresql://adk:adk@127.0.0.1:55432/adk \
       python -m pytest tests/test_approvals_postgres.py -q
-    16 passed
+    17 passed
 
 - `test_claim_callable_allows_one_winner`：显式 claim 回调只允许一个恢复器处理
 - `test_inbox_claim_resume_is_used_automatically`：inbox 自带 claim_resume 时自动使用
@@ -39,7 +39,9 @@ SLICE-340 Postgres 多副本审批恢复 claim
   更新的条目不会把 watermark 推过它
 - `test_postgres_claim_resume_has_one_winner`（live，`asyncio.gather` 并发）：两个
   inbox 实例抢同一 id，恰好一个 True
-- `test_prune_removes_resume_claims`（live）：prune 归档终态审批时在同一事务里删除 claim
+- `test_prune_keeps_claims_for_archived_requests`（live）：归档后 claim 行保留，新副本
+  不会重跑已恢复的归档决定
+- `test_prune_delete_removes_resume_claims`（live）：硬删除时在同一事务里清理 claim
 - `test_claim_dir_allows_one_winner`、`test_claim_rejects_unsafe_request_ids`：文件锁
   行为不变
 
@@ -53,7 +55,7 @@ SLICE-340 Postgres 多副本审批恢复 claim
 - `PostgresApprovalInbox.claim_resume` 用
   `INSERT INTO adk_approval_resumes ... ON CONFLICT DO NOTHING RETURNING`，
   主键保证跨主机只有一个副本成功；schema 初始化创建该表。
-- `prune` 在同一个事务里归档/删除审批并清理 claim 行。
+- `prune` 在同一个事务里归档/删除审批；归档保留 claim，硬删除时清理。
 - `docs/guides/deferred-approvals.md` 更新单赢家说明与故障表，删掉“Postgres 多副本
   没有跨主机锁”的已知缺口。
 
@@ -72,9 +74,9 @@ SLICE-340 Postgres 多副本审批恢复 claim
     ALL PASS
 
     $ python -m pytest -q   （gate 的 test 步）
-    2690 passed, 108 skipped
+    2690 passed, 109 skipped
 
-`--fast` 同样是 ALL PASS（2690 / 108）。skip 包含两条需要 `TEST_POSTGRES_URL` 的
+`--fast` 同样是 ALL PASS（2690 / 109）。skip 包含三条需要 `TEST_POSTGRES_URL` 的
 live 用例；本机已用 55432 上的 Postgres 单独跑过，16 passed。
 
 五、限制
@@ -84,4 +86,5 @@ live 用例；本机已用 55432 上的 Postgres 单独跑过，16 passed。
   接多副本前应配合运维告警。
 - 自定义 inbox 若不实现 `claim_resume`，需要显式传 `claim=`，否则回退到 `claim_dir`
   或不做限制；手册已写明。
-- claim 行在恢复后保留到审批被 prune，重复轮询依赖内存 `_seen` 与 claim 双重去重。
+- 归档审批的 claim 行会长期保留（每行只有 request_id 与时间），这是防止新副本重跑
+  已恢复决定所必需的；重复轮询依赖内存 `_seen` 与 claim 双重去重。

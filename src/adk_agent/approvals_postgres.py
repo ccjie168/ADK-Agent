@@ -442,7 +442,7 @@ class PostgresApprovalInbox:
             pool = await self._pool.get()
             async with pool.acquire() as conn, conn.transaction():
                 rows = await conn.fetch(statement, float(max_age_seconds))
-                if rows:
+                if rows and not archive:
                     await conn.execute(
                         "DELETE FROM adk_approval_resumes WHERE request_id = ANY($1::text[])",
                         [row["request_id"] for row in rows],

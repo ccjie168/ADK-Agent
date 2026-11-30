@@ -27,8 +27,9 @@
   `test_postgres_claim_resume_has_one_winner`
 - [x] 文件锁 `claim_dir` 的既有单赢家与非法 id 行为不变 ->
   `test_claim_dir_allows_one_winner`、`test_claim_rejects_unsafe_request_ids`
-- [x] `prune` 归档或删除终态审批时同步清理 claim 行 ->
-  `test_prune_removes_resume_claims`
+- [x] `prune` 归档时保留 claim（新副本不重跑已恢复的归档决定），硬删除时清理 ->
+  `test_prune_keeps_claims_for_archived_requests`、
+  `test_prune_delete_removes_resume_claims`
 - [x] claim 抛非 ValueError 异常时不消费条目，下一轮重试 ->
   `test_claim_error_does_not_consume_the_entry`
 - [x] claim 失败时本轮中止，更新的条目不得把 watermark 推过它 ->
@@ -47,7 +48,8 @@
 - `PostgresApprovalInbox.claim_resume(request_id) -> bool` 为新增方法；`claim_resume`
   为跨副本单赢家。表 `adk_approval_resumes(request_id text PRIMARY KEY, claimed_at
   timestamptz)` 由既有 schema 初始化创建。
-- `prune` 在归档或删除终态审批时同步删除对应 claim 行，避免表无限增长。
+- `prune` 归档时保留 claim 行（归档决定仍在 history 中，新副本不得重跑）；硬删除时
+  同步删除 claim。
 
 ## 5 问威胁建模
 
