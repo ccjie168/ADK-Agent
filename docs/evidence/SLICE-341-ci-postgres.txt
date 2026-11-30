@@ -45,7 +45,11 @@ Postgres 跑全量先暴露了 8 个失败：
 - 审计 console 测试主体补 `roles=["admin"]`（能力检查要求 `audit.read`；断言未改）。
 - RAG 替换测试统一为 3 维，与 `tests/test_pgvector_store.py` 共用同一张表的维度
   （测试输入调整，断言未改）。
-- `tests/test_ci_postgres.py` 静态锁住 CI 服务、digest、localhost 绑定与无密码 DSN。
+- `pyproject.toml` 新增 `postgres` extra（`asyncpg>=0.29,<1`、`sqlalchemy[asyncio]>=2,<3`）；
+  用固定 digest 的 Python 3.13 镜像重编译 `requirements/dev.lock`，diff 只新增
+  asyncpg 0.32.0、greenlet 3.5.6、sqlalchemy[asyncio] 2.1.9 三条与哈希，其余 pin 未变。
+  首轮 PR CI 的 gate 因锁里没有驱动而 13 failed，补锁后 CI 才能在真实 Postgres 上跑。
+- `tests/test_ci_postgres.py` 静态锁住 CI 服务、完整 digest、localhost 绑定与无密码 DSN。
 
 四、门禁
 
@@ -71,5 +75,7 @@ Postgres 跑全量先暴露了 8 个失败：
 
 - CI 数据库是 job 级临时实例，trust 认证只绑定 runner 的 127.0.0.1，生命周期等于 job；
   不承载任何真实数据。
+- dev 依赖新增 asyncpg 与 sqlalchemy[asyncio]（ADR-0052 允许在实现切片里锁定 dev 依赖）；
+  dev.lock 由 Python 3.13 镜像重编译，`--require-hashes` 安装。
 - 镜像按 digest 固定；升级需要手动改 digest 并跑一次带库门禁。
 - 带库全量比原门禁多约 1–2 分钟。

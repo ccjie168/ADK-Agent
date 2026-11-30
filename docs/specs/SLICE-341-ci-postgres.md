@@ -32,6 +32,16 @@ Postgres 审计读路径的缺陷都没被发现。给 `gate` 加一个 `pgvecto
 - [x] pgvector 替换与检索在共享表上通过 ->
   `test_replace_removes_stale_chunks`、`test_upsert_and_search_roundtrip`
 - [x] `--full` 门禁通过（本地带 `TEST_POSTGRES_URL` 跑全量）
+- [x] CI 的真实 gate 在补上驱动后通过（首轮 13 failed：dev.lock 缺 asyncpg/sqlalchemy）
+
+## 实现要点
+
+- `ci.yml` 的 `gate` 增加 `pgvector/pgvector:pg15@sha256:e0b617…` 服务，trust 认证，
+  端口只绑 `127.0.0.1:5432`；job 级 `TEST_POSTGRES_URL=postgresql://adk@127.0.0.1:5432/adk`
+  不含密码；`timeout-minutes` 25 → 30。
+- `pyproject.toml` 新增 `postgres` extra（`asyncpg>=0.29,<1`、`sqlalchemy[asyncio]>=2,<3`），
+  用固定 digest 的 Python 3.13 镜像重编译 `requirements/dev.lock`，只新增 asyncpg、
+  greenlet、sqlalchemy 三条与对应哈希；CI 的 `--require-hashes` 安装因此带上驱动。
 
 ## 反例
 
