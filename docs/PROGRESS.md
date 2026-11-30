@@ -1091,7 +1091,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `ValueError`，仅当 cause 是 `ImportError` 时抛 `SessionStoreUnavailable`
         （缺 asyncpg 的既有缺口）；坏 DSN 等其它 ValueError 原样抛。先红后绿；
         门禁 2685/106。证据 `docs/evidence/SLICE-339-session-driver-error.txt`。
-      - SLICE-340 Postgres 多副本审批恢复 claim（full）：`ApprovalResumer` 新增 `claim`
+      - SLICE-340 Postgres 多副本审批恢复 claim（full，#431）：`ApprovalResumer` 新增 `claim`
         回调并自动使用 inbox 的 `claim_resume`；`PostgresApprovalInbox` 用
         `adk_approval_resumes` 表 `INSERT ... ON CONFLICT DO NOTHING` 实现跨主机单赢家，
         `prune` 同步清理 claim。删掉 ADR-0049 记录的“Postgres 多副本无跨主机锁”缺口。
