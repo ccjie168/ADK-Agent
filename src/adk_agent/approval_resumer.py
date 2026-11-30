@@ -81,7 +81,7 @@ class ApprovalResumer:
                 raise
             except Exception:  # noqa: BLE001  # retry this entry on the next poll
                 logger.warning("approval claim failed for %s", request_id, exc_info=True)
-                continue
+                break
             if not claimed:
                 self.skipped += 1
                 self._consume(request_id, entry.terminal_at)

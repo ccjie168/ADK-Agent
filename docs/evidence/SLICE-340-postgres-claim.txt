@@ -24,7 +24,7 @@ SLICE-340 Postgres 多副本审批恢复 claim
 二、用例
 
     $ python -m pytest tests/test_approval_resumer.py tests/test_approvals_postgres.py -q
-    18 passed, 14 skipped
+    19 passed, 14 skipped
 
     $ TEST_POSTGRES_URL=postgresql://adk:adk@127.0.0.1:55432/adk \
       python -m pytest tests/test_approvals_postgres.py -q
@@ -35,6 +35,8 @@ SLICE-340 Postgres 多副本审批恢复 claim
 - `test_async_claim_is_awaited`：异步 claim 返回 False 时跳过，而不是当作真值
 - `test_claim_error_does_not_consume_the_entry`：claim 抛错后条目不入 `_seen`、
   watermark 不前进，下一轮成功恢复
+- `test_claim_error_does_not_advance_past_later_entries`：旧条目 claim 失败时本轮中止，
+  更新的条目不会把 watermark 推过它
 - `test_postgres_claim_resume_has_one_winner`（live，`asyncio.gather` 并发）：两个
   inbox 实例抢同一 id，恰好一个 True
 - `test_prune_removes_resume_claims`（live）：prune 归档终态审批时在同一事务里删除 claim
@@ -46,8 +48,8 @@ SLICE-340 Postgres 多副本审批恢复 claim
 - `ApprovalResumer` 新增可选 `claim` 回调；`_claim` 改为异步，优先用显式 `claim`，
   否则用 inbox 的 `claim_resume`，再否则用 `claim_dir` 文件锁，最后回退为不限制。
 - 消费顺序：先 claim，成功或明确失败后才 `_consume`（记 `_seen` + 推进 watermark）；
-  claim 抛非 `ValueError` 异常时记录日志并保持该条未消费，下一轮重试；非法 id 的
-  `ValueError` 仍然传播。
+  claim 抛非 `ValueError` 异常时记录日志并中止本轮，防止更新的条目把 watermark 推过
+  未消费的旧条目，下一轮重试；非法 id 的 `ValueError` 仍然传播。
 - `PostgresApprovalInbox.claim_resume` 用
   `INSERT INTO adk_approval_resumes ... ON CONFLICT DO NOTHING RETURNING`，
   主键保证跨主机只有一个副本成功；schema 初始化创建该表。
@@ -70,9 +72,9 @@ SLICE-340 Postgres 多副本审批恢复 claim
     ALL PASS
 
     $ python -m pytest -q   （gate 的 test 步）
-    2689 passed, 108 skipped
+    2690 passed, 108 skipped
 
-`--fast` 同样是 ALL PASS（2689 / 108）。skip 包含两条需要 `TEST_POSTGRES_URL` 的
+`--fast` 同样是 ALL PASS（2690 / 108）。skip 包含两条需要 `TEST_POSTGRES_URL` 的
 live 用例；本机已用 55432 上的 Postgres 单独跑过，16 passed。
 
 五、限制

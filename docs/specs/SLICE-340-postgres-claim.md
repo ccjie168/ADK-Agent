@@ -31,6 +31,8 @@
   `test_prune_removes_resume_claims`
 - [x] claim 抛非 ValueError 异常时不消费条目，下一轮重试 ->
   `test_claim_error_does_not_consume_the_entry`
+- [x] claim 失败时本轮中止，更新的条目不得把 watermark 推过它 ->
+  `test_claim_error_does_not_advance_past_later_entries`
 - [x] `--full` 门禁通过
 
 ## 反例

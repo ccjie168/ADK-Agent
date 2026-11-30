@@ -324,6 +324,27 @@ def test_claim_error_does_not_consume_the_entry():
     assert calls["n"] == 2
 
 
+def test_claim_error_does_not_advance_past_later_entries():
+    entries = [_entry("req-a", minutes=0), _entry("req-b", minutes=1)]
+    handled: list[str] = []
+    failures = {"req-a": 1}
+
+    async def claim(request_id):
+        if failures.get(request_id):
+            failures[request_id] -= 1
+            raise RuntimeError("db down")
+        return True
+
+    async def handler(entry):
+        handled.append(entry.request.request_id)
+
+    resumer = ApprovalResumer(FakeInbox(entries), handler, claim=claim)
+    asyncio.run(resumer.run_once())
+    asyncio.run(resumer.run_once())
+
+    assert handled == ["req-a", "req-b"]
+
+
 def test_runbook_documents_deferred_approvals():
     from pathlib import Path as _Path
 

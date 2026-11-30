@@ -1096,7 +1096,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `adk_approval_resumes` 表 `INSERT ... ON CONFLICT DO NOTHING` 实现跨主机单赢家，
         `prune` 同步清理 claim。删掉 ADR-0049 记录的“Postgres 多副本无跨主机锁”缺口。
         单元 4 条 + live 2 条（本机 Postgres 16 passed）；首轮验证 REJECT（claim 异常
-        会消费条目），修后门禁 2689/108。证据 `docs/evidence/SLICE-340-postgres-claim.txt`。
+        会消费条目），修后门禁 2690/108。证据 `docs/evidence/SLICE-340-postgres-claim.txt`。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
