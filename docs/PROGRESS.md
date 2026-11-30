@@ -2,7 +2,7 @@
 
 更新日期: 2026-11-30
 分支: master（工作区干净，只留本地工具目录未跟踪）
-最新提交: `a9c4b33` fix: map a missing session driver to SessionStoreUnavailable (SLICE-339) (#430)
+最新提交: `76331f3` feat: claim approval resumes across Postgres replicas (SLICE-340) (#431)
 状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）。
 
 ## 本次暂停交接
@@ -1091,13 +1091,19 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `ValueError`，仅当 cause 是 `ImportError` 时抛 `SessionStoreUnavailable`
         （缺 asyncpg 的既有缺口）；坏 DSN 等其它 ValueError 原样抛。先红后绿；
         门禁 2685/106。证据 `docs/evidence/SLICE-339-session-driver-error.txt`。
-      - SLICE-340 Postgres 多副本审批恢复 claim（full，#431）：`ApprovalResumer` 新增 `claim`
+      - SLICE-340 Postgres 多副本审批恢复 claim（full）~~已合并 `76331f3`~~（#431）：`ApprovalResumer` 新增 `claim`
         回调并自动使用 inbox 的 `claim_resume`；`PostgresApprovalInbox` 用
         `adk_approval_resumes` 表 `INSERT ... ON CONFLICT DO NOTHING` 实现跨主机单赢家，
         `prune` 归档保留 claim、硬删除时清理。删掉 ADR-0049 记录的“Postgres 多副本
         无跨主机锁”缺口。
         单元 5 条 + live 3 条（本机 Postgres 17 passed）；首轮验证 REJECT（claim 异常
         会消费条目），修后门禁 2690/109。证据 `docs/evidence/SLICE-340-postgres-claim.txt`。
+      - SLICE-341 CI 跑真实 Postgres（full，#432）：`gate` 增加 digest 固定的
+        `pgvector/pgvector:pg15` 服务（trust、只绑 127.0.0.1），导出无密码的
+        `TEST_POSTGRES_URL`，RLS/claim/配额/审计库/pgvector 用例在 CI 真跑。启用后修掉
+        审计读路径缺 `before` 游标的真实 502、审计 console 测试的角色漂移、pgvector
+        维度冲突，并加 `test_ci_postgres.py` 静态守卫。带库门禁 2787/15。
+        证据 `docs/evidence/SLICE-341-ci-postgres.txt`。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 

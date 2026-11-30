@@ -1,0 +1,81 @@
+SLICE-341 CI 跑真实 Postgres
+
+日期: 2026-11-30
+范围: `.github/workflows/ci.yml`、`tests/test_ci_postgres.py`、
+      `src/adk_agent/audit/postgres.py`、`tests/audit/test_audit_service_postgres.py`、
+      `tests/test_rag_vector_store_postgres.py`、`docs/specs/SLICE-341-ci-postgres.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+CI 的 gate 任务原本没有数据库，所有需要 `TEST_POSTGRES_URL` 的用例被 skip。用本机
+Postgres 跑全量先暴露了 8 个失败：
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python -m pytest -q
+    8 failed, 2776 passed, 15 skipped
+
+- 3 个审计服务用例：`serve-audit --audit-db` 的查询适配器不接受服务端传入的
+  `before` 游标，`GET /v1/events` 返回 502（真实产品缺陷）。
+- 4 个 pgvector 用例：本机普通 `postgres:15` 没有 `vector` 扩展。
+- 1 个 RAG 替换用例：`adk_rag_chunks` 表被 3 维测试先创建，4 维测试写入 `DataError`。
+
+换成 `pgvector/pgvector:pg15` 并修完上述问题后全绿。
+
+二、用例与实跑
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python -m pytest -q
+    2787 passed, 15 skipped
+
+新增/恢复的 live 用例：
+
+- `test_service_db_roundtrip`、`test_service_db_tenant_binding`、
+  `test_console_db_roundtrip`：审计服务与 console 读写 Postgres。
+- `test_service_db_cursor_pagination`：`GET /v1/events` 用
+  `before_timestamp` + `before_event_id` 翻页，锁住游标参数。
+- `test_upsert_and_search_roundtrip`、`test_replace_removes_stale_chunks`：pgvector
+  共享表上的检索与整源替换。
+
+三、实现要点
+
+- `ci.yml` 的 `gate` 增加 `pgvector/pgvector:pg15@sha256:e0b617…` 服务，trust 认证，
+  端口只绑 `127.0.0.1:5432`；job 级 `TEST_POSTGRES_URL=postgresql://adk@127.0.0.1:5432/adk`
+  不含密码。`timeout-minutes` 25 → 30。
+- `query_audit_records` 新增 `before: tuple[datetime, str] | None` 并转发给
+  `_select_events`；`serve-audit` 的既有 lambda 因此支持游标分页。
+- 审计 console 测试主体补 `roles=["admin"]`（能力检查要求 `audit.read`；断言未改）。
+- RAG 替换测试统一为 3 维，与 `tests/test_pgvector_store.py` 共用同一张表的维度
+  （测试输入调整，断言未改）。
+- `pyproject.toml` 新增 `postgres` extra（`asyncpg>=0.29,<1`、`sqlalchemy[asyncio]>=2,<3`）；
+  用固定 digest 的 Python 3.13 镜像重编译 `requirements/dev.lock`，diff 只新增
+  asyncpg 0.32.0、greenlet 3.5.6、sqlalchemy[asyncio] 2.1.9 三条与哈希，其余 pin 未变。
+  首轮 PR CI 的 gate 因锁里没有驱动而 13 failed，补锁后 CI 才能在真实 Postgres 上跑。
+- `tests/test_ci_postgres.py` 静态锁住 CI 服务、完整 digest、localhost 绑定与无密码 DSN。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://adk@127.0.0.1:55434/adk python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2787 passed, 15 skipped
+
+`--fast` 同样是 ALL PASS（2787 / 15）。本地用 trust 认证的 pgvector 容器验证了与 CI
+相同的 URL 形态。
+
+五、限制
+
+- CI 数据库是 job 级临时实例，trust 认证只绑定 runner 的 127.0.0.1，生命周期等于 job；
+  不承载任何真实数据。
+- dev 依赖新增 asyncpg 与 sqlalchemy[asyncio]（ADR-0052 允许在实现切片里锁定 dev 依赖）；
+  dev.lock 由 Python 3.13 镜像重编译，`--require-hashes` 安装。
+- 镜像按 digest 固定；升级需要手动改 digest 并跑一次带库门禁。
+- 带库全量比原门禁多约 1–2 分钟。

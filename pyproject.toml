@@ -19,6 +19,10 @@ litellm = ["litellm>=1.84,<1.111.1"]
 gemini = ["google-genai>=2.0"]
 claude = ["anthropic>=0.78"]
 http = ["uvicorn>=0.30"]
+postgres = [
+    "asyncpg>=0.29,<1",
+    "sqlalchemy[asyncio]>=2,<3",
+]
 oidc = ["PyJWT[crypto]>=2,<3"]
 publish = ["cryptography>=42"]
 redis = ["redis>=5"]
