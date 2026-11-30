@@ -223,6 +223,7 @@ async def query_audit_records(
     until: datetime | None = None,
     limit: int = 100,
     order: str = "desc",
+    before: tuple[datetime, str] | None = None,
 ) -> list[AuditEvent]:
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
@@ -241,6 +242,7 @@ async def query_audit_records(
             until=until,
             limit=limit,
             order=order,
+            before=before,
         )
     except AuditStoreUnavailable:
         raise

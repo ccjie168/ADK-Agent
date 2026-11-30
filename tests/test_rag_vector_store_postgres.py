@@ -23,7 +23,7 @@ def _chunk(tenant: str, source_id: str, chunk_id: str) -> RagChunk:
         source_id=source_id,
         chunk_id=chunk_id,
         text=f"text {chunk_id}",
-        embedding=[0.1, 0.2, 0.3, 0.4],
+        embedding=[0.1, 0.2, 0.3],
         data_classes=["internal"],
     )
 
@@ -34,13 +34,13 @@ def test_replace_removes_stale_chunks():
     tenant = f"slice211-{uuid.uuid4().hex[:8]}"
 
     async def run():
-        store = PgVectorRagStore(_LIVE_URL, dimensions=4)
+        store = PgVectorRagStore(_LIVE_URL, dimensions=3)
         try:
             await store.replace([_chunk(tenant, "doc", "c0"), _chunk(tenant, "doc", "c1")])
             await store.replace([_chunk(tenant, "doc", "c0")])
             await store.replace([_chunk(tenant, "other", "c0")])
 
-            return await store.search(tenant, [0.1, 0.2, 0.3, 0.4], data_classes=["internal"])
+            return await store.search(tenant, [0.1, 0.2, 0.3], data_classes=["internal"])
         finally:
             await store.aclose()
 

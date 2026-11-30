@@ -197,7 +197,9 @@ def test_console_db_roundtrip():
 
     async def scenario():
         await sink.emit(_event(0, tenant=tenant))
-        provider = _Provider(Principal(tenant=tenant, subject="alice", kind="human"))
+        provider = _Provider(
+            Principal(tenant=tenant, subject="alice", kind="human", roles=["admin"])
+        )
         app = build_console_app(
             agents, auth_token=None, oidc=provider, audit_sink=sink, audit_query=query
         )
@@ -214,3 +216,56 @@ def test_console_db_roundtrip():
         assert [e["event_id"] for e in response.json()] == [f"{tenant}-e0"]
     finally:
         _delete(tenant)
+
+
+@_live
+@_needs_driver
+def test_service_db_cursor_pagination():
+    tenant = _tenant()
+    sink = PostgresAuditSink(_LIVE_URL)
+
+    async def scenario():
+        app = build_audit_pipeline_app(
+            sink,
+            auth_token="secret",
+            query=lambda **kwargs: query_audit_records(_LIVE_URL, **kwargs),
+        )
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://audit") as client:
+            for index in range(3):
+                response = await client.post(
+                    "/v1/events",
+                    json=_event(index, tenant=tenant).model_dump(mode="json"),
+                    headers=AUTH,
+                )
+                assert response.status_code == 202
+            first = await client.get(
+                "/v1/events",
+                params={"tenant": tenant, "limit": 2, "order": "desc"},
+                headers=AUTH,
+            )
+            assert first.status_code == 200
+            events = first.json()["events"]
+            last = events[-1]
+            second = await client.get(
+                "/v1/events",
+                params={
+                    "tenant": tenant,
+                    "limit": 2,
+                    "order": "desc",
+                    "before_timestamp": last["timestamp"],
+                    "before_event_id": last["event_id"],
+                },
+                headers=AUTH,
+            )
+            assert second.status_code == 200
+        await sink.aclose()
+        return events, second.json()["events"]
+
+    try:
+        first_page, second_page = asyncio.run(scenario())
+    finally:
+        _delete(tenant)
+
+    assert len(first_page) == 2
+    assert [event["event_id"] for event in second_page] == [f"{tenant}-e0"]
