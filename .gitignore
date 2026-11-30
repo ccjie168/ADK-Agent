@@ -1,5 +1,7 @@
 .venv/
 node_modules/
+web/test-results/
+web/playwright-report/
 __pycache__/
 *.py[cod]
 *.egg-info/

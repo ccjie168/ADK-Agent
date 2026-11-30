@@ -176,3 +176,34 @@ def test_demo_mock_connector_responds():
             assert json.loads(response.read()) == {"tickets": []}
     finally:
         server.should_exit = True
+
+
+def test_demo_seeds_four_pending_approvals(tmp_path, no_kek):
+    from adk_agent.approvals import FileApprovalInbox
+
+    root = tmp_path / "demo"
+    server, port = start_mock()
+    try:
+        seeded = asyncio.run(prepare(root, mock_port=port))
+    finally:
+        server.should_exit = True
+
+    pending = FileApprovalInbox(root / "approvals").pending()
+    assert seeded["approvals"] == 4
+    assert len(pending) == 4
+    assert {request.step_id for request in pending} == {
+        "issue-refund",
+        "publish-risk-summary",
+        "update-ticket-priority",
+        "send-counterparty-notice",
+    }
+    assert all(request.principal.tenant == "local" for request in pending)
+    assert all(request.principal.kind == "human" for request in pending)
+    assert all(request.expires_at is None for request in pending)
+
+    asyncio.run(prepare(root, mock_port=port))
+    again = FileApprovalInbox(root / "approvals").pending()
+    assert len(again) == 4
+    assert {request.requested_at for request in again} == {
+        request.requested_at for request in pending
+    }
