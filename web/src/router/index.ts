@@ -13,7 +13,7 @@ import ImportView from "../views/ImportView.vue";
 import ModelView from "../views/ModelView.vue";
 import OverviewView from "../views/OverviewView.vue";
 import PeersView from "../views/PeersView.vue";
-import PlaceholderView from "../views/PlaceholderView.vue";
+import SettingsView from "../views/SettingsView.vue";
 import PlansView from "../views/PlansView.vue";
 import PolicyView from "../views/PolicyView.vue";
 import QuotaView from "../views/QuotaView.vue";
@@ -57,7 +57,7 @@ const routes = [
   { path: "/semantics", name: "semantics", component: SemanticsView },
   { path: "/sessions", name: "sessions", component: SessionsView },
   { path: "/tools", name: "tools", component: ToolsView },
-  { path: "/settings", name: "settings", component: PlaceholderView },
+  { path: "/settings", name: "settings", component: SettingsView },
   { path: "/users", name: "users", component: UsersView },
 ];
 
