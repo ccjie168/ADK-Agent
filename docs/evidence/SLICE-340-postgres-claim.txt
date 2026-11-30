@@ -1,0 +1,76 @@
+SLICE-340 Postgres 多副本审批恢复 claim
+
+日期: 2026-11-30
+范围: `src/adk_agent/approval_resumer.py`、`src/adk_agent/approvals_postgres.py`、
+      `tests/test_approval_resumer.py`、`tests/test_approvals_postgres.py`、
+      `docs/guides/deferred-approvals.md`、`docs/specs/SLICE-340-postgres-claim.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写用例。实现前 `ApprovalResumer` 没有 `claim` 参数，`PostgresApprovalInbox` 没有
+`claim_resume`：三条单元用例报 AttributeError/TypeError。
+
+红态:
+
+    $ python -m pytest tests/test_approval_resumer.py tests/test_approvals_postgres.py -q
+    ...
+    3 failed, 14 passed, 13 skipped in 3.31s
+
+实现后单元用例转绿；Postgres 用例在本机 live 库上验证。
+
+二、用例
+
+    $ python -m pytest tests/test_approval_resumer.py tests/test_approvals_postgres.py -q
+    17 passed, 13 skipped
+
+    $ TEST_POSTGRES_URL=postgresql://adk:adk@127.0.0.1:55432/adk \
+      python -m pytest tests/test_approvals_postgres.py -q
+    16 passed
+
+- `test_claim_callable_allows_one_winner`：显式 claim 回调只允许一个恢复器处理
+- `test_inbox_claim_resume_is_used_automatically`：inbox 自带 claim_resume 时自动使用
+- `test_async_claim_is_awaited`：异步 claim 返回 False 时跳过，而不是当作真值
+- `test_postgres_claim_resume_has_one_winner`（live）：两个 inbox 实例抢同一 id，
+  只有第一个返回 True
+- `test_prune_removes_resume_claims`（live）：prune 归档终态审批时删除对应 claim 行
+- `test_claim_dir_allows_one_winner`、`test_claim_rejects_unsafe_request_ids`：文件锁
+  行为不变
+
+三、实现要点
+
+- `ApprovalResumer` 新增可选 `claim` 回调；`_claim` 改为异步，优先用显式 `claim`，
+  否则用 inbox 的 `claim_resume`，再否则用 `claim_dir` 文件锁，最后回退为不限制。
+- `PostgresApprovalInbox.claim_resume` 用
+  `INSERT INTO adk_approval_resumes ... ON CONFLICT DO NOTHING RETURNING`，
+  主键保证跨主机只有一个副本成功；schema 初始化创建该表。
+- `prune` 在同一连接里删除被归档/删除请求的 claim 行，避免表无限增长。
+- `docs/guides/deferred-approvals.md` 更新单赢家说明与故障表，删掉“Postgres 多副本
+  没有跨主机锁”的已知缺口。
+
+四、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2688 passed, 108 skipped
+
+`--fast` 同样是 ALL PASS（2688 / 108）。skip 包含两条需要 `TEST_POSTGRES_URL` 的
+live 用例；本机已用 55432 上的 Postgres 单独跑过，16 passed。
+
+五、限制
+
+- claim 表只按 request id 记账，不设 TTL；`prune` 负责清理终态请求的 claim。
+- 自定义 inbox 若不实现 `claim_resume`，需要显式传 `claim=`，否则回退到 `claim_dir`
+  或不做限制；手册已写明。
+- claim 行在恢复后保留到审批被 prune，重复轮询依赖内存 `_seen` 与 claim 双重去重。

@@ -471,3 +471,76 @@ def test_unknown_request_not_found():
         _delete(missing)
 
     assert record is None
+
+
+def _delete_claim(*request_ids: str) -> None:
+    async def scenario() -> None:
+        conn = await _connect()
+        try:
+            await conn.execute(
+                "DELETE FROM adk_approval_resumes WHERE request_id = ANY($1::text[])",
+                list(request_ids),
+            )
+        finally:
+            await conn.close()
+
+    asyncio.run(scenario())
+
+
+@_live
+@_needs_driver
+def test_postgres_claim_resume_has_one_winner():
+    request_id = _rid()
+
+    async def scenario():
+        first = PostgresApprovalInbox(_LIVE_URL)
+        second = PostgresApprovalInbox(_LIVE_URL)
+        try:
+            return (
+                await first.claim_resume(request_id),
+                await second.claim_resume(request_id),
+            )
+        finally:
+            await first.aclose()
+            await second.aclose()
+
+    try:
+        first_won, second_won = asyncio.run(scenario())
+    finally:
+        _delete_claim(request_id)
+
+    assert first_won is True
+    assert second_won is False
+
+
+@_live
+@_needs_driver
+def test_prune_removes_resume_claims():
+    request_id = _rid()
+    old = datetime.now(UTC) - timedelta(days=2)
+    inbox = PostgresApprovalInbox(_LIVE_URL, poll_seconds=0.01, clock=Clock(old))
+
+    async def scenario():
+        try:
+            await inbox.submit(_request(request_id, requested_at=old))
+            await inbox.decide(request_id, approved=True, approver="bob")
+            assert await inbox.claim_resume(request_id) is True
+            await inbox.prune(1)
+            conn = await _connect()
+            try:
+                return await conn.fetchrow(
+                    "SELECT 1 FROM adk_approval_resumes WHERE request_id = $1",
+                    request_id,
+                )
+            finally:
+                await conn.close()
+        finally:
+            await inbox.aclose()
+
+    try:
+        row = asyncio.run(scenario())
+    finally:
+        _delete(request_id)
+        _delete_claim(request_id)
+
+    assert row is None

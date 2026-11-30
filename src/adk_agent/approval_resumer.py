@@ -45,6 +45,7 @@ class ApprovalResumer:
         poll_seconds: float = 1.0,
         batch: int = 50,
         claim_dir: str | Path | None = None,
+        claim: Callable[[str], Awaitable[bool] | bool] | None = None,
     ) -> None:
         if getattr(inbox, "history", None) is None:
             raise ValueError("approval inbox must provide history()")
@@ -56,6 +57,7 @@ class ApprovalResumer:
         self.max_seen = 10_000
         self._watermark: datetime | None = None
         self.claim_dir = Path(claim_dir) if claim_dir is not None else None
+        self.claim = claim
         self.skipped = 0
         self._stop = asyncio.Event()
         self.handled = 0
@@ -75,7 +77,7 @@ class ApprovalResumer:
                 self._watermark = entry.terminal_at
             if entry.status in _SKIPPED:
                 continue
-            if not self._claim(request_id):
+            if not await self._claim(request_id):
                 self.skipped += 1
                 continue
             try:
@@ -90,8 +92,14 @@ class ApprovalResumer:
             handled += 1
         return handled
 
-    def _claim(self, request_id: str) -> bool:
-        """Take a per-request lock file so two resumers never both resume."""
+    async def _claim(self, request_id: str) -> bool:
+        """Claim a decision so two resumers never both resume it."""
+        claim = self.claim or getattr(self.inbox, "claim_resume", None)
+        if claim is not None:
+            result = claim(request_id)
+            if inspect.isawaitable(result):
+                result = await result
+            return bool(result)
         if self.claim_dir is None:
             return True
         if not _SAFE_ID.match(request_id):

@@ -62,6 +62,13 @@ _INDEX = (
     "ON adk_approvals (status, requested_at)"
 )
 
+_RESUME_SCHEMA = """
+CREATE TABLE IF NOT EXISTS adk_approval_resumes (
+    request_id text PRIMARY KEY,
+    claimed_at timestamptz NOT NULL DEFAULT now()
+)
+"""
+
 _ARCHIVE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS adk_approvals_archive (
     request_id text PRIMARY KEY,
@@ -184,6 +191,7 @@ async def _ensure_schema(pool: Any) -> None:
     async with pool.acquire() as conn:
         await conn.execute(_SCHEMA)
         await conn.execute(_INDEX)
+        await conn.execute(_RESUME_SCHEMA)
         await conn.execute(_ARCHIVE_SCHEMA)
 
 
@@ -307,6 +315,23 @@ class PostgresApprovalInbox:
                 f"approval submit failed ({type(exc).__name__})"
             ) from exc
 
+    async def claim_resume(self, request_id: str) -> bool:
+        """Claim a decided request for resume; exactly one replica gets True."""
+        request_id = _checked_id(request_id)
+        statement = (
+            "INSERT INTO adk_approval_resumes (request_id) VALUES ($1) "
+            "ON CONFLICT (request_id) DO NOTHING RETURNING request_id"
+        )
+        try:
+            pool = await self._pool.get()
+            async with pool.acquire() as conn:
+                claimed = await conn.fetchrow(statement, request_id)
+        except ApprovalInboxError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise ApprovalInboxUnavailable(f"approval claim failed ({type(exc).__name__})") from exc
+        return claimed is not None
+
     async def decide(
         self,
         request_id: str,
@@ -417,6 +442,11 @@ class PostgresApprovalInbox:
             pool = await self._pool.get()
             async with pool.acquire() as conn:
                 rows = await conn.fetch(statement, float(max_age_seconds))
+                if rows:
+                    await conn.execute(
+                        "DELETE FROM adk_approval_resumes WHERE request_id = ANY($1::text[])",
+                        [row["request_id"] for row in rows],
+                    )
         except ApprovalInboxError:
             raise
         except Exception as exc:  # noqa: BLE001

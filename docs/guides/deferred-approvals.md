@@ -26,8 +26,10 @@
 2. **恢复器**：必须常驻。进程退出后，已决定但未恢复的请求要等服务重启再恢复；检查点在
    内存后端的演示里不跨重启。
 3. **单赢家**：文件部署用 `claim_dir`，恢复器对每个 request id 建独占锁文件
-   （`.resume-<id>.lock`），先到者执行、后到者跳过并计入 `skipped`。
-   Postgres 多副本部署目前没有跨主机锁，属于已知缺口，接多副本前要加数据库条件抢占。
+   （`.resume-<id>.lock`），先到者执行、后到者跳过并计入 `skipped`。Postgres 后端用
+   `adk_approval_resumes` 表（`claim_resume`，`INSERT ... ON CONFLICT DO NOTHING`），
+   恢复器会自动使用 inbox 的 `claim_resume`；自定义 inbox 可传 `claim=` 回调。
+   跨主机多副本部署用 Postgres 后端即可。`prune` 归档或删除终态审批时同步清理 claim 行。
 4. **到期**：请求带 `expires_at`（未给步骤超时时用默认 `defer_ttl_seconds`）。
    过期的决定不会被采纳，执行器记 `approval_timeout` 并放弃该步骤。
 5. **通知**：`SUPPORT_NOTIFY_WEBHOOK_URL` 与密钥环境变量；缺密钥只记日志并禁用通知，
@@ -41,7 +43,7 @@
 |---|---|---|
 | 批准后计划不动 | 恢复器没运行，或用了别的审批目录 | 检查进程与 `--approval-dir` |
 | 恢复报 `CheckpointCorrupt` | 计划定义变了，digest 不符 | 换新 `run_id` 或回滚计划 |
-| 两个副本都恢复 | 没配 `claim_dir`（或 Postgres 未加锁） | 配 `claim_dir`；多副本等数据库锁 |
+| 两个副本都恢复 | 文件部署没配 `claim_dir`，或自定义 inbox 没有 claim | 配 `claim_dir`；Postgres 用 `PostgresApprovalInbox`；自定义 inbox 传 `claim=` |
 | 到期后仍执行 | 用了不带 `expires_at` 的旧请求 | 重新提交一次 |
 | 通知全失败 | 密钥缺失或接收端 4xx | 看日志；4xx 不重试 |
 
