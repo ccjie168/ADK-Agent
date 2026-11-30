@@ -200,3 +200,10 @@ def test_demo_seeds_four_pending_approvals(tmp_path, no_kek):
     assert all(request.principal.tenant == "local" for request in pending)
     assert all(request.principal.kind == "human" for request in pending)
     assert all(request.expires_at is None for request in pending)
+
+    asyncio.run(prepare(root, mock_port=port))
+    again = FileApprovalInbox(root / "approvals").pending()
+    assert len(again) == 4
+    assert {request.requested_at for request in again} == {
+        request.requested_at for request in pending
+    }

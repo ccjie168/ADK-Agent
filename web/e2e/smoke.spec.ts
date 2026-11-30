@@ -38,6 +38,9 @@ test.describe("console smoke", () => {
   test("设置页与主题切换", async ({ page }) => {
     await page.goto("/#/settings");
     await expect(page.getByRole("heading", { name: "设置" })).toBeVisible();
+    for (const section of ["外观", "身份", "关于"]) {
+      await expect(page.getByRole("heading", { name: section, exact: true })).toBeVisible();
+    }
     await page.getByRole("button", { name: "深色", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   });

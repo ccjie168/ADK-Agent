@@ -80,7 +80,7 @@ jobs:
           # wheel would resolve it into site-packages and serve the legacy shell.
           PYTHONPATH=src python -m adk_agent demo --dir "$RUNNER_TEMP/adk-demo" --port 8080 > "$RUNNER_TEMP/demo.log" 2>&1 &
           for _ in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:8080/healthz >/dev/null; then exit 0; fi
+            if curl -fsS --max-time 2 http://127.0.0.1:8080/healthz >/dev/null; then exit 0; fi
             sleep 1
           done
           echo "demo console did not become ready" >&2

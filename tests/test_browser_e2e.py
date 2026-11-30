@@ -27,6 +27,7 @@ def test_ci_runs_browser_smoke_against_the_demo():
     job = CI.read_text(encoding="utf-8").split("browser-smoke", 1)[1]
 
     assert "playwright install --with-deps chromium" in job
+    assert "PYTHONPATH=src" in job, "the demo must import from src so _WEB_DIST stays in the repo"
     assert "python -m adk_agent demo" in job
     assert "http://127.0.0.1:8080/healthz" in job
     assert "npx playwright test" in job

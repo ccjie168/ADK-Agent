@@ -2,7 +2,8 @@ SLICE-343 浏览器端到端冒烟（ADR-0053）
 
 日期: 2026-12-01
 范围: `web/package.json`、`web/package-lock.json`、`web/playwright.config.ts`、
-      `web/e2e/smoke.spec.ts`、`.github/workflows/ci.yml`、`tests/test_browser_e2e.py`、
+      `web/e2e/smoke.spec.ts`、`.github/workflows/ci.yml`、`.gitignore`、
+      `src/adk_agent/demo.py`、`tests/test_demo.py`、`tests/test_browser_e2e.py`、
       `docs/specs/SLICE-343-browser-smoke.md`、`docs/PROGRESS.md`。
 
 一、红绿说明
@@ -47,18 +48,19 @@ SLICE-343 浏览器端到端冒烟（ADR-0053）
     {"status":"ok"}
 
     $ cd web && npx playwright test
-      ok 1 [chromium] › e2e\smoke.spec.ts:17:3 › console smoke › 总览渲染指标卡与快捷入口 (647ms)
-      ok 2 [chromium] › e2e\smoke.spec.ts:23:3 › console smoke › 审批页渲染四条待决与决定按钮 (433ms)
-      ok 3 [chromium] › e2e\smoke.spec.ts:31:3 › console smoke › 场景页渲染场景卡与试运行 (439ms)
-      ok 4 [chromium] › e2e\smoke.spec.ts:38:3 › console smoke › 设置页与主题切换 (433ms)
-      ok 5 [chromium] › e2e\smoke.spec.ts:49:3 › mobile › 390 宽度显示底部导航且无横向溢出 (332ms)
+      ok 1 [chromium] › e2e\smoke.spec.ts:17:3 › console smoke › 总览渲染指标卡与快捷入口 (435ms)
+      ok 2 [chromium] › e2e\smoke.spec.ts:23:3 › console smoke › 审批页渲染四条待决与决定按钮 (359ms)
+      ok 3 [chromium] › e2e\smoke.spec.ts:31:3 › console smoke › 场景页渲染场景卡与试运行 (390ms)
+      ok 4 [chromium] › e2e\smoke.spec.ts:38:3 › console smoke › 设置页与主题切换 (410ms)
+      ok 5 [chromium] › e2e\smoke.spec.ts:52:3 › mobile › 390 宽度显示底部导航且无横向溢出 (375ms)
 
-      5 passed (3.3s)
+      5 passed (2.6s)
 
 四、CI 首次实跑与修复
 
-PR #435 第一轮（67ab715）：`gate`、`frontend-audit`、CodeQL 全绿，`browser-smoke` 红
-（6m9s / 6m2s）。5 条用例都卡在登录表单的 `getByLabel("Bearer token")`，30s 超时。
+PR #435 的前两件提交（67ab715、01ec97e）：`gate`、`frontend-audit`、CodeQL 全绿，
+`browser-smoke` 红（6m10s / 6m15s、6m9s / 6m2s）。5 条用例都卡在登录表单的
+`getByLabel("Bearer token")`，30s 超时。
 
 根因：job 用非 editable 安装（`pip install .`），`console._WEB_DIST` 由
 `Path(__file__).resolve().parents[2]` 推出，落在 site-packages 的上级目录；仓库的
@@ -71,9 +73,13 @@ PR #435 第一轮（67ab715）：`gate`、`frontend-audit`、CodeQL 全绿，`br
 先试过 `pip install -e .`，不可行：hatchling 的 editable 构建要 `editables`（两份锁
 都没有），且 `tests/test_release_lock.py` 明确禁止 CI 出现 `pip install -e`。
 
-同时补厚断言（首轮的标题断言在空数据下也会绿）：demo 预置 4 条待审批，审批页断言
-4 张 `.approval-card` 与 4 对同意/拒绝按钮；场景页断言 2 张卡与 2 个「试运行」；总览
-断言指标卡与快捷入口。
+同时补厚断言（首轮的标题断言在空数据下也会绿）：demo 预置 4 条待审批（固定过去时间戳，
+重复 `prepare` 幂等），审批页断言 4 张 `.approval-card` 与 4 对同意/拒绝按钮；场景页
+断言 2 张卡与 2 个「试运行」；设置页断言外观/身份/关于三段；总览断言指标卡与快捷入口。
+静态守卫同时锁住 `PYTHONPATH=src`，防止将来退回 legacy 壳。
+
+修复后 PR 第二轮 CI（3d8cdd0）：`browser-smoke` pass 52s / 54s，`gate`、
+`frontend-audit`、CodeQL 全绿。
 
 残余缺口（不在本切片修）：以 wheel 或现有 Docker 镜像安装时不含 `web/dist`，
 `--ui vue` 会静默回落 legacy。已记入 `docs/PROGRESS.md` 的开放项。

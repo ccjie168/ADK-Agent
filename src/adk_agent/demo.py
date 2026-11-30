@@ -30,8 +30,8 @@ _DEMO_SECRET = "demo-token"  # nosec B105  # pragma: allowlist secret
 _DEMO_REPLY = "这是演示环境的模拟回复，不会调用任何外部模型。"
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
-# Fixed timestamps keep `prepare` idempotent when a demo directory is reused.
-_DEMO_REQUESTED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+# A fixed past timestamp keeps `prepare` idempotent when a demo directory is reused.
+_DEMO_REQUESTED_AT = datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc)
 _DEMO_APPROVALS = (
     (
         "demo-refund-4821",
