@@ -26,7 +26,7 @@ SLICE-340 Postgres 多副本审批恢复 claim
     $ python -m pytest tests/test_approval_resumer.py tests/test_approvals_postgres.py -q
     19 passed, 15 skipped
 
-    $ TEST_POSTGRES_URL=postgresql://adk:adk@127.0.0.1:55432/adk \
+    $ TEST_POSTGRES_URL=<本机 Postgres DSN> \
       python -m pytest tests/test_approvals_postgres.py -q
     17 passed
 
