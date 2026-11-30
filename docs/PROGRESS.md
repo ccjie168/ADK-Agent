@@ -1098,7 +1098,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         无跨主机锁”缺口。
         单元 5 条 + live 3 条（本机 Postgres 17 passed）；首轮验证 REJECT（claim 异常
         会消费条目），修后门禁 2690/109。证据 `docs/evidence/SLICE-340-postgres-claim.txt`。
-      - SLICE-341 CI 跑真实 Postgres（full）：`gate` 增加 digest 固定的
+      - SLICE-341 CI 跑真实 Postgres（full，#432）：`gate` 增加 digest 固定的
         `pgvector/pgvector:pg15` 服务（trust、只绑 127.0.0.1），导出无密码的
         `TEST_POSTGRES_URL`，RLS/claim/配额/审计库/pgvector 用例在 CI 真跑。启用后修掉
         审计读路径缺 `before` 游标的真实 502、审计 console 测试的角色漂移、pgvector
