@@ -12,19 +12,27 @@ test.describe("console smoke", () => {
     await login(page);
   });
 
-  test("总览渲染指标卡", async ({ page }) => {
+  // The demo principal is admin, so the business-only todo section is not
+  // rendered; the ops overview shows metric cards and quick actions instead.
+  test("总览渲染指标卡与快捷入口", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();
     await expect(page.locator(".stat-card").first()).toBeVisible();
+    await expect(page.locator(".quick-action").first()).toBeVisible();
   });
 
-  test("审批页渲染", async ({ page }) => {
+  test("审批页渲染四条待决与决定按钮", async ({ page }) => {
     await page.goto("/#/approvals");
     await expect(page.getByRole("heading", { name: "审批" })).toBeVisible();
+    await expect(page.locator(".approval-card")).toHaveCount(4);
+    await expect(page.getByRole("button", { name: "同意", exact: true })).toHaveCount(4);
+    await expect(page.getByRole("button", { name: "拒绝", exact: true })).toHaveCount(4);
   });
 
-  test("场景页渲染", async ({ page }) => {
+  test("场景页渲染场景卡与试运行", async ({ page }) => {
     await page.goto("/#/scenarios");
     await expect(page.getByRole("heading", { name: "场景" })).toBeVisible();
+    await expect(page.locator(".card-grid .card")).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "试运行", exact: true })).toHaveCount(2);
   });
 
   test("设置页与主题切换", async ({ page }) => {

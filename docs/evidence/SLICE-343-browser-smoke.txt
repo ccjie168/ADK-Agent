@@ -36,6 +36,8 @@ SLICE-343 浏览器端到端冒烟（ADR-0053）
   `/healthz`、跑测试、失败传 artifact
 - `test_e2e_covers_the_main_paths`：登录、总览、审批、场景、设置、390 宽度都在用例里
 - `test_e2e_logs_in_with_the_demo_token`：用 `demo-token` 与 `Bearer token` 登录
+- `test_demo_seeds_four_pending_approvals`：demo 预置 4 条待审批（固定时间戳、幂等），
+  审批页因此有真实卡片可断言
 
 三、浏览器实跑
 
@@ -45,15 +47,38 @@ SLICE-343 浏览器端到端冒烟（ADR-0053）
     {"status":"ok"}
 
     $ cd web && npx playwright test
-      ok 1 [chromium] › e2e\smoke.spec.ts:15:3 › console smoke › 总览渲染指标卡 (370ms)
-      ok 2 [chromium] › e2e\smoke.spec.ts:20:3 › console smoke › 审批页渲染 (282ms)
-      ok 3 [chromium] › e2e\smoke.spec.ts:25:3 › console smoke › 场景页渲染 (297ms)
-      ok 4 [chromium] › e2e\smoke.spec.ts:30:3 › console smoke › 设置页与主题切换 (361ms)
-      ok 5 [chromium] › e2e\smoke.spec.ts:41:3 › mobile › 390 宽度显示底部导航且无横向溢出 (301ms)
+      ok 1 [chromium] › e2e\smoke.spec.ts:17:3 › console smoke › 总览渲染指标卡与快捷入口 (647ms)
+      ok 2 [chromium] › e2e\smoke.spec.ts:23:3 › console smoke › 审批页渲染四条待决与决定按钮 (433ms)
+      ok 3 [chromium] › e2e\smoke.spec.ts:31:3 › console smoke › 场景页渲染场景卡与试运行 (439ms)
+      ok 4 [chromium] › e2e\smoke.spec.ts:38:3 › console smoke › 设置页与主题切换 (433ms)
+      ok 5 [chromium] › e2e\smoke.spec.ts:49:3 › mobile › 390 宽度显示底部导航且无横向溢出 (332ms)
 
-      5 passed (2.4s)
+      5 passed (3.3s)
 
-四、门禁
+四、CI 首次实跑与修复
+
+PR #435 第一轮（67ab715）：`gate`、`frontend-audit`、CodeQL 全绿，`browser-smoke` 红
+（6m9s / 6m2s）。5 条用例都卡在登录表单的 `getByLabel("Bearer token")`，30s 超时。
+
+根因：job 用非 editable 安装（`pip install .`），`console._WEB_DIST` 由
+`Path(__file__).resolve().parents[2]` 推出，落在 site-packages 的上级目录；仓库的
+`web/dist` 找不到，`vue_shell` 为假，demo 回落到 legacy 壳。legacy 登录框只有
+`placeholder`、没有 `aria-label`，所以按 label 定位超时。本机用仓库源码运行时
+`_WEB_DIST` 指到仓库根部，所以本地通过。
+
+修复：安装保持非 editable，起 demo 的 step 加 `PYTHONPATH=src`，让 `adk_agent` 从
+仓库源码导入，`_WEB_DIST` 回到仓库根部，demo 服务仓库的 `web/dist`。
+先试过 `pip install -e .`，不可行：hatchling 的 editable 构建要 `editables`（两份锁
+都没有），且 `tests/test_release_lock.py` 明确禁止 CI 出现 `pip install -e`。
+
+同时补厚断言（首轮的标题断言在空数据下也会绿）：demo 预置 4 条待审批，审批页断言
+4 张 `.approval-card` 与 4 对同意/拒绝按钮；场景页断言 2 张卡与 2 个「试运行」；总览
+断言指标卡与快捷入口。
+
+残余缺口（不在本切片修）：以 wheel 或现有 Docker 镜像安装时不含 `web/dist`，
+`--ui vue` 会静默回落 legacy。已记入 `docs/PROGRESS.md` 的开放项。
+
+五、门禁
 
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --fast
     [PASS] format
@@ -65,7 +90,7 @@ SLICE-343 浏览器端到端冒烟（ADR-0053）
     [PASS] secrets
     ALL PASS
 
-    test 步: 2797 passed, 15 skipped
+    test 步: 2798 passed, 15 skipped
 
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
     [PASS] format
@@ -79,9 +104,12 @@ SLICE-343 浏览器端到端冒烟（ADR-0053）
     [PASS] secrets
     ALL PASS
 
-五、限制
+六、限制
 
 - 只覆盖回环演示环境与 `demo-token`，不接真实 OIDC，不出网。
-- 浏览器冒烟验证的是 `web/dist` 产物；CI 的 `browser-smoke` job 首次在 PR 上运行。
+- 总览断言指标卡与快捷入口；业务待办区在 demo 的 admin 主体下不渲染，差异见 spec
+  的「与 ADR-0053 的差异」。
+- 浏览器冒烟验证的是 `web/dist` 产物，CI 以 `PYTHONPATH=src` 从仓库根运行；wheel/容器
+  安装路径仍缺 `web/dist`，见上面的残余缺口。
 - 依赖 `@playwright/test ^1.65.1` 已锁进 `web/package-lock.json`；CI 用
   `npx playwright install --with-deps chromium` 取对应版本浏览器。

@@ -30,6 +30,43 @@ _DEMO_SECRET = "demo-token"  # nosec B105  # pragma: allowlist secret
 _DEMO_REPLY = "这是演示环境的模拟回复，不会调用任何外部模型。"
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
+# Fixed timestamps keep `prepare` idempotent when a demo directory is reused.
+_DEMO_REQUESTED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+_DEMO_APPROVALS = (
+    (
+        "demo-refund-4821",
+        "support_triage",
+        "issue-refund",
+        "customer-4821",
+        "订单 #4821 申请退款 268 元",
+        "退款是写操作，需要人工确认。",
+    ),
+    (
+        "demo-contract-risk-2091",
+        "contract_reviewer",
+        "publish-risk-summary",
+        "legal-ops",
+        "合同 CT-2091 风险摘要对外发布",
+        "对外发布的结论需要法务确认。",
+    ),
+    (
+        "demo-ticket-priority-7731",
+        "support_triage",
+        "update-ticket-priority",
+        "ops-oncall",
+        "把工单 #7731 升级为 P1",
+        "修改外部工单系统需要人工确认。",
+    ),
+    (
+        "demo-counterparty-notice-118",
+        "contract_reviewer",
+        "send-counterparty-notice",
+        "legal-ops",
+        "向对方发送合同修改通知",
+        "对外沟通需要审批。",
+    ),
+)
+
 
 class DemoLlm(BaseLlm):
     """A deterministic in-process model so the demo never leaves the machine."""
@@ -90,6 +127,27 @@ def _ensure_kek(root: Path) -> None:
     ring = json.dumps({"active": "demo", "keys": {"demo": base64.b64encode(raw).decode("ascii")}})
     path.write_text(ring + "\n", encoding="utf-8")
     os.environ["ADK_SECRET_KEKS"] = ring
+
+
+def _seed_approvals(root: Path) -> None:
+    from .approvals import FileApprovalInbox
+    from .core import AgentRef, ApprovalRequest, Principal
+
+    inbox = FileApprovalInbox(root / "approvals")
+    for request_id, agent_id, step_id, subject, text, reason in _DEMO_APPROVALS:
+        inbox.submit(
+            ApprovalRequest(
+                request_id=request_id,
+                run_id=f"run-{request_id}",
+                trace_id=f"trace-{request_id}",
+                step_id=step_id,
+                agent_ref=AgentRef(id=agent_id, version="1.0.0", digest="demo"),
+                principal=Principal(tenant=_DEMO_TENANT, subject=subject, kind="human"),
+                input=text,
+                reason=reason,
+                requested_at=_DEMO_REQUESTED_AT,
+            )
+        )
 
 
 def _mock_app() -> Any:
@@ -246,11 +304,13 @@ async def prepare(root: Path, *, mock_port: int) -> dict[str, Any]:
                     )
                 )
             await connectors.enable(connector.connector_id, auth_ref=declared, by="demo")
+    _seed_approvals(root)
     return {
         "dir": str(root),
         "templates": str(templates),
         "tenant": _DEMO_TENANT,
         "scenarios": installed,
+        "approvals": len(_DEMO_APPROVALS),
     }
 
 
@@ -305,6 +365,7 @@ def run_demo(
             announce(info)
         if not serve:
             return info
+        from .approvals import FileApprovalInbox
         from .audit import FileAuditQuery, JsonlAuditSink
         from .console import run_console
         from .registry import (
@@ -335,6 +396,7 @@ def run_demo(
             scenario_templates=str(base / "templates"),
             audit_sink=JsonlAuditSink(base / "audit.jsonl"),
             audit_query=FileAuditQuery(base / "audit.jsonl"),
+            approvals=FileApprovalInbox(base / "approvals"),
             ui="vue",
             compose_key=load_private_key(base / "publisher.pem"),
             compose_key_id="demo-publisher",

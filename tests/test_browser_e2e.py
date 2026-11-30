@@ -36,7 +36,7 @@ def test_ci_runs_browser_smoke_against_the_demo():
 def test_e2e_covers_the_main_paths():
     spec = (WEB / "e2e" / "smoke.spec.ts").read_text(encoding="utf-8")
 
-    for marker in ("总览", "审批", "场景", "设置", "390"):
+    for marker in ("登录", "总览", "审批", "场景", "设置", "390", "approval-card", "试运行"):
         assert marker in spec, marker
 
 
