@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, provide, ref } from "vue";
 import { RouterView } from "vue-router";
 import CommandPalette from "./components/CommandPalette.vue";
 import NavIcon from "./components/NavIcon.vue";
 import { router } from "./router";
 import { useAuthStore } from "./stores/auth";
+import { THEME_KEY, type Theme } from "./theme";
 
 const auth = useAuthStore();
 const tokenInput = ref("");
@@ -18,21 +19,27 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 const booting = computed(() => auth.isAuthenticated && !auth.resolved);
-const theme = ref(
+const theme = ref<Theme>(
   typeof document !== "undefined" && document.documentElement.dataset.theme === "dark"
     ? "dark"
     : "light",
 );
 
-function toggleTheme() {
-  theme.value = theme.value === "dark" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", theme.value);
+function setTheme(next: Theme) {
+  theme.value = next;
+  document.documentElement.setAttribute("data-theme", next);
   try {
-    localStorage.setItem("adk_theme", theme.value);
+    localStorage.setItem("adk_theme", next);
   } catch {
     // storage may be unavailable; the in-memory choice still applies
   }
 }
+
+function toggleTheme() {
+  setTheme(theme.value === "dark" ? "light" : "dark");
+}
+
+provide(THEME_KEY, { theme, setTheme });
 
 function closeNav() {
   navOpen.value = false;

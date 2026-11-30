@@ -1,0 +1,67 @@
+SLICE-342 设置页替换占位符
+
+日期: 2026-11-30
+范围: `web/src/views/SettingsView.vue`、`web/src/theme.ts`、`web/src/App.vue`、
+      `web/src/router/index.ts`、`web/dist/**`、`tests/test_console_vue_settings.py`、
+      `docs/specs/SLICE-342-settings.md`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写 5 条源码检查用例：实现前 `/settings` 仍指向 `PlaceholderView`，设置页、主题共享与
+版本展示都不存在。
+
+红态:
+
+    $ python -m pytest tests/test_console_vue_settings.py -q
+    5 failed
+
+实现后转绿；同时保留 SLICE-302 的既有暗色主题用例（断言未改）。
+
+二、用例
+
+    $ python -m pytest tests/test_console_vue_settings.py tests/test_console_vue_dark_theme.py \
+        tests/test_console_vue_pages.py -q
+    14 passed
+
+- `test_settings_route_uses_the_settings_view`：路由指向 `SettingsView`
+- `test_settings_page_offers_theme_choices`：外观区有浅色/深色与 `setTheme`
+- `test_settings_theme_state_is_shared_with_the_topbar`：App.vue 持有主题状态与持久化，
+  通过 `provide(THEME_KEY)` 共享，设置页 `inject(THEME_KEY)`
+- `test_settings_page_shows_identity_and_capabilities`：从 auth store 显示租户/主体/角色
+  与能力清单
+- `test_settings_page_shows_the_build_version`：从 `package.json` 读取版本，展示「关于」
+
+三、实现要点
+
+- `SettingsView.vue`：三段式页面（外观、身份、关于）；身份来自 `useAuthStore` 的
+  `principal`/`capabilities`，无新增请求。
+- 主题状态仍由 App.vue 持有（保持 `adk_theme` 持久化与 `data-theme` 设置），通过
+  `provide/inject` 与设置页共享；顶栏与设置页的主题按钮互相同步。
+- 路由把 `/settings` 从 `PlaceholderView` 换成 `SettingsView`；占位组件保留（既有页面
+  用例仍引用它）。
+- 重建 `web/dist`：新产物 `index-CafPDndR.js` / `index-BXmSg8bW.css`，旧哈希删除。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2792 passed, 15 skipped
+
+`--fast` 同样是 ALL PASS（2792 / 15）。
+
+五、限制
+
+- 身份区只读；租户/角色/能力来自已登录会话，演示环境需在登录框填 `demo-token`。
+- 主题只有浅色/深色，没有「跟随系统」；与顶栏现有行为一致。
+- 没有后端设置项（默认模型等仍在各自面板），本切片只收敛外观与身份展示。
