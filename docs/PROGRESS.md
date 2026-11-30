@@ -2,7 +2,7 @@
 
 更新日期: 2026-11-30
 分支: master（工作区干净，只留本地工具目录未跟踪）
-最新提交: `25a57ed` feat: require guard tests on contracts (SLICE-337) (#427)
+最新提交: `205e947` build(deps): upgrade the console to Vite 8, plugin-vue 6, TypeScript 7, vue-router 5 and Pinia 4 (#429)
 状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）。
 
 ## 本次暂停交接
@@ -1081,6 +1081,16 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         重建后仍返回旧壳，引用已删除的哈希资源导致白屏；`build_console_app` 改为每次
         `GET /` 与 `/auth/callback` 读取当前 `index.html`，legacy 壳不变。先红后绿；
         门禁 2682/106。证据 `docs/evidence/SLICE-338-console-shell.txt`。
+      - 依赖维护（2026-11-30）：合并 Dependabot #413/#414（CodeQL action 4.39.5）、
+        #419（ruff 0.17.6）、#423（litellm 上限 <1.111.1）、#412（upload-artifact 7.0.2）、
+        #415（setup-python 7.1.0）、#417（checkout 7.0.1，顺带对齐 dast.yml）；前端五个
+        major（Vite 8.4.0、plugin-vue 6.0.11、TypeScript 7.0.2、vue-router 5.5.3、
+        Pinia 4.1.0）合成 #429 `205e947`，`web/dist` 重建，验证代理在干净副本重建逐字节
+        一致。遗留：补 `engines`/`.nvmrc`，CI 增加“重建 dist 并比对”的步骤。
+      - SLICE-339 会话驱动缺失映射（micro，#430）：`build_session_service` 捕获构造期
+        `ValueError`，仅当 cause 是 `ImportError` 时抛 `SessionStoreUnavailable`
+        （缺 asyncpg 的既有缺口）；坏 DSN 等其它 ValueError 原样抛。先红后绿；
+        门禁 2685/106。证据 `docs/evidence/SLICE-339-session-driver-error.txt`。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 

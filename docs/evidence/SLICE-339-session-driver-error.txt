@@ -1,0 +1,65 @@
+SLICE-339 会话驱动缺失映射为 SessionStoreUnavailable
+
+日期: 2026-11-30
+范围: `src/adk_agent/runtime/sessions.py`、`tests/runtime/test_sessions.py`、
+      `docs/specs/SLICE-339-session-driver-error.md`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写用例。用 `sys.meta_path` 拦截 `asyncpg` 导入并清掉已加载模块后构造服务，实现前得到
+`ValueError("Database related module not found for URL ...")`，cause 为
+`ModuleNotFoundError`，用例红；被包装成 ValueError 的 ImportError 也未被映射。
+
+红态:
+
+    $ python -m pytest tests/runtime/test_sessions.py -q
+    ...
+    2 failed, 8 passed, 1 skipped in 3.92s
+
+按 `__cause__` 判定后转绿。
+
+二、用例
+
+    $ python -m pytest tests/runtime/test_sessions.py -q
+    10 passed, 1 skipped
+
+- `test_missing_asyncpg_maps_to_unavailable`：拦截 asyncpg 导入后抛
+  `SessionStoreUnavailable`，消息含 asyncpg 安装提示
+- `test_wrapped_import_error_is_mapped`：`ValueError` 的 cause 是 ImportError 时映射
+- `test_non_import_value_error_is_not_mapped`：cause 不是 ImportError 时原样抛
+  `ValueError`，不误报为缺驱动
+- `test_missing_driver_hint`：既有的导入器缺失用例继续通过
+
+三、实现要点
+
+- `build_session_service` 在构造 `DatabaseSessionService` 时新增
+  `except ValueError`：只有 `exc.__cause__` 是 `ImportError` 才抛
+  `SessionStoreUnavailable(_INSTALL_HINT)`，否则原样 re-raise。
+- 这与 ADK 的实现对齐：`create_async_engine` 的 ImportError 被包装成
+  `ValueError("Database related module not found ...") from e`。
+- 不改 CLI 与服务调用方；错误类型从裸 ValueError 变成既有端口错误。
+
+四、门禁
+
+    $ python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    $ python -m pytest -q   （gate 的 test 步）
+    2685 passed, 106 skipped
+
+`--fast` 同样是 ALL PASS（2685 / 106）。
+
+五、限制
+
+- 用例用 import 钩子模拟缺驱动，不真的卸载 asyncpg；判定路径与真实缺包一致。
+- 连接期（而非构造期）的驱动错误不在本切片范围；构造期覆盖了 SESSION_URL 缺 asyncpg 的
+  已知缺口。

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 
 import pytest
 from google.adk.sessions import InMemorySessionService
@@ -58,6 +59,52 @@ def test_url_wins_over_sqlite(tmp_path, monkeypatch):
 def test_no_external_store_returns_none(monkeypatch):
     monkeypatch.delenv("SESSION_URL", raising=False)
     assert configured_session_service(None) is None
+
+
+def test_missing_asyncpg_maps_to_unavailable(monkeypatch):
+    class _BlockAsyncpg:
+        def find_spec(self, fullname, path=None, target=None):
+            if fullname == "asyncpg" or fullname.startswith("asyncpg."):
+                raise ModuleNotFoundError("No module named 'asyncpg'")
+            return None
+
+    saved = {
+        name: module
+        for name, module in sys.modules.items()
+        if name == "asyncpg" or name.startswith("asyncpg.") or "asyncpg" in name
+    }
+    for name in saved:
+        sys.modules.pop(name, None)
+    monkeypatch.setattr(sys, "meta_path", [_BlockAsyncpg(), *sys.meta_path])
+    try:
+        with pytest.raises(SessionStoreUnavailable) as exc:
+            build_session_service(url="postgresql+asyncpg://u:p@127.0.0.1:1/adk")
+    finally:
+        sys.modules.update(saved)
+
+    assert "asyncpg" in str(exc.value)
+
+
+def test_non_import_value_error_is_not_mapped(monkeypatch):
+    def _boom(url, *, importer):
+        raise ValueError("bad url") from KeyError("x")
+
+    monkeypatch.setattr(sessions_module.adk_sessions, "database_session_service", _boom)
+    with pytest.raises(ValueError) as exc:
+        build_session_service(url="postgresql+asyncpg://u:p@h/adk")
+
+    assert not isinstance(exc.value, SessionStoreUnavailable)
+
+
+def test_wrapped_import_error_is_mapped(monkeypatch):
+    def _boom(url, *, importer):
+        raise ValueError("wrapped") from ModuleNotFoundError("asyncpg")
+
+    monkeypatch.setattr(sessions_module.adk_sessions, "database_session_service", _boom)
+    with pytest.raises(SessionStoreUnavailable) as exc:
+        build_session_service(url="postgresql+asyncpg://u:p@h/adk")
+
+    assert "asyncpg" in str(exc.value)
 
 
 @pytest.mark.skipif(not _LIVE_URL, reason="TEST_POSTGRES_URL is not set")

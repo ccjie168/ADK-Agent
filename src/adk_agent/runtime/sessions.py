@@ -128,6 +128,10 @@ def build_session_service(
                 service = adk_sessions.database_session_service(url, importer=_import_module)
             except ImportError as exc:
                 raise SessionStoreUnavailable(_INSTALL_HINT) from exc
+            except ValueError as exc:
+                if not isinstance(exc.__cause__, ImportError):
+                    raise
+                raise SessionStoreUnavailable(_INSTALL_HINT) from exc
             if rls:
                 from .session_rls import install_session_rls
 
