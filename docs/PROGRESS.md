@@ -1110,7 +1110,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `SettingsView`，含外观（浅色/深色，与顶栏通过 provide/inject 共享状态）、身份
         （租户/主体/角色/能力，只读）与关于（包版本）；重建 `web/dist`。5 条源码检查
         用例先红后绿；门禁 2792/15。证据 `docs/evidence/SLICE-342-settings.txt`。
-      - SLICE-343 浏览器端到端冒烟（full，ADR-0053）：新增 `@playwright/test` + Chromium
+      - SLICE-343 浏览器端到端冒烟（full，#435，ADR-0053）：新增 `@playwright/test` + Chromium
         （`web/playwright.config.ts`、`web/e2e/smoke.spec.ts`），CI 增加 `browser-smoke`
         job：起 `adk-agent demo`、等 `/healthz`、跑五条主路径（登录/总览/审批/场景/设置/
         390 宽度），失败上传 trace。本机对回环 8080 实跑 5 passed；静态守卫 5 条先红后绿；
