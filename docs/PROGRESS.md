@@ -1087,7 +1087,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         major（Vite 8.4.0、plugin-vue 6.0.11、TypeScript 7.0.2、vue-router 5.5.3、
         Pinia 4.1.0）合成 #429 `205e947`，`web/dist` 重建，验证代理在干净副本重建逐字节
         一致。遗留：补 `engines`/`.nvmrc`，CI 增加“重建 dist 并比对”的步骤。
-      - SLICE-339 会话驱动缺失映射（micro）：`build_session_service` 捕获构造期
+      - SLICE-339 会话驱动缺失映射（micro，#430）：`build_session_service` 捕获构造期
         `ValueError`，仅当 cause 是 `ImportError` 时抛 `SessionStoreUnavailable`
         （缺 asyncpg 的既有缺口）；坏 DSN 等其它 ValueError 原样抛。先红后绿；
         门禁 2685/106。证据 `docs/evidence/SLICE-339-session-driver-error.txt`。
