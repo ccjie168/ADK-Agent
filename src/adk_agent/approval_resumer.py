@@ -34,7 +34,9 @@ class ApprovalResumer:
     ``expired`` decisions are marked as seen but never handed to the handler:
     ADR-0049 says an expired request is not resumed. ``history`` is read
     oldest-first so a burst larger than ``batch`` is drained across polls
-    instead of the newest entries hiding the oldest.
+    instead of the newest entries hiding the oldest. Entries sharing one exact
+    terminal timestamp beyond a batch need a composite cursor; that remains a
+    known limitation.
     """
 
     def __init__(

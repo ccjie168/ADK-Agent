@@ -524,7 +524,8 @@ def test_prune_keeps_claims_for_archived_requests():
             await inbox.submit(_request(request_id, requested_at=old))
             await inbox.decide(request_id, approved=True, approver="bob")
             assert await inbox.claim_resume(request_id) is True
-            await inbox.prune(1)
+            pruned = await inbox.prune(1)
+            assert pruned.archived == 1
             conn = await _connect()
             try:
                 return await conn.fetchrow(
@@ -557,7 +558,8 @@ def test_prune_delete_removes_resume_claims():
             await inbox.submit(_request(request_id, requested_at=old))
             await inbox.decide(request_id, approved=True, approver="bob")
             assert await inbox.claim_resume(request_id) is True
-            await inbox.prune(1, archive=False)
+            pruned = await inbox.prune(1, archive=False)
+            assert pruned.deleted == 1
             conn = await _connect()
             try:
                 return await conn.fetchrow(

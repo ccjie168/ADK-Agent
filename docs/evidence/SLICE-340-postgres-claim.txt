@@ -77,13 +77,20 @@ SLICE-340 Postgres 多副本审批恢复 claim
     2690 passed, 109 skipped
 
 `--fast` 同样是 ALL PASS（2690 / 109）。skip 包含三条需要 `TEST_POSTGRES_URL` 的
-live 用例；本机已用 55432 上的 Postgres 单独跑过，16 passed。
+live 用例；本机已用 55432 上的 Postgres 单独跑过，17 passed。
 
 五、限制
 
 - claim 表只按 request id 记账，不设租约/TTL。副本 claim 成功后、handler 执行前崩溃，
-  其它副本拿不到该请求，需等审批被 prune（仅终态）后才可能回收；这是单赢家的代价，
-  接多副本前应配合运维告警。
+  claim 行在归档后仍保留，只有硬删除才清除，因此该决定不会再被其它副本恢复，需要按
+  审计/计数人工重放；这是单赢家的代价，接多副本前应配合运维告警。
+- claim 以 request id 为键：若一个 id 在归档后被复用，硬删除新记录会连带清掉共享的
+  claim，新副本仍可能重跑旧的归档决定。request id 应视为一次性，不能复用。
+- 运维在恢复器批处理途中执行硬删除（`archive=False`）时，已读入批内的条目仍可能在其
+  claim 行被删后抢到 claim，造成第二次恢复；硬删除应避开活跃的恢复器。
+- `history` 的游标只有时间，`since` 用严格 `>` 过滤；同一 `terminal_at` 的终态条目超过
+  `batch` 时，批次外的同刻条目不会被后续轮询拉到。复合 `(terminal_at, request_id)`
+  游标是后续项。
 - 自定义 inbox 若不实现 `claim_resume`，需要显式传 `claim=`，否则回退到 `claim_dir`
   或不做限制；手册已写明。
 - 归档审批的 claim 行会长期保留（每行只有 request_id 与时间），这是防止新副本重跑
