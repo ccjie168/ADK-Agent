@@ -32,6 +32,7 @@ VIEWS = (
     "SecurityView.vue",
     "SemanticsView.vue",
     "SessionsView.vue",
+    "SettingsView.vue",
     "ToolsView.vue",
     "UsersView.vue",
 )
@@ -41,6 +42,10 @@ DESCRIBED = tuple(name for name in VIEWS if name != "PlaceholderView.vue")
 
 def _read(name: str) -> str:
     return _WEB.joinpath("src", "views", name).read_text(encoding="utf-8")
+
+
+def test_settings_view_is_covered():
+    assert "SettingsView.vue" in VIEWS
 
 
 def test_every_view_uses_the_shared_header():
