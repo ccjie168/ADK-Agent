@@ -1125,7 +1125,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `plugins/client.py`（每个插件一个常驻子进程，串行帧交换、调用超时、崩溃/非法帧
         杀进程组）。RLIMIT 从 `agent_worker` 抽到 `sandbox/limits.py`，POSIX 默认 CPU
         3600 秒、内存 1024 MiB、打开文件 256、进程数 64。14 条新用例先红后绿（Windows
-        跳过 POSIX 限额那条）；门禁 2810/16，`--full` 9 步 ALL PASS。尚未接网关。
+        跳过 POSIX 限额那条）；门禁 2811/16，`--full` 9 步 ALL PASS。尚未接网关。
         证据 `docs/evidence/SLICE-344-plugin-host.txt`。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
