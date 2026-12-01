@@ -70,6 +70,7 @@ from .scenarios import (
     ScenarioStoreUnavailable,
 )
 from .signing import PublishUnavailable, load_private_key, sign_digest, verify_digest
+from .tasks import FileTaskStore
 from .terminology import FileConceptSchemeStore
 from .terminology_postgres import PostgresConceptSchemeStore
 from .tool_grants import FileToolGrantStore
@@ -83,6 +84,7 @@ from .user_bindings import FileUserBindingStore
 from .user_bindings_postgres import PostgresUserBindingStore
 
 __all__ = [
+    "FileTaskStore",
     "ArtifactLoadError",
     "ArtifactStoreError",
     "ArtifactTrustError",

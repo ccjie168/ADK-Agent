@@ -1,0 +1,109 @@
+# 任务 API 契约（ADR-0055 草案）
+
+供渠道适配器、Teams 与第三方调用方使用的异步任务接口。任务是「一次 agent 运行」的
+持久记录：提交后立即返回任务 id，执行在服务进程内异步完成，状态与结果可轮询。
+
+状态: Proposed（实现随 SLICE-350 落地；契约先于代码）
+
+## 传输与鉴权
+
+- 仅 HTTP，JSON 请求/响应；服务默认只绑回环，生产由 OIDC 保护。
+- 鉴权沿用平台既有方式：`Authorization: Bearer <token>`（共享 token 或 OIDC JWT）。
+- 租户来自已认证 principal；调用方只能读写自己租户的任务。跨租户访问返回
+  `404 task_not_found`，不泄露任务是否存在。
+- `GET /healthz` 与 `GET /metrics` 按既有服务约定开放/受保护。
+
+## 状态机
+
+    CREATED -> RUNNING -> COMPLETED
+                       \-> FAILED_FINAL
+    CREATED/RUNNING -> CANCELLED
+
+- `CREATED`：已受理，尚未开始执行。
+- `RUNNING`：执行中。
+- `COMPLETED`：执行成功；`result` 有值。
+- `FAILED_FINAL`：执行失败且不重试；`error_code` 是固定原因码。
+- `CANCELLED`：调用方取消或服务关闭时取消；终态。
+
+终态不可再取消（`409 task_terminal`）。
+
+## POST /v1/tasks
+
+请求体：
+
+| 字段 | 必需 | 说明 |
+| --- | --- | --- |
+| `agent` | 是 | 已加载 agent 的名称 |
+| `input` | 是 | 用户输入，1..8000 字符 |
+| `idempotency_key` | 否 | 1..128 字符；同一租户内相同 key 返回既有任务 |
+| `channel` | 否 | 渠道标记，默认 `api`，1..32 字符 |
+| `deadline` | 否 | 带时区的 ISO 时间；过期后不再开始执行 |
+
+响应 `202`：
+
+```json
+{
+  "task_id": "…",
+  "status": "CREATED",
+  "created_at": "2026-12-01T10:00:00Z"
+}
+```
+
+- 相同租户、相同 `idempotency_key`、相同请求体：返回 `200` 与既有任务；请求体不同：
+  `409 idempotency_conflict`。
+- 未知 agent：`400 unknown_agent`。输入非法：`400 invalid_request`。
+
+## GET /v1/tasks/{task_id}
+
+响应 `200`：
+
+```json
+{
+  "task_id": "…",
+  "tenant": "local",
+  "agent": "support_triage",
+  "channel": "api",
+  "status": "COMPLETED",
+  "created_at": "…",
+  "updated_at": "…",
+  "started_at": "…",
+  "finished_at": "…",
+  "result": {"text": "…", "citations": []},
+  "error_code": null,
+  "progress": []
+}
+```
+
+- 任务不存在或属于其它租户：`404 task_not_found`。
+- `result` 只在 `COMPLETED` 时非空；`error_code` 只在 `FAILED_FINAL` 时非空。
+
+## POST /v1/tasks/{task_id}/cancel
+
+响应 `200` 返回更新后的任务。`CREATED` 立即转 `CANCELLED`；`RUNNING` 请求取消，
+执行器在下一个检查点停止并转 `CANCELLED`。终态返回 `409 task_terminal`。
+
+## 审计
+
+- `task.created`、`task.completed`、`task.failed`、`task.cancelled` 四条审计，`target`
+  是任务 id，`agent_ref` 是任务使用的版本。
+- agent 内部仍写既有的 `agent.run` 审计；工具调用与审批沿用工具网关。
+
+## 错误码
+
+| HTTP | `error` | 场景 |
+| --- | --- | --- |
+| 400 | `invalid_request` | 请求体字段缺失、类型不对、超长 |
+| 400 | `unknown_agent` | agent 名称未加载 |
+| 401 | `unauthorized` | 缺 token 或 token 非法 |
+| 404 | `task_not_found` | 任务不存在或跨租户 |
+| 409 | `idempotency_conflict` | 同 key 不同请求体 |
+| 409 | `task_terminal` | 终态任务不可取消 |
+| 503 | `task_store_unavailable` | 任务存储不可读/不可写 |
+
+## 守护用例
+
+- `tests/test_task_store.py::test_file_task_store_round_trips_and_scopes_tenants`
+- `tests/test_tasks_service.py::test_create_task_runs_to_completion`
+- `tests/test_tasks_service.py::test_idempotency_key_returns_the_same_task`
+- `tests/test_tasks_service.py::test_cancel_moves_a_running_task_to_cancelled`
+- `tests/test_tasks_service.py::test_tenant_cannot_read_another_tenants_task`

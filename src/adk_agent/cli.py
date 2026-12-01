@@ -1973,6 +1973,25 @@ def main(argv: list[str] | None = None) -> None:
         ),
     )
 
+    p_tasks = sub.add_parser("serve-tasks", help="serve the asynchronous task API")
+    p_tasks.add_argument(
+        "--agent", required=True, help="Python file defining `agent` or `root_agent`"
+    )
+    p_tasks.add_argument("--name", default=None, help="agent name exposed by the task API")
+    p_tasks.add_argument("--tasks-dir", required=True, help="directory for task records")
+    p_tasks.add_argument(
+        "--role",
+        action="append",
+        dest="roles",
+        default=None,
+        help="role for the local principal (repeatable; default: requester)",
+    )
+    p_tasks.add_argument("--metrics", action="store_true", help="expose Prometheus metrics")
+    _add_http_args(p_tasks)
+    _add_runtime_args(p_tasks)
+    _add_rate_limit_args(p_tasks)
+    _add_audit_args(p_tasks)
+
     p_audit = sub.add_parser("serve-audit", help="serve the audit pipeline as a standalone service")
     p_audit.add_argument("--out", default=None, help="append chained audit records here (JSONL)")
     p_audit.add_argument(
@@ -3258,6 +3277,59 @@ def main(argv: list[str] | None = None) -> None:
             # a cross-loop close is best-effort and must not fail shutdown.
             with contextlib.suppress(Exception):
                 asyncio.run(credential_store.aclose())
+    elif args.cmd == "serve-tasks":
+        from .adapters.adk import in_memory_session_service, make_runner
+        from .core import Invocation
+        from .mcp.http import resolve_port
+        from .metrics import MetricsRegistry
+        from .registry import FileTaskStore
+        from .runtime import dev_agent_ref
+        from .runtime.execution import AgentRuntime
+        from .runtime.sessions import configured_session_service
+        from .sandbox.proxy import SandboxAgent
+        from .tasks_service import TaskOutcome, build_task_app
+        from .tools import install_declared_guards
+
+        agent = _load_agent(args.agent)
+        name = args.name or agent.name
+        audit = _audit_sink(args)
+        if not isinstance(agent, SandboxAgent):
+            install_declared_guards(agent, audit)
+        session_service = configured_session_service(args.session_db) or in_memory_session_service()
+        runner = make_runner(app_name=name, agent=agent, session_service=session_service)
+        runtime = AgentRuntime(runner, audit=audit, source="tasks")
+
+        async def _execute(record: Any) -> TaskOutcome:
+            user_id = f"{record.principal.tenant}:{record.principal.subject}"
+            session = await session_service.create_session(app_name=name, user_id=user_id)
+            invocation = Invocation(
+                run_id=record.task_id,
+                trace_id=uuid.uuid4().hex,
+                principal=record.principal,
+                agent_ref=dev_agent_ref(record.agent),
+                input=record.input,
+                deadline=record.deadline,
+            )
+            result = await runtime.run(invocation, user_id=user_id, session_id=session.id)
+            return TaskOutcome(text=result.text)
+
+        task_app = build_task_app(
+            _execute,
+            FileTaskStore(args.tasks_dir),
+            agents=[name],
+            host=args.host,
+            auth_token=_auth_token(args),
+            allow_unauthenticated=args.allow_unauthenticated,
+            oidc=_identity_provider(args),
+            roles=args.roles,
+            audit=audit,
+            metrics=MetricsRegistry() if args.metrics else None,
+            rate_limit=_rate_limit(args),
+        )
+
+        import uvicorn
+
+        uvicorn.run(task_app, host=args.host, port=resolve_port(args.port), log_level="info")
     elif args.cmd == "serve-audit":
         rate_limit = _rate_limit(args)
         from .audit import AuditPipeline, PostgresAuditSink, query_audit_records

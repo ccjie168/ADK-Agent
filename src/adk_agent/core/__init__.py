@@ -161,6 +161,16 @@ from .scenarios import (
     ScenarioStep,
     version_tuple,
 )
+from .tasks import (
+    TASK_TERMINAL,
+    TaskConflict,
+    TaskError,
+    TaskRecord,
+    TaskRequest,
+    TaskResult,
+    TaskStatus,
+    TaskStore,
+)
 from .tool import ToolGatewayRequest, ToolRequest, ToolResponse
 from .tool_grants import (
     GrantRequestConflict,
@@ -351,6 +361,14 @@ __all__ = [
     "SecretProvider",
     "Slo",
     "SupervisorDecision",
+    "TASK_TERMINAL",
+    "TaskConflict",
+    "TaskError",
+    "TaskRecord",
+    "TaskRequest",
+    "TaskResult",
+    "TaskStatus",
+    "TaskStore",
     "TemplateSource",
     "TraceNode",
     "ToolGateway",

@@ -1,0 +1,69 @@
+SLICE-350 异步任务 API（FR-002 地基）
+
+日期: 2026-12-01
+范围: `docs/contracts/task_api.md`、`src/adk_agent/core/tasks.py`、
+      `src/adk_agent/registry/tasks.py`、`src/adk_agent/tasks_service.py`、
+      `src/adk_agent/cli.py`（`serve-tasks`）、`src/adk_agent/core/__init__.py`、
+      `src/adk_agent/registry/__init__.py`、`tests/test_task_store.py`、
+      `tests/test_tasks_service.py`、`docs/specs/SLICE-350-task-api.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+契约 `docs/contracts/task_api.md` 先于代码提交。实现前 `core/tasks.py`、
+`registry/tasks.py`、`tasks_service.py` 与 `serve-tasks` 都不存在，10 条用例因导入失败
+而红；实现后转绿。
+
+二、用例
+
+    $ python -m pytest tests/test_task_store.py tests/test_tasks_service.py -q
+    10 passed
+
+- `test_file_task_store_round_trips_and_scopes_tenants`、`test_file_task_store_survives_a_restart`、
+  `test_file_task_store_rejects_duplicate_ids`：租户隔离、重启可读、重复 id 拒绝
+- `test_file_task_store_finds_by_idempotency_key`：幂等键只在租户内命中
+- `test_create_task_runs_to_completion`：202 受理、后台执行、`COMPLETED` 结果与引用、
+  两条审计（`task.created`/`task.completed`）
+- `test_idempotency_key_returns_the_same_task`：同 key 同体 200 既有任务，不同体 409
+- `test_cancel_moves_a_running_task_to_cancelled`：运行中取消转 `CANCELLED`，终态 409
+- `test_tenant_cannot_read_another_tenants_task`：跨租户 404
+- `test_validation_and_auth_errors`：401/400/404 固定错误码
+- `test_expired_deadline_fails_without_running`：过期 deadline 不执行，
+  `FAILED_FINAL`/`deadline_exceeded`
+
+三、实现要点
+
+- `core/tasks.py`：`TaskRequest`/`TaskRecord`/`TaskResult`/`TaskStatus` 与 `TaskStore`
+  协议；状态机 `CREATED → RUNNING → COMPLETED/FAILED_FINAL`，`CANCELLED` 为终态。
+- `registry/tasks.py`：`FileTaskStore` 每条任务一个 JSON（`<root>/<tenant>/<id>.json`，
+  `safe_join` + 原子写），`find_by_idempotency` 租户内扫描。
+- `tasks_service.py`：三个端点（创建/查询/取消）、bearer 或 OIDC 中间件、可选限流与
+  metrics、`task.created/completed/failed/cancelled` 审计；执行用
+  `asyncio.create_task`，关闭时经 lifespan 取消；取消与完成竞争时以存储中的终态为准。
+- `serve-tasks --agent <file> --tasks-dir <dir>`：复用文件 agent 加载、
+  `install_declared_guards`、`AgentRuntime`（审计与 `agent.run` 不变）、可选
+  `--session-db`/`SESSION_URL`。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2868 passed, 16 skipped
+
+五、限制
+
+- v1 只有文件任务存储；多副本需要 Postgres 后端与执行 claim（后续切片）。
+- 后台执行在服务进程内；进程退出会取消在途任务（状态转 `CANCELLED`）。
+- `serve-tasks` 只加载单个文件 agent；注册表 `--agent-ref` 与多 agent 后续补。
+- `/v1/tasks` 的审批与反馈子资源（17.1 的 `/v1/approvals/{id}`、`/v1/feedback`）未实现。
+- 取消是协作式的：已进入同步阻塞调用的步骤要等它返回。
