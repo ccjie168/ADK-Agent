@@ -7,10 +7,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .core import AuditEvent, Principal
-from .core.plugins import PLUGIN_GROUP, PluginFailure, validate_plugin
-from .runtime.execution import dev_agent_ref
-from .tools.registry import ToolSpec
+from ..core import AuditEvent, Principal
+from ..core.plugins import PLUGIN_GROUP, PluginFailure, validate_plugin
+from ..runtime.execution import dev_agent_ref
+from ..tools.registry import ToolSpec
 
 __all__ = ["LoadedPlugins", "failure_event", "load_plugins", "plugin_tools"]
 

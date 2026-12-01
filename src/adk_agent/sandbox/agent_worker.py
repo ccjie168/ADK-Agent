@@ -4,57 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import importlib
 import os
 import sys
-from typing import Any, cast
+from typing import Any
 
 from ..core import AgentArtifact
 from ..registry.loader import load_artifact_agent
 from .frames import FrameError, read_frame, write_frame
 from .guard import install_network_guard, last_violation
+from .limits import apply_limits
 from .policy import SandboxPolicy
 
 _ALLOWED_ENV = ("SYSTEMROOT", "TEMP", "TMP")
-_MIB = 1024 * 1024
-
-
-def _apply_limits(limits: dict[str, Any]) -> dict[str, int]:
-    if os.name != "posix":
-        return {}
-    resource = cast(Any, importlib.import_module("resource"))
-
-    applied: dict[str, int] = {}
-
-    def set_limit(kind: int, key: str, value: int, report: Any = int) -> None:
-        try:
-            resource.setrlimit(kind, (value, value))
-            soft, _ = resource.getrlimit(kind)
-        except (ValueError, OSError):
-            return
-        applied[key] = report(soft)
-
-    cpu = limits.get("cpu_seconds")
-    if isinstance(cpu, int) and cpu > 0:
-        set_limit(resource.RLIMIT_CPU, "cpu_seconds", cpu)
-    memory = limits.get("memory_mb")
-    if isinstance(memory, int) and memory > 0:
-        set_limit(
-            resource.RLIMIT_AS,
-            "memory_mb",
-            memory * _MIB,
-            lambda soft: soft // _MIB,
-        )
-    files = limits.get("open_files")
-    if isinstance(files, int) and files > 0:
-        set_limit(resource.RLIMIT_NOFILE, "open_files", files)
-    size = limits.get("file_bytes")
-    if isinstance(size, int) and size > 0:
-        set_limit(resource.RLIMIT_FSIZE, "file_bytes", size)
-    processes = limits.get("processes")
-    if isinstance(processes, int) and processes > 0:
-        set_limit(resource.RLIMIT_NPROC, "processes", processes)
-    return applied
 
 
 def _clear_env() -> None:
@@ -140,7 +101,7 @@ def main() -> int:
         request = read_frame(sys.stdin.buffer)
         if not isinstance(request, dict) or request.get("type") != "run":
             raise FrameError("unexpected request")
-        applied = _apply_limits(dict(request.get("limits") or {}))
+        applied = apply_limits(dict(request.get("limits") or {}))
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         install_network_guard(SandboxPolicy(allow_network=False), strict=True)

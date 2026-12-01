@@ -1,0 +1,93 @@
+SLICE-344 插件宿主进程与帧协议（ADR-0054 slice 1）
+
+日期: 2026-12-01
+范围: `src/adk_agent/plugins/`（`plugins.py` 转为包，新增 `host.py`、`client.py`）、
+      `src/adk_agent/sandbox/limits.py`、`src/adk_agent/sandbox/agent_worker.py`、
+      `tests/test_plugin_host.py`、`docs/contracts/plugins.md`、
+      `docs/specs/SLICE-344-plugin-host.md`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写 12 条用例：宿主帧协议（列工具、同步/异步调用、未知工具、非法结果、异常只回
+类型名、非法帧）与父进程客户端（隔离进程、加载失败、超时杀进程、关闭、不 import
+插件代码、POSIX RLIMIT）。实现前 `adk_agent.plugins.host` 不存在，除导出用例外的
+11 条失败。
+
+红态:
+
+    $ python -m pytest tests/test_plugin_host.py -q
+    11 failed, 1 passed, 1 skipped
+
+包转换后先修了一处相对导入（`from .core` -> `from ..core`），随后转绿。
+
+二、用例
+
+    $ python -m pytest tests/test_plugin_host.py tests/test_plugins.py -q
+    29 passed, 1 skipped
+
+- `test_plugin_package_keeps_exports`：`load_plugins`/`plugin_tools`/`failure_event`/
+  `LoadedPlugins` 仍从 `adk_agent.plugins` 导出
+- `test_host_lists_tool_metadata`：工具元数据完整，插件风险抬到 L3
+- `test_host_invokes_sync_and_async_tools`：同步与异步处理器都按 JSON 返回
+- `test_host_rejects_unknown_tool`、`test_host_reports_invalid_result`、
+  `test_host_maps_handler_errors_to_type_names`、`test_host_rejects_unknown_frames`：
+  错误帧与固定 `kind`
+- `test_plugin_host_spawns_isolated_process`：宿主 cwd 是临时目录、环境无 `PATH`
+- `test_plugin_host_reports_load_failure`：入口点缺失给 `entry_point_not_found`
+- `test_plugin_host_times_out_and_kills`：0.2 秒超时杀掉宿主并抛
+  `PluginHostCrashed`
+- `test_plugin_host_shutdown`：`close()` 后进程已退出
+- `test_plugin_host_keeps_plugin_code_out_of_the_parent`：子进程探针确认父进程的
+  `sys.modules` 没有 `fixture_plugin`
+- `test_plugin_host_applies_posix_limits`：本机 Windows 跳过（1 skipped），CI 的
+  Linux 跑内存 1024 MiB、打开文件 256、进程数 64
+
+三、实现要点
+
+- `adk_agent.plugins` 由模块变成包；`plugins/host.py` 是子进程入口，复用
+  `sandbox/frames.py` 的长度前缀 JSON 帧，`list_tools`/`invoke`/`shutdown` 三种请求，
+  `tools`/`result`/`error` 三种响应。
+- 宿主启动前清空环境、`-I` 由父进程传给解释器、工作目录是父进程新建的临时目录；
+  `sys.stdout` 重定向到 stderr，插件打印不污染协议。
+- POSIX RLIMIT 从 `agent_worker` 抽到 `sandbox/limits.py`，worker 行为不变；宿主默认
+  CPU 3600 秒、内存 1024 MiB、打开文件 256、单文件 8 MiB、进程数 64。
+- `plugins/client.py` 的 `PluginHost` 每个插件一个常驻子进程：串行帧交换（asyncio
+  锁）、每次调用有超时、超时/崩溃/非法帧杀进程组并抛 `PluginHostCrashed`；加载失败
+  抛 `PluginLoadFailed`；工具错误帧映射 `PluginToolError`。
+- 结果先 `json.dumps` 校验再回帧；处理器异常只回类型名，不回异常文本。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --fast
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2810 passed, 16 skipped
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+五、限制
+
+- 本切片只交付库与协议，未接 `serve-tool-gateway`；`--plugin-allow`、`plugin.load_failed`
+  审计与网关侧治理在下一刀。
+- 没有热加载：插件更新后重启网关。
+- 子进程不是强安全边界：插件仍可开网络、读运行用户可读的文件；容器级隔离另行演进。
+- Windows 只做进程隔离与超时，不应用 RLIMIT。
+- 常驻宿主的 `RLIMIT_CPU` 是 3600 秒 CPU 时间；超过会被内核杀掉，运维可调。
+- 帧交换按调用串行化；插件内并行调用会排队。
