@@ -36,7 +36,8 @@ assets、CI 不再用 `PYTHONPATH=src`。实现前 6 条全红。
 三、实现要点
 
 - `pyproject.toml` 新增 `force-include`：构建时把 `web/dist` 放到
-  `adk_agent/web_dist`，wheel 约增大 252 KiB。
+  `adk_agent/web_dist`。`web/dist` 磁盘占用约 252 KiB；wheel 从 428,527 B 增到
+  507,209 B（净增约 77 KiB，压缩后 `web_dist` 约 76.6 KiB）。
 - `console._web_dist_path(package_dir, repo_root)`：包内
   `web_dist/index.html` 与 `assets/` 存在时优先用包内路径，否则回落到仓库
   `web/dist`（开发树与 editable 安装）；`--ui vue` 找不到 assets 时写一条 warning
