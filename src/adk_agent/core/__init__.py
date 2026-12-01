@@ -214,6 +214,13 @@ from .user_bindings import (
     UserBindingStoreError,
     UserBindingStoreUnavailable,
 )
+from .validation import (
+    ResultValidationPolicy,
+    ValidationCode,
+    ValidationFinding,
+    ValidationReport,
+    validate_result,
+)
 
 __all__ = [
     "ConnectorConflict",
@@ -343,6 +350,7 @@ __all__ = [
     "RemoteAgentStatus",
     "RemoteAgentStore",
     "RemoteAgentStoreUnavailable",
+    "ResultValidationPolicy",
     "RoleBinding",
     "RoleConflict",
     "RoleDefinition",
@@ -402,6 +410,9 @@ __all__ = [
     "UserBindingStore",
     "UserBindingStoreError",
     "UserBindingStoreUnavailable",
+    "ValidationCode",
+    "ValidationFinding",
+    "ValidationReport",
     "credential_env_name",
     "credential_version",
     "declared_execution_tier",
@@ -413,4 +424,5 @@ __all__ = [
     "plan_digest",
     "plan_ref",
     "transition_lifecycle",
+    "validate_result",
 ]

@@ -38,6 +38,21 @@
 | `idempotency_key` | 否 | 1..128 字符；同一租户内相同 key 返回既有任务 |
 | `channel` | 否 | 渠道标记，默认 `api`，1..32 字符 |
 | `deadline` | 否 | 带时区的 ISO 时间；过期后不再开始执行 |
+| `validation` | 否 | 结果校验策略，见下；缺省不校验 |
+
+`validation` 对象（字段均可选、`extra` 拒绝）：
+
+| 字段 | 说明 |
+| --- | --- |
+| `require_citations` | 为真时结果必须至少有一条引用 |
+| `min_citations` | 0..50；结果引用数量下限，隐含需要引用 |
+| `max_chars` | 1..100000；结果文本长度上限 |
+
+校验在任务转 `COMPLETED` 之前执行；给出 `validation` 即启用校验（空对象 `{}` 也会
+拒绝空结果），省略或 `null` 表示不校验。不通过时任务转 `FAILED_FINAL`，
+`error_code=validation_failed`，`result` 保持为空，并写 `task.failed` 审计；已取消或
+已终态的任务不会被校验失败覆盖。策略随任务记录持久化；同一幂等键但策略不同返回
+`409 idempotency_conflict`。
 
 响应 `202`：
 
@@ -99,6 +114,9 @@
 | 409 | `task_terminal` | 终态任务不可取消 |
 | 503 | `task_store_unavailable` | 任务存储不可读/不可写 |
 
+任务记录内的 `error_code` 还可能是 `validation_failed`（结果校验不通过）、
+`deadline_exceeded` 或 `execution_failed`。
+
 ## 守护用例
 
 - `tests/test_task_store.py::test_file_task_store_round_trips_and_scopes_tenants`
@@ -106,3 +124,5 @@
 - `tests/test_tasks_service.py::test_idempotency_key_returns_the_same_task`
 - `tests/test_tasks_service.py::test_cancel_moves_a_running_task_to_cancelled`
 - `tests/test_tasks_service.py::test_tenant_cannot_read_another_tenants_task`
+- `tests/test_tasks_service.py::test_task_fails_when_validation_rejects_the_result`
+- `tests/test_result_validation.py::test_result_validation_requires_citations`

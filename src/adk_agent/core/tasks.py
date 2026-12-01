@@ -8,6 +8,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .identity import Principal
+from .validation import ResultValidationPolicy
 
 TaskStatus = Literal["CREATED", "RUNNING", "COMPLETED", "FAILED_FINAL", "CANCELLED"]
 TASK_TERMINAL: frozenset[str] = frozenset({"COMPLETED", "FAILED_FINAL", "CANCELLED"})
@@ -29,6 +30,7 @@ class TaskRequest(BaseModel):
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
     channel: str = Field(default="api", min_length=1, max_length=32)
     deadline: datetime | None = None
+    validation: ResultValidationPolicy | None = None
 
     @field_validator("deadline")
     @classmethod
@@ -56,6 +58,7 @@ class TaskRecord(BaseModel):
     input: str = Field(min_length=1, max_length=8000)
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
     deadline: datetime | None = None
+    validation: ResultValidationPolicy | None = None
     status: TaskStatus = "CREATED"
     created_at: datetime
     updated_at: datetime

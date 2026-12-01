@@ -29,6 +29,7 @@ from .core import (
     TaskRequest,
     TaskResult,
     TaskStore,
+    validate_result,
 )
 from .metrics import MetricsRegistry
 from .ratelimit import RateLimit, RateLimitMiddleware, build_rate_limiter
@@ -142,6 +143,27 @@ def build_task_app(
             )
         )
 
+    async def _fail(record: TaskRecord, code: str) -> None:
+        """Write a terminal failure unless the task already reached a terminal state."""
+        try:
+            fresh = store.get(record.tenant, record.task_id)
+        except TaskError:
+            logger.exception("task store failed while failing %s", record.task_id)
+            return
+        if fresh is None or fresh.status in TASK_TERMINAL:
+            return
+        fresh.status = "FAILED_FINAL"
+        fresh.error_code = code
+        fresh.finished_at = _now()
+        fresh.updated_at = fresh.finished_at
+        try:
+            store.update(fresh)
+        except TaskError:
+            logger.exception("task store failed while failing %s", record.task_id)
+            return
+        await _emit("task.failed", fresh, "error", code)
+        metrics.inc("adk_tasks_total", {"status": "failed"})
+
     async def _execute(record: TaskRecord) -> None:
         try:
             started = _now()
@@ -150,15 +172,14 @@ def build_task_app(
             record.updated_at = started
             store.update(record)
             if record.deadline is not None and record.deadline <= started:
-                record.status = "FAILED_FINAL"
-                record.error_code = "deadline_exceeded"
-                record.finished_at = _now()
-                record.updated_at = record.finished_at
-                store.update(record)
-                await _emit("task.failed", record, "error", record.error_code)
-                metrics.inc("adk_tasks_total", {"status": "failed"})
+                await _fail(record, "deadline_exceeded")
                 return
             outcome = await executor(record)
+            if record.validation is not None:
+                report = validate_result(outcome.text, outcome.citations, record.validation)
+                if not report.passed:
+                    await _fail(record, "validation_failed")
+                    return
         except asyncio.CancelledError:
             try:
                 fresh = store.get(record.tenant, record.task_id)
@@ -175,17 +196,7 @@ def build_task_app(
             return
         except Exception:  # noqa: BLE001  # fixed code; details stay in logs
             logger.exception("task execution failed for %s", record.task_id)
-            record.status = "FAILED_FINAL"
-            record.error_code = "execution_failed"
-            record.finished_at = _now()
-            record.updated_at = record.finished_at
-            try:
-                store.update(record)
-            except TaskError:
-                logger.exception("task store failed while failing %s", record.task_id)
-                return
-            await _emit("task.failed", record, "error", record.error_code)
-            metrics.inc("adk_tasks_total", {"status": "failed"})
+            await _fail(record, "execution_failed")
             return
         try:
             fresh = store.get(record.tenant, record.task_id)
@@ -242,6 +253,7 @@ def build_task_app(
                     or existing.input != payload.input
                     or existing.channel != payload.channel
                     or existing.deadline != payload.deadline
+                    or existing.validation != payload.validation
                 ):
                     return JSONResponse({"error": "idempotency_conflict"}, status_code=409)
                 return JSONResponse(_public(existing), status_code=200)
@@ -255,6 +267,7 @@ def build_task_app(
             input=payload.input,
             idempotency_key=payload.idempotency_key,
             deadline=payload.deadline,
+            validation=payload.validation,
             created_at=now,
             updated_at=now,
         )
