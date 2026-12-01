@@ -22,7 +22,7 @@ SLICE-345 工具网关接入插件宿主（ADR-0054 slice 2）
 二、用例
 
     $ python -m pytest tests/test_plugin_gateway.py tests/test_plugin_host.py tests/test_plugins.py -q
-    46 passed, 1 skipped
+    45 passed, 1 skipped
 
 - `test_gateway_starts_no_plugin_without_allow`：`--plugins` 不带放行名单时不启动插件
 - `test_plugin_allow_filters_entry_points`：只启动列出的入口点
