@@ -2,13 +2,13 @@
 
 更新日期: 2026-12-01
 分支: master（工作区干净，只留本地工具目录未跟踪）
-最新提交: `9877cfe` feat: add scenario templates and connector examples (SLICE-346) (#438)
+最新提交: `7916e60` docs: record the full acceptance run at 9877cfe (#439)
 状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）。
 
 ## 本次暂停交接
 
-- 代码在 `master`，`9877cfe`。SLICE-113 到 346 已合并；ADR-0050 到 ADR-0054 全部交付；全量验收 14/14。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: `--full` 9 步全 PASS，2850 passed, 16 skipped（SLICE-346，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
+- 代码在 `master`，`7916e60`。SLICE-113 到 346 已合并；ADR-0050 到 ADR-0054 全部交付；全量验收 14/14；SLICE-347（随包分发 Vue 产物）正在收尾。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
+- 最近门禁: `--full` 9 步全 PASS，2856 passed, 16 skipped（SLICE-347，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-12-01 在 `9877cfe`（ADR-0053/0054 与 SLICE-346 之后）跑出 14/14 PASS（`docs/evidence/prove-2026-12-01.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-30.txt`、`prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 - 治理规则已改为切片级自动：spec 到合并不再逐次确认，合并前必须有独立只读验证代理。
@@ -1145,16 +1145,25 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `/rest/api/3/search/jql`、README 补齐导入后 disable→enable 的 `auth_ref` 绑定、
         风险表按连接器下限改为读 L2 并区分两个 L2 写操作。门禁 2850/16，`--full` 9 步
         ALL PASS。证据 `docs/evidence/SLICE-346-ecosystem-templates.txt`。
+      - SLICE-347 随包分发 Vue 产物（full，PROGRESS 第 18 条）：`pyproject.toml` 把
+        `web/dist` 强制包含为 `adk_agent/web_dist`，Dockerfile 在安装前复制产物，
+        `console._web_dist_path` 优先用包内路径、回落到仓库 `web/dist` 并在 `--ui vue`
+        缺 assets 时告警。CI 的 browser-smoke 去掉 `PYTHONPATH=src`；SLICE-343 的旧
+        守卫按用户批准翻转为禁止。6 条新用例先红后绿（含真实 wheel 构建）；门禁
+        2856/16，`--full` 9 步 ALL PASS。证据
+        `docs/evidence/SLICE-347-packaged-vue-dist.txt`。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由
     SLICE-345 交付。后续只在出现真实第三方不可信插件时再做容器级隔离；旧同进程路径由
     `--plugin-in-process` 保留一个版本后删除。生态补厚（3 个新场景模板 + 3 个连接器
     示例）由 SLICE-346 交付。
-18. SLICE-343 发现：以 wheel 或现有 Docker 镜像安装时不含 `web/dist`，`console --ui vue`
+18. ~~SLICE-343 发现：以 wheel 或现有 Docker 镜像安装时不含 `web/dist`，`console --ui vue`
     会静默回落 legacy（`_WEB_DIST` 由 `console.py` 的包路径推出，安装后指向 site-packages
     的上级）。CI 的 browser-smoke 暂以 `PYTHONPATH=src` 绕开；正确修法是随包分发 `web/dist`
-    （package data / importlib.resources）并让 Dockerfile 带上产物，另行切片。
+    （package data / importlib.resources）并让 Dockerfile 带上产物，另行切片。~~
+    已由 SLICE-347 修复：wheel 含 `adk_agent/web_dist`，Dockerfile 复制产物，CI 不再
+    使用 `PYTHONPATH=src`。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 

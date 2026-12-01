@@ -204,7 +204,15 @@ def _capabilities_for(roles: Iterable[str]) -> list[str]:
     return sorted(granted or CAPABILITIES_BASE)
 
 
-_WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
+def _web_dist_path(package_dir: Path, repo_root: Path) -> Path:
+    """Prefer the dist shipped inside the package; fall back to a source checkout."""
+    packaged = package_dir / "web_dist"
+    if (packaged / "index.html").is_file() and (packaged / "assets").is_dir():
+        return packaged
+    return repo_root / "web" / "dist"
+
+
+_WEB_DIST = _web_dist_path(Path(__file__).resolve().parent, Path(__file__).resolve().parents[2])
 _GUIDE_HTML = Path(__file__).resolve().parents[2] / "docs" / "guides" / "console-ui.html"
 
 
@@ -3262,6 +3270,8 @@ def build_console_app(
         )
 
     vue_shell = ui == "vue" and (_WEB_DIST / "assets").is_dir()
+    if ui == "vue" and not vue_shell:
+        logger.warning("vue assets are missing at %s; serving the legacy console", _WEB_DIST)
     if vue_shell:
         app.mount("/assets", StaticFiles(directory=_WEB_DIST / "assets"), name="vue-assets")
 
