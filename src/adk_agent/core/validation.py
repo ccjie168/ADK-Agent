@@ -47,7 +47,8 @@ def validate_result(
     if not text.strip():
         findings.append(ValidationFinding(code="empty_result", message="result text is empty"))
     required = policy.citations_required
-    if len(citations) < required:
+    sources = [citation for citation in citations if citation.strip()]
+    if len(sources) < required:
         findings.append(
             ValidationFinding(
                 code="missing_citations",

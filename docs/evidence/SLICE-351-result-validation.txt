@@ -9,17 +9,18 @@ SLICE-351 任务结果校验（FR-005）
 
 一、红绿说明
 
-实现前 `core/validation.py` 不存在，四条校验用例因导入失败而红。任务侧两条用例：
-`validation` 字段当时被 `extra="forbid"` 拒绝（400），以及无来源结果仍被写成
-`COMPLETED`（错判）。实现后全部转绿。契约先于实现更新。
+实现前 `core/validation.py` 不存在，四条校验用例因导入失败而红。任务侧三条用例：
+`validation` 字段当时被 `extra="forbid"` 拒绝（400），无来源结果仍被写成
+`COMPLETED`（错判），取消后的任务会被校验失败覆盖。实现后全部转绿。契约先于实现
+更新。验证轮补的两条用例（取消保护、空白引用）在修复前也红。
 
 二、用例
 
     $ python -m pytest tests/test_result_validation.py tests/test_task_store.py \
         tests/test_tasks_service.py -q
-    19 passed
+    21 passed
 
-本切片新增 7 条：
+本切片新增 9 条：
 
 - `test_result_validation_rejects_an_empty_result`：空白结果 `empty_result`
 - `test_result_validation_requires_citations`：需要引用时无来源不通过，一条来源通过
@@ -29,6 +30,9 @@ SLICE-351 任务结果校验（FR-005）
   `validation_failed`，`result` 为空，审计 `task.created` + `task.failed`
 - `test_task_completes_when_validation_passes`：策略满足时正常 `COMPLETED`
 - `test_idempotency_conflicts_on_a_different_validation`：同幂等键不同策略 409
+- `test_cancel_is_not_overwritten_by_validation_failure`：取消后执行器仍返回无来源
+  结果，任务保持 `CANCELLED`，审计只有 `task.created` + `task.cancelled`
+- `test_result_validation_ignores_empty_citations`：空白引用不算来源
 
 三、实现要点
 
@@ -56,7 +60,7 @@ SLICE-351 任务结果校验（FR-005）
     [PASS] secrets
     ALL PASS
 
-    test 步: 2877 passed, 16 skipped
+    test 步: 2879 passed, 16 skipped
 
 五、限制
 

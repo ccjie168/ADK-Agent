@@ -35,6 +35,15 @@ def test_result_validation_passes_with_enough_citations():
     assert ok.passed is True
 
 
+def test_result_validation_ignores_empty_citations():
+    policy = ResultValidationPolicy(require_citations=True)
+
+    report = validate_result("the answer", ["", "   "], policy)
+
+    assert report.passed is False
+    assert [finding.code for finding in report.findings] == ["missing_citations"]
+
+
 def test_result_validation_enforces_max_chars():
     policy = ResultValidationPolicy(max_chars=5)
 

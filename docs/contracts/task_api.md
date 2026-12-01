@@ -48,9 +48,11 @@
 | `min_citations` | 0..50；结果引用数量下限，隐含需要引用 |
 | `max_chars` | 1..100000；结果文本长度上限 |
 
-校验在任务转 `COMPLETED` 之前执行。不通过时任务转 `FAILED_FINAL`，
-`error_code=validation_failed`，`result` 保持为空，并写 `task.failed` 审计。策略随
-任务记录持久化；同一幂等键但策略不同返回 `409 idempotency_conflict`。
+校验在任务转 `COMPLETED` 之前执行；给出 `validation` 即启用校验（空对象 `{}` 也会
+拒绝空结果），省略或 `null` 表示不校验。不通过时任务转 `FAILED_FINAL`，
+`error_code=validation_failed`，`result` 保持为空，并写 `task.failed` 审计；已取消或
+已终态的任务不会被校验失败覆盖。策略随任务记录持久化；同一幂等键但策略不同返回
+`409 idempotency_conflict`。
 
 响应 `202`：
 

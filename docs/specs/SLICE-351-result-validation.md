@@ -27,6 +27,9 @@ Switch 与审批联动之后再评估。
 - [x] 任务带校验策略且结果合格时正常 `COMPLETED`，`result` 完整 ->
   `test_task_completes_when_validation_passes`
 - [x] 幂等比较纳入校验策略 -> `test_idempotency_conflicts_on_a_different_validation`
+- [x] 已取消任务不被校验失败覆盖，终态审计只出现一次 ->
+  `test_cancel_is_not_overwritten_by_validation_failure`
+- [x] 空白引用不计入来源数 -> `test_result_validation_ignores_empty_citations`
 - [x] `--full` 门禁通过
 
 ## 反例
