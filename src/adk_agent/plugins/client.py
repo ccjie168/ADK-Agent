@@ -72,6 +72,19 @@ def _kill(proc: asyncio.subprocess.Process) -> None:
             proc.kill()
 
 
+async def _stderr_text(task: asyncio.Task[str] | None) -> str:
+    """Collect stderr with a bound so a grandchild cannot hold the pipe forever."""
+    if task is None:
+        return ""
+    try:
+        return await asyncio.wait_for(task, timeout=_EXIT_GRACE)
+    except asyncio.TimeoutError:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+        return ""
+
+
 class PluginHost:
     """One long-lived host process for one plugin entry point."""
 
@@ -193,8 +206,7 @@ class PluginHost:
             except (asyncio.TimeoutError, BrokenPipeError, ConnectionResetError):
                 _kill(proc)
                 await self._reap(proc)
-        if self._stderr_task is not None:
-            self._stderr = await self._stderr_task
+        self._stderr = await _stderr_text(self._stderr_task)
         shutil.rmtree(self.workdir, ignore_errors=True)
 
     async def __aenter__(self) -> PluginHost:
@@ -228,11 +240,11 @@ class PluginHost:
         if proc is not None:
             _kill(proc)
             await self._reap(proc)
+        shutil.rmtree(self.workdir, ignore_errors=True)
         detail = f"{message} ({self._stderr.strip()[:200]})" if self._stderr.strip() else message
         raise PluginHostCrashed(detail)
 
     async def _reap(self, proc: asyncio.subprocess.Process) -> None:
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(proc.wait(), _EXIT_GRACE)
-        if self._stderr_task is not None:
-            self._stderr = await self._stderr_task
+        self._stderr = await _stderr_text(self._stderr_task)

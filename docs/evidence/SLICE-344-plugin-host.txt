@@ -8,7 +8,7 @@ SLICE-344 插件宿主进程与帧协议（ADR-0054 slice 1）
 
 一、红绿说明
 
-先写 12 条用例：宿主帧协议（列工具、同步/异步调用、未知工具、非法结果、异常只回
+先写 13 条用例：宿主帧协议（列工具、同步/异步调用、未知工具、非法结果、异常只回
 类型名、非法帧）与父进程客户端（隔离进程、加载失败、超时杀进程、关闭、不 import
 插件代码、POSIX RLIMIT）。实现前 `adk_agent.plugins.host` 不存在，除导出用例外的
 11 条失败。
@@ -53,7 +53,8 @@ SLICE-344 插件宿主进程与帧协议（ADR-0054 slice 1）
   CPU 3600 秒、内存 1024 MiB、打开文件 256、单文件 8 MiB、进程数 64。
 - `plugins/client.py` 的 `PluginHost` 每个插件一个常驻子进程：串行帧交换（asyncio
   锁）、每次调用有超时、超时/崩溃/非法帧杀进程组并抛 `PluginHostCrashed`；加载失败
-  抛 `PluginLoadFailed`；工具错误帧映射 `PluginToolError`。
+  抛 `PluginLoadFailed`；工具错误帧映射 `PluginToolError`。崩溃路径同样回收 stderr
+  （有超时上限）并删除临时工作目录；超时用例顺带断言工作目录已清理。
 - 结果先 `json.dumps` 校验再回帧；处理器异常只回类型名，不回异常文本。
 
 四、门禁

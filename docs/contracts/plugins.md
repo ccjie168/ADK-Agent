@@ -30,7 +30,7 @@
   并要求审批与幂等键。
 - 工具名在插件之间必须唯一：重复的后者记为 `duplicate_tool_id` 并跳过。
 - 插件工具与既有工具（`--tools`、连接器、MCP）冲突时拒绝启动（`invalid tool set`）。
-- 插件是进程内代码，不获得额外信任：它只能通过调用方给出的参数工作，取密钥只能用
+- 插件代码不获得额外信任：它只能通过调用方给出的参数工作，取密钥只能用
   `secret://` 引用（由工具网关的 `SecretProvider` 解析）。
 - 失败审计：`serve-tool-gateway --plugins` 启动时为每个失败项发一条
   `plugin.load_failed` 审计：加载阶段的 `target` 是入口点名字，工具阶段的 `target`
@@ -44,7 +44,9 @@ JSON 帧（`adk_agent/sandbox/frames.py`）：4 字节大端长度 + UTF-8 JSON�
 
 启动命令由网关构造：
 
-    python -I -m adk_agent.plugins.host --entry-point <entry-point 名> [--group <组>] [--plugin-path <目录>]...
+    python -I -m adk_agent.plugins.host --entry-point <entry-point 名> \
+        [--group <组>] [--plugin-path <目录>]... \
+        [--cpu-seconds N --memory-mb N --open-files N --file-bytes N --processes N]
 
 - `-I`：忽略环境变量与用户 site，插件不能靠 `PYTHONPATH` 改导入路径。
 - 工作目录是新建的临时目录；环境变量清空（Windows 只保留 `SYSTEMROOT`/`TEMP`/`TMP`）。
@@ -60,7 +62,7 @@ JSON 帧（`adk_agent/sandbox/frames.py`）：4 字节大端长度 + UTF-8 JSON�
 | --- | --- | --- |
 | `list_tools` | 无 | 请求工具元数据 |
 | `invoke` | `call_id`、`tool_id`、`args`（对象） | 调用一次工具 |
-| `shutdown` | 无 | 退出；宿主回 `result` 后结束 |
+| `shutdown` | 无 | 宿主直接退出，不回响应帧 |
 
 宿主 → 网关：
 

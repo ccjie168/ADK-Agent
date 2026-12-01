@@ -223,13 +223,13 @@ def test_plugin_host_times_out_and_kills(tmp_path):
         host = PluginHost("fixture", plugin_path=[str(_package(tmp_path))], call_timeout=0.2)
         await host.start()
         try:
-            await host.invoke("sleepy", {"seconds": 5})
+            with pytest.raises(PluginHostCrashed):
+                await host.invoke("sleepy", {"seconds": 5})
+            assert not host.workdir.exists()
         finally:
             await host.close()
-        return host.returncode
 
-    with pytest.raises(PluginHostCrashed):
-        asyncio.run(run())
+    asyncio.run(run())
 
 
 def test_plugin_host_shutdown(tmp_path):
