@@ -29,10 +29,12 @@ VIEWS = (
     "RegistryView.vue",
     "RolesView.vue",
     "RunsView.vue",
+    "ScenariosView.vue",
     "SecurityView.vue",
     "SemanticsView.vue",
     "SessionsView.vue",
     "SettingsView.vue",
+    "TasksView.vue",
     "ToolsView.vue",
     "UsersView.vue",
 )
@@ -46,6 +48,10 @@ def _read(name: str) -> str:
 
 def test_settings_view_is_covered():
     assert "SettingsView.vue" in VIEWS
+
+
+def test_scenario_and_task_views_are_covered():
+    assert {"ScenariosView.vue", "TasksView.vue"} <= set(VIEWS)
 
 
 def test_every_view_uses_the_shared_header():
