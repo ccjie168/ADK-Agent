@@ -1158,7 +1158,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
       - SLICE-349 场景与任务页纳入通用覆盖（micro，#442）：`ScenariosView.vue` 与
         `TasksView.vue` 加入 `VIEWS`，新增成员锁定用例；通用页头与描述检查覆盖两者。
         先红后绿；门禁 2858/16，`--full` 9 步 ALL PASS。
-      - SLICE-350 异步任务 API（full，FR-002 地基）：契约 `docs/contracts/task_api.md`
+      - SLICE-350 异步任务 API（full，#443，FR-002 地基）：契约 `docs/contracts/task_api.md`
         先行；新增 `core/tasks.py`、`registry/tasks.py`（文件任务存储）与
         `tasks_service.py`（`POST /v1/tasks`、`GET /v1/tasks/{id}`、
         `POST /v1/tasks/{id}/cancel`），CLI 新增 `serve-tasks`。租户隔离、幂等键、
