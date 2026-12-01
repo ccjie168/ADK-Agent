@@ -1137,7 +1137,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         未改。验证发现并修掉：跨宿主重复 `tool_id` 的 CLI 映射、启动期非受控异常的宿主
         回收、网关侧 L3 下限。门禁 2826/16，`--full` 9 步 ALL PASS。证据
         `docs/evidence/SLICE-345-plugin-gateway.txt`。
-      - SLICE-346 场景模板与连接器示例（full，生态补厚）：新增
+      - SLICE-346 场景模板与连接器示例（full，#438，生态补厚）：新增
         `expense-approval`、`employee-onboarding`、`procurement-quote` 三个模板（内置
         模板从 2 个到 5 个），以及 `examples/connectors/` 下 GitHub Issues、Jira Cloud、
         Slack 三份 OpenAPI 示例与 README。22 条新用例先红后绿；用户批准扩展四处写死的
