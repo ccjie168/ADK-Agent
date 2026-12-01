@@ -3228,7 +3228,13 @@ def main(argv: list[str] | None = None) -> None:
             from .plugins.gateway import start_hosts
 
             async def _serve_hosted() -> None:
-                hosted = await start_hosts(plugin_names, sink=sink, tenant=args.connector_tenant)
+                try:
+                    hosted = await start_hosts(
+                        plugin_names, sink=sink, tenant=args.connector_tenant
+                    )
+                except ValueError as exc:
+                    print(f"invalid tool set: {exc}", file=sys.stderr)
+                    raise SystemExit(1) from None
                 try:
                     server = uvicorn.Server(
                         uvicorn.Config(

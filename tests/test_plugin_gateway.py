@@ -46,12 +46,25 @@ class Plugin:
         return {"other": kwargs}
 """
 
+DUP_SOURCE = """\
+class Plugin:
+    name = "dupe"
+    api = 1
+
+    def tools(self):
+        return [("fixture.echo", self.echo, "collides with fixture")]
+
+    def echo(self, **kwargs):
+        return {"dupe": kwargs}
+"""
+
 
 def _package(root: Path) -> Path:
     pkg = root / "gateway_pkg"
     pkg.mkdir()
     (pkg / "fixture_plugin.py").write_text(PLUGIN_SOURCE, encoding="utf-8")
     (pkg / "other_plugin.py").write_text(OTHER_SOURCE, encoding="utf-8")
+    (pkg / "dupe_plugin.py").write_text(DUP_SOURCE, encoding="utf-8")
     dist = pkg / "fixture_plugin-1.0.0.dist-info"
     dist.mkdir()
     (dist / "METADATA").write_text(
@@ -59,7 +72,10 @@ def _package(root: Path) -> Path:
         encoding="utf-8",
     )
     (dist / "entry_points.txt").write_text(
-        "[adk_agent.plugins]\nfixture = fixture_plugin:Plugin\nother = other_plugin:Plugin\n",
+        "[adk_agent.plugins]\n"
+        "fixture = fixture_plugin:Plugin\n"
+        "other = other_plugin:Plugin\n"
+        "dupe = dupe_plugin:Plugin\n",
         encoding="utf-8",
     )
     return pkg
@@ -186,16 +202,18 @@ def test_plugin_flags_require_plugins(capsys):
     from adk_agent import cli
 
     for argv in (
-        ["serve-tool-gateway", "--plugin-allow", "fixture"],
-        ["serve-tool-gateway", "--plugin-in-process"],
+        ["serve-tool-gateway", "--tools", "ignored.py", "--plugin-allow", "fixture"],
+        ["serve-tool-gateway", "--tools", "ignored.py", "--plugin-in-process"],
     ):
         with pytest.raises(SystemExit) as exc:
             cli.main(argv)
         assert exc.value.code == 1
+    assert "require --plugins" in capsys.readouterr().err
 
     with pytest.raises(SystemExit) as exc:
         cli.main(["serve-tool-gateway", "--plugins", "--plugin-allow", "a", "--plugin-in-process"])
     assert exc.value.code == 1
+    assert "set exactly one" in capsys.readouterr().err
 
 
 def test_plugin_in_process_keeps_the_legacy_loader():
@@ -228,3 +246,63 @@ def test_host_metadata_keeps_governance_fields(tmp_path):
             await hosted.close()
 
     assert asyncio.run(run()) == ("L3", True)
+
+
+def test_duplicate_tool_ids_raise_invalid_tool_set(tmp_path):
+    async def run():
+        await _start(["fixture", "dupe"], _package(tmp_path))
+
+    with pytest.raises(ValueError, match="duplicate tool_id"):
+        asyncio.run(run())
+
+
+def test_duplicate_tool_ids_exit_with_invalid_tool_set(monkeypatch, capsys):
+    import adk_agent.plugins.gateway as gateway
+
+    async def boom(*args, **kwargs):
+        raise ValueError("duplicate tool_id: fixture.echo")
+
+    monkeypatch.setattr(gateway, "start_hosts", boom)
+    from adk_agent import cli
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["serve-tool-gateway", "--plugins", "--plugin-allow", "fixture"])
+
+    assert exc.value.code == 1
+    assert "invalid tool set" in capsys.readouterr().err
+
+
+def test_start_hosts_closes_hosts_on_unexpected_start_error(monkeypatch):
+    import adk_agent.plugins.gateway as gateway
+
+    class FakeHost:
+        instances = []
+
+        def __init__(self, name, **kwargs):
+            self.name = name
+            self.closed = False
+            FakeHost.instances.append(self)
+
+        async def start(self):
+            if self.name == "second":
+                raise OSError("spawn failed")
+            return []
+
+        async def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(gateway, "PluginHost", FakeHost)
+
+    with pytest.raises(OSError):
+        asyncio.run(gateway.start_hosts(["first", "second"]))
+
+    assert [host.closed for host in FakeHost.instances] == [True, True]
+
+
+def test_tool_spec_floors_risk_at_l3():
+    from adk_agent.plugins.gateway import _tool_spec
+
+    spec = _tool_spec(object(), {"tool_id": "x", "risk_level": None, "requires_approval": False})
+
+    assert spec.risk_level == "L3"
+    assert spec.requires_approval is True

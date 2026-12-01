@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from ..core.plugins import PLUGIN_GROUP, PluginFailure
 from ..tools.registry import ToolSpec
@@ -52,15 +52,20 @@ def _tool_spec(host: PluginHost, meta: Any) -> ToolSpec:
         raise ValueError("invalid tool metadata")
     egress = meta.get("egress")
     delegation = meta.get("delegation")
+    risk = meta.get("risk_level")
+    approval = bool(meta.get("requires_approval"))
+    if risk not in ("L3", "L4"):
+        risk = "L3"
+        approval = True
     return ToolSpec(
         tool_id=tool_id,
         handler=_handler(host, tool_id),
         data_classes=tuple(meta.get("data_classes") or ()),
-        requires_approval=bool(meta.get("requires_approval")),
+        requires_approval=approval,
         egress=egress if egress in ("none", "third_party") else "none",
         write=bool(meta.get("write")),
         idempotency_required=meta.get("idempotency_required"),
-        risk_level=meta.get("risk_level"),
+        risk_level=cast(Any, risk),
         delegation=delegation
         if delegation in ("service", "controlled-service", "obo-later")
         else "service",
@@ -80,34 +85,40 @@ async def start_hosts(
     """Start one host per allowed entry point; load failures are audited and skipped."""
     hosted = HostedPlugins()
     seen: set[str] = set()
-    for name in names:
-        host = PluginHost(
-            name,
-            group=group,
-            plugin_path=plugin_path,
-            call_timeout=call_timeout,
-            start_timeout=start_timeout,
-        )
-        try:
-            metas = await host.start()
-        except PluginLoadFailed as exc:
-            print(f"plugin failed: {name}: {exc.reason}", file=sys.stderr)
-            if sink is not None:
-                await sink.emit(failure_event(PluginFailure(name, exc.reason), tenant))
-            await host.close()
-            continue
-        except PluginHostCrashed:
-            print(f"plugin crashed: {name}", file=sys.stderr)
-            if sink is not None:
-                await sink.emit(failure_event(PluginFailure(name, "plugin_crashed"), tenant))
-            await host.close()
-            continue
-        hosted.hosts.append(host)
-        for meta in metas:
-            spec = _tool_spec(host, meta)
-            if spec.tool_id in seen:
-                await hosted.close()
-                raise ValueError(f"duplicate tool_id: {spec.tool_id}")
-            seen.add(spec.tool_id)
-            hosted.specs.append(spec)
+    try:
+        for name in names:
+            host = PluginHost(
+                name,
+                group=group,
+                plugin_path=plugin_path,
+                call_timeout=call_timeout,
+                start_timeout=start_timeout,
+            )
+            try:
+                metas = await host.start()
+            except PluginLoadFailed as exc:
+                print(f"plugin failed: {name}: {exc.reason}", file=sys.stderr)
+                if sink is not None:
+                    await sink.emit(failure_event(PluginFailure(name, exc.reason), tenant))
+                await host.close()
+                continue
+            except PluginHostCrashed:
+                print(f"plugin crashed: {name}", file=sys.stderr)
+                if sink is not None:
+                    await sink.emit(failure_event(PluginFailure(name, "plugin_crashed"), tenant))
+                await host.close()
+                continue
+            except BaseException:
+                await host.close()
+                raise
+            hosted.hosts.append(host)
+            for meta in metas:
+                spec = _tool_spec(host, meta)
+                if spec.tool_id in seen:
+                    raise ValueError(f"duplicate tool_id: {spec.tool_id}")
+                seen.add(spec.tool_id)
+                hosted.specs.append(spec)
+    except BaseException:
+        await hosted.close()
+        raise
     return hosted

@@ -30,6 +30,12 @@
   `test_plugin_in_process_keeps_the_legacy_loader`
 - [x] 网关关闭时回收所有宿主进程 ->
   `test_hosts_are_closed_with_the_gateway`
+- [x] 跨宿主重复 `tool_id` 拒绝启动并映射 `invalid tool set` ->
+  `test_duplicate_tool_ids_exit_with_invalid_tool_set`
+- [x] 启动期非受控异常也回收已启动宿主 ->
+  `test_start_hosts_closes_hosts_on_unexpected_start_error`
+- [x] 网关侧把低于 L3 的宿主工具抬到 L3 并强制审批 ->
+  `test_tool_spec_floors_risk_at_l3`
 - [x] `--full` 门禁通过
 
 ## 反例

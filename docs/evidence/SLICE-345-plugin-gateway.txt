@@ -8,10 +8,11 @@ SLICE-345 工具网关接入插件宿主（ADR-0054 slice 2）
 
 一、红绿说明
 
-先写 11 条用例：放行选择、只启动列出的插件、宿主工具变成网关工具、加载失败审计并
-跳过、崩溃映射 `plugin_crashed`、错误帧保留 `kind`、关闭回收宿主、CLI 旗标校验、
-旧同进程路径保留、放行名去重、治理字段保留。实现前 `plugins.gateway` 与
-`_plugin_selection` 都不存在。
+先写 11 条用例（验证轮次补 4 条：跨宿主重复工具、CLI 映射、启动异常回收、风险下限，
+共 15 条）：放行选择、只启动列出的插件、宿主工具变成网关工具、加载失败审计并跳过、
+崩溃映射 `plugin_crashed`、错误帧保留 `kind`、关闭回收宿主、CLI 旗标校验、旧同进程
+路径保留、放行名去重、治理字段保留。实现前 `plugins.gateway` 与 `_plugin_selection`
+都不存在。
 
 红态:
 
@@ -21,7 +22,7 @@ SLICE-345 工具网关接入插件宿主（ADR-0054 slice 2）
 二、用例
 
     $ python -m pytest tests/test_plugin_gateway.py tests/test_plugin_host.py tests/test_plugins.py -q
-    41 passed, 1 skipped
+    46 passed, 1 skipped
 
 - `test_gateway_starts_no_plugin_without_allow`：`--plugins` 不带放行名单时不启动插件
 - `test_plugin_allow_filters_entry_points`：只启动列出的入口点
@@ -34,6 +35,12 @@ SLICE-345 工具网关接入插件宿主（ADR-0054 slice 2）
 - `test_plugin_flags_require_plugins`、`test_plugin_in_process_keeps_the_legacy_loader`、
   `test_plugin_allow_is_deduplicated`
 - `test_host_metadata_keeps_governance_fields`：风险 L3 与审批标记保留
+- `test_duplicate_tool_ids_raise_invalid_tool_set` 与
+  `test_duplicate_tool_ids_exit_with_invalid_tool_set`：跨宿主重复拒绝启动，CLI 打印
+  `invalid tool set` 并退出 1
+- `test_start_hosts_closes_hosts_on_unexpected_start_error`：启动期非受控异常也关闭已
+  启动宿主
+- `test_tool_spec_floors_risk_at_l3`：网关侧把低于 L3 的宿主工具抬到 L3 并强制审批
 
 兼容输入变更：`tests/test_plugins.py` 的两条 CLI 用例（文件工具与插件共存、仅插件启动）
 只在 argv 增加 `--plugin-in-process`，断言未改。`--plugins` 现在默认不放行任何插件，
@@ -47,7 +54,9 @@ SLICE-345 工具网关接入插件宿主（ADR-0054 slice 2）
   入口点起一个 `PluginHost`，把宿主元数据转成 `ToolSpec`；handler 是异步闭包，调用
   `host.invoke`，把 `PluginHostCrashed` 映射 `plugin_crashed`、把宿主错误帧的 `kind`
   原样带出。加载失败打印固定原因码、发 `plugin.load_failed` 审计并跳过；重复
-  `tool_id` 关闭全部宿主并抛 `ValueError`（CLI 映射 `invalid tool set` 退出 1）。
+  `tool_id` 关闭全部宿主并抛 `ValueError`（CLI 捕获后映射 `invalid tool set` 退出 1）；
+  网关侧再把低于 L3 的风险抬到 L3 并强制审批。启动期任何非受控异常都会关闭已启动的
+  宿主再抛出。
 - `cli.py`：新增 `--plugin-allow`（可重复）与隐藏的 `--plugin-in-process`；
   `_plugin_selection` 返回 `host`/`process`/`none`。两者都需要 `--plugins`，且互斥。
   宿主模式把 `uvicorn.Server` 放进同一个事件循环，退出时 `finally` 关闭所有宿主；
@@ -79,7 +88,7 @@ SLICE-345 工具网关接入插件宿主（ADR-0054 slice 2）
     [PASS] secrets
     ALL PASS
 
-    test 步: 2822 passed, 16 skipped
+    test 步: 2826 passed, 16 skipped
 
 五、限制
 
