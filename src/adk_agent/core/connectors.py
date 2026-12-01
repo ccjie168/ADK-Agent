@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from typing import Literal, cast
 from urllib.parse import urlsplit
@@ -15,6 +16,7 @@ HttpMethod = Literal["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]
 DelegationMode = Literal["service", "controlled-service", "obo-later"]
 
 _SAFE_NAME = r"^[A-Za-z0-9][A-Za-z0-9._+-]*$"
+_TENANT_SEGMENT = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _AUTH_REFERENCE = r"^secret://[A-Za-z0-9._/-]+$"
 _LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 _MAX_RESPONSE = 8 * 1024 * 1024
@@ -144,6 +146,8 @@ class ConnectorSpec(BaseModel):
             raise ValueError("oauth and auth_ref are mutually exclusive")
         if self.tenant is None:
             raise ValueError("oauth connectors need an explicit tenant")
+        if not _TENANT_SEGMENT.fullmatch(self.tenant):
+            raise ValueError("oauth connector tenant must match [A-Za-z0-9._-]{1,128}")
         return self
 
     @model_validator(mode="after")

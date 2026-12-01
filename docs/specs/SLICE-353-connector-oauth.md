@@ -28,8 +28,18 @@
   `test_oauth_token_store_rejects_a_foreign_aad`
 - [x] `connectors oauth seed` 写入令牌束 ->
   `test_oauth_seed_cli_stores_a_bundle`
-- [x] `connectors oauth seed` 拒绝非法令牌束与缺少 OAuth 声明的连接器 ->
-  `test_oauth_seed_cli_rejects_an_invalid_bundle`
+- [x] `connectors oauth seed` 拒绝非法令牌束 ->
+  `test_oauth_seed_cli_rejects_an_invalid_bundle`，缺少 OAuth 声明 ->
+  `test_oauth_seed_cli_requires_an_oauth_connector`
+- [x] 回环 `token_url` 需要 `ADK_ALLOW_LOOPBACK_TOKEN_URL=1` ->
+  `test_oauth_seed_cli_requires_the_loopback_switch`
+- [x] 不安全连接器 id 派生哈希凭证 id，OAuth 租户必须是安全段 ->
+  `test_oauth_tenant_and_credential_id_are_safe_segments`
+- [x] 禁用的令牌束不可读 -> `test_oauth_token_store_refuses_a_disabled_bundle`
+- [x] 解析失败不把密文/明文带进异常链 ->
+  `test_oauth_token_store_error_hides_the_ciphertext`
+- [x] 运行时接线前 OAuth 连接器工具失败关闭 ->
+  `test_oauth_connectors_fail_closed_until_wired`
 - [x] `--full` 门禁通过
 
 ## 反例

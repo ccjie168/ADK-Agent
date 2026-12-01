@@ -73,7 +73,12 @@ from .model import (
     ModelResponse,
 )
 from .model_providers import ModelProviderRecord
-from .oauth_tokens import OAuthTokenBundle, oauth_aad
+from .oauth_tokens import (
+    OAuthTokenBundle,
+    ensure_token_url_allowed,
+    oauth_aad,
+    oauth_credential_id,
+)
 from .orchestration import (
     OrchestrationPlan,
     PlanPending,
@@ -419,12 +424,14 @@ __all__ = [
     "ValidationReport",
     "credential_env_name",
     "credential_version",
+    "ensure_token_url_allowed",
     "declared_execution_tier",
     "effective_status",
     "hash_webhook_token",
     "is_active",
     "manifest_digest",
     "oauth_aad",
+    "oauth_credential_id",
     "parse_credential_ref",
     "plan_digest",
     "plan_ref",

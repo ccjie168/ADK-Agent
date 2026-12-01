@@ -4381,6 +4381,7 @@ def main(argv: list[str] | None = None) -> None:
                     return await enable(args.id, auth_ref=args.auth_ref, by="cli")
                 if args.connectors_cmd == "oauth":
                     from .core import OAuthTokenBundle
+                    from .core.oauth_tokens import ensure_token_url_allowed
                     from .registry import OAuthTokenError, OAuthTokenStore
                     from .secretstore import KeyBackendError, load_key_backend
 
@@ -4400,6 +4401,11 @@ def main(argv: list[str] | None = None) -> None:
                             file=sys.stderr,
                         )
                         raise SystemExit(1)
+                    try:
+                        ensure_token_url_allowed(spec.oauth.token_url)
+                    except ValueError as exc:
+                        print(str(exc), file=sys.stderr)
+                        raise SystemExit(1) from None
                     if credential_store is None:
                         print("set --credentials-dir or --credential-db", file=sys.stderr)
                         raise SystemExit(1)

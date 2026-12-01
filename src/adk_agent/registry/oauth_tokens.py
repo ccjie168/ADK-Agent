@@ -6,7 +6,13 @@ from datetime import datetime, timezone
 
 from pydantic import ValidationError
 
-from ..core import CredentialBinding, CredentialStore, OAuthTokenBundle, oauth_aad
+from ..core import (
+    CredentialBinding,
+    CredentialStore,
+    OAuthTokenBundle,
+    oauth_aad,
+    oauth_credential_id,
+)
 from ..secretstore.keys import KeyBackend, KeyBackendError
 
 
@@ -23,22 +29,25 @@ class OAuthTokenStore:
 
     @staticmethod
     def credential_id(connector_id: str) -> str:
-        return f"oauth.{connector_id}"
+        return oauth_credential_id(connector_id)
 
     async def load(self, tenant: str, connector_id: str) -> OAuthTokenBundle | None:
         binding = await self.credentials.get(tenant, self.credential_id(connector_id))
         if binding is None:
             return None
+        if not binding.enabled:
+            raise OAuthTokenError("token bundle is disabled")
         if not binding.wrapped_secret or not binding.secret_key_id:
             raise OAuthTokenError("token bundle has no ciphertext")
         try:
             raw = self.backend.unwrap(binding.wrapped_secret, oauth_aad(connector_id))
-        except KeyBackendError as exc:
-            raise OAuthTokenError("token bundle cannot be decrypted") from exc
+        except KeyBackendError:
+            raise OAuthTokenError("token bundle cannot be decrypted") from None
         try:
             return OAuthTokenBundle.model_validate_json(raw)
-        except ValidationError as exc:
-            raise OAuthTokenError("token bundle is invalid") from exc
+        except ValidationError:
+            # The cause carries the raw payload; never chain it into logs.
+            raise OAuthTokenError("token bundle is invalid") from None
 
     async def save(
         self,

@@ -91,6 +91,63 @@ def test_mcp_connectors_cannot_declare_oauth():
         )
 
 
+def test_oauth_tenant_and_credential_id_are_safe_segments(tmp_path):
+    with pytest.raises(ValidationError):
+        ConnectorSpec.model_validate(_spec(tenant="acme+prod", oauth=OAUTH))
+
+    async def scenario():
+        credentials = FileCredentialStore(tmp_path / "credentials")
+        store = OAuthTokenStore(credentials, _backend())
+        await store.save("acme", "crm+api", _bundle(), created_by="test")
+
+        binding = await credentials.get("acme", "oauth.crm+api")
+        assert binding is None
+        loaded = await store.load("acme", "crm+api")
+        assert loaded is not None and loaded.access_token == "access-1"
+
+    asyncio.run(scenario())
+
+
+def test_oauth_token_store_refuses_a_disabled_bundle(tmp_path):
+    async def scenario():
+        credentials = FileCredentialStore(tmp_path / "credentials")
+        store = OAuthTokenStore(credentials, _backend())
+        await store.save("acme", "crm", _bundle(), created_by="test")
+        await credentials.disable("acme", "oauth.crm", by="test")
+
+        with pytest.raises(OAuthTokenError):
+            await store.load("acme", "crm")
+
+    asyncio.run(scenario())
+
+
+def test_oauth_token_store_error_hides_the_ciphertext(tmp_path):
+    async def scenario():
+        credentials = FileCredentialStore(tmp_path / "credentials")
+        backend = _backend()
+        from adk_agent.core import CredentialBinding
+        from adk_agent.core.oauth_tokens import oauth_aad
+
+        await credentials.add(
+            CredentialBinding(
+                credential_id="oauth.crm",
+                tenant="acme",
+                secret_ref="secret://acme/oauth.crm",  # pragma: allowlist secret
+                created_by="test",
+                created_at=datetime.now(timezone.utc),
+                wrapped_secret=backend.wrap(b'{"access_token": "LEAKME-JSON", ', oauth_aad("crm")),
+                secret_key_id=backend.current_key_id(),
+            )
+        )
+        with pytest.raises(OAuthTokenError) as exc:
+            await OAuthTokenStore(credentials, backend).load("acme", "crm")
+
+        assert "LEAKME" not in str(exc.value)
+        assert exc.value.__cause__ is None
+
+    asyncio.run(scenario())
+
+
 def test_oauth_token_bundle_round_trips_through_the_credential_store(tmp_path):
     async def scenario():
         credentials = FileCredentialStore(tmp_path / "credentials")
@@ -152,11 +209,27 @@ def test_oauth_token_store_rejects_a_foreign_aad(tmp_path):
     asyncio.run(scenario())
 
 
+def test_oauth_connectors_fail_closed_until_wired():
+    from adk_agent.tools import ConnectorDenied, build_connector_tools
+
+    spec = ConnectorSpec.model_validate(_spec(oauth=OAUTH))
+    [tool] = build_connector_tools([spec], secrets=object(), adapter=object())
+
+    with pytest.raises(ConnectorDenied) as exc:
+        asyncio.run(tool.handler(path="/"))
+
+    assert exc.value.error_code == "oauth_not_wired"
+
+
 def test_oauth_token_bundle_treats_missing_expiry_as_expired():
     bundle = _bundle(expires_at=None)
 
     assert bundle.expired(datetime.now(timezone.utc)) is True
     assert _bundle().expired(datetime.now(timezone.utc)) is False
+    with pytest.raises(ValidationError):
+        OAuthTokenBundle(access_token="line\r\nbreak")
+    with pytest.raises(ValidationError):
+        OAuthTokenBundle(access_token="a", scope=["s"] * 21)
 
 
 def _seed_args(tmp_path) -> list[str]:
@@ -221,3 +294,39 @@ def test_oauth_seed_cli_rejects_an_invalid_bundle(tmp_path, monkeypatch, capsys)
 
     assert exc.value.code == 1
     assert "bundle" in capsys.readouterr().err
+
+
+def test_oauth_seed_cli_requires_an_oauth_connector(tmp_path, monkeypatch, capsys):
+    _set_keyring(monkeypatch)
+    FileConnectorStore(tmp_path / "connectors")
+    asyncio.run(
+        FileConnectorStore(tmp_path / "connectors").add(ConnectorSpec.model_validate(_spec()))
+    )
+    (tmp_path / "bundle.json").write_text(_bundle().model_dump_json(), encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(_seed_args(tmp_path))
+
+    assert exc.value.code == 1
+    assert "oauth" in capsys.readouterr().err
+
+
+def test_oauth_seed_cli_requires_the_loopback_switch(tmp_path, monkeypatch, capsys):
+    _set_keyring(monkeypatch)
+    monkeypatch.delenv("ADK_ALLOW_LOOPBACK_TOKEN_URL", raising=False)
+    store = FileConnectorStore(tmp_path / "connectors")
+    loopback = {**OAUTH, "token_url": "http://127.0.0.1:9999/token"}
+    asyncio.run(store.add(ConnectorSpec.model_validate(_spec(oauth=loopback))))
+    (tmp_path / "bundle.json").write_text(_bundle().model_dump_json(), encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(_seed_args(tmp_path))
+
+    assert exc.value.code == 1
+    assert "loopback" in capsys.readouterr().err
+
+    monkeypatch.setenv("ADK_ALLOW_LOOPBACK_TOKEN_URL", "1")
+    cli.main(_seed_args(tmp_path))
+
+    output = json.loads(capsys.readouterr().out)
+    assert output["connector"] == "crm"

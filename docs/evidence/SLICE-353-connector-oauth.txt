@@ -11,17 +11,18 @@ SLICE-353 连接器 OAuth 声明与令牌束（ADR-0055 第 1 刀）
 
 实现前 `ConnectorSpec` 没有 `oauth` 字段，`core/oauth_tokens.py`、
 `registry/oauth_tokens.py` 与 `connectors oauth` 子命令都不存在：9 条用例分别因导入
-失败、`extra="forbid"` 拒绝与 argparse 未知子命令而红。实现后全部转绿。契约先于
-实现更新。
+失败、`extra="forbid"` 拒绝与 argparse 未知子命令而红。验证轮补的 6 条（回环开关、
+安全段、禁用束、异常链、无 OAuth 声明、失败关闭）在修复前也红。实现后全部转绿。
+契约先于实现更新。
 
 二、用例
 
     $ python -m pytest tests/test_connector_oauth.py -q
-    9 passed
+    15 passed
 
     $ python -m pytest tests/test_connector_oauth.py tests/test_cli_connectors.py \
-        tests/registry/test_credential_service.py -q
-    33 passed
+        tests/registry/test_credential_service.py tests/tools/test_connector_tools.py -q
+    52 passed
 
 - `test_oauth_block_requires_tenant_and_excludes_auth_ref`：`oauth` 必须显式租户，
   与 `auth_ref` 互斥
@@ -36,6 +37,15 @@ SLICE-353 连接器 OAuth 声明与令牌束（ADR-0055 第 1 刀）
 - `test_oauth_token_bundle_treats_missing_expiry_as_expired`：`expires_at=null` 即过期
 - `test_oauth_seed_cli_stores_a_bundle`：`connectors oauth seed` 写入后可用同一 KEK 读回
 - `test_oauth_seed_cli_rejects_an_invalid_bundle`：非法 bundle JSON 退出 1
+- `test_oauth_seed_cli_requires_an_oauth_connector`：连接器没有 `oauth` 时退出 1
+- `test_oauth_seed_cli_requires_the_loopback_switch`：回环 `token_url` 在
+  `ADK_ALLOW_LOOPBACK_TOKEN_URL=1` 前拒绝，置 1 后成功
+- `test_oauth_tenant_and_credential_id_are_safe_segments`：`acme+prod` 租户被拒；
+  `crm+api` 连接器派生哈希凭证 id 并可存取
+- `test_oauth_token_store_refuses_a_disabled_bundle`：`credentials disable` 后读取报错
+- `test_oauth_token_store_error_hides_the_ciphertext`：非法 JSON 的错误不带异常链与明文
+- `test_oauth_connectors_fail_closed_until_wired`：SLICE-354 接线前调用返回
+  `oauth_not_wired`
 
 三、实现要点
 
@@ -45,9 +55,14 @@ SLICE-353 连接器 OAuth 声明与令牌束（ADR-0055 第 1 刀）
 - `OAuthTokenBundle`：`access_token`/`refresh_token`（可选）/`token_type`（默认
   Bearer）/`scope`/`expires_at`（带时区或 null）；`expired(now, skew=60)` 在缺
   `expires_at` 时返回 True。
-- `OAuthTokenStore`：凭证 id `oauth.<connector_id>`，AAD
-  `adk-connector-oauth:<connector_id>`；`save` 首次 `add`、之后
-  `replace_wrapped`；`load` 缺密文、解不开或 JSON 非法均抛 `OAuthTokenError`。
+- `OAuthTokenStore`：凭证 id `oauth.<connector_id>`（id 不是安全段时用
+  `oauth.<sha256 前 32 位>`），AAD `adk-connector-oauth:<connector_id>`；`save`
+  首次 `add`、之后 `replace_wrapped`；`load` 对禁用绑定、缺密文、解不开或 JSON
+  非法均抛 `OAuthTokenError`，异常链不保留带明文的 cause。
+- OAuth 租户必须是 `[A-Za-z0-9._-]{1,128}`；回环 `token_url` 在 seed 时要求
+  `ADK_ALLOW_LOOPBACK_TOKEN_URL=1`。
+- 工具网关在 SLICE-354 接线前对 `oauth` 连接器失败关闭（`oauth_not_wired`），
+  避免静默无鉴权外呼。
 - `connectors oauth seed`：读取整束 JSON，校验后写入；连接器必须存在、声明
   `oauth` 且有租户；输出只含 connector/tenant/expires_at。
 
@@ -65,7 +80,7 @@ SLICE-353 连接器 OAuth 声明与令牌束（ADR-0055 第 1 刀）
     [PASS] secrets
     ALL PASS
 
-    test 步: 2896 passed, 16 skipped
+    test 步: 2902 passed, 16 skipped
 
 五、限制
 

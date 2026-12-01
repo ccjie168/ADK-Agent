@@ -28,12 +28,13 @@
 
 ### oauth（SLICE-353 新增，ADR-0055）
 
-`http`/`openapi` 连接器可声明 `oauth`，此时必须给出非空 `tenant`，且不能再有
-`auth_ref`；`mcp` 连接器不允许声明。
+`http`/`openapi` 连接器可声明 `oauth`，此时必须给出非空 `tenant`（只允许
+`[A-Za-z0-9._-]{1,128}`，与凭证存储的段规则一致），且不能再有 `auth_ref`；
+`mcp` 连接器不允许声明。
 
 | 字段 | 必需 | 说明 |
 | --- | --- | --- |
-| `token_url` | 是 | token 端点；https，或回环 host 上的 http；不得内嵌凭据 |
+| `token_url` | 是 | token 端点；https，或回环 host 上的 http；回环仅在 `ADK_ALLOW_LOOPBACK_TOKEN_URL=1` 时可用于 seed 与 token 交换；不得内嵌凭据 |
 | `client_id_ref` | 是 | `secret://...` 引用 |
 | `client_secret_ref` | 是 | `secret://...` 引用 |
 | `grant` | 是 | `client_credentials` 或 `refresh_token` |
@@ -41,12 +42,16 @@
 | `audience` | 否 | 1..200 字符 |
 
 令牌束 `OAuthTokenBundle`：`access_token`（1..8192）、`refresh_token`（可选，
-1..8192）、`token_type`（默认 `Bearer`）、`scope`（列表）、`expires_at`（带时区或
-null）。`expires_at` 为 null 视为立即过期，运行时每次调用都刷新。
+1..8192）、`token_type`（默认 `Bearer`，1..32）、`scope`（最多 20 项，每项
+1..200）、`expires_at`（带时区或 null）。三个 token 字段不得含换行；`expires_at`
+为 null 视为立即过期，运行时每次调用都刷新。
 
-令牌束加密存放在凭证存储，凭证 id 为 `oauth.<connector_id>`，`secret_ref` 为
-`secret://<tenant>/oauth.<connector_id>`，AAD 为
-`adk-connector-oauth:<connector_id>`。令牌值不进日志、审计与任何响应。
+令牌束加密存放在凭证存储。凭证 id 为 `oauth.<connector_id>`；当连接器 id 不是
+`[A-Za-z0-9._-]{1,128}` 内的安全段（例如含 `+` 或过长）时，id 取
+`oauth.<sha256(connector_id)[:32]>` 以避免路径拒绝。`secret_ref` 为
+`secret://<tenant>/<凭证 id>`，AAD 为 `adk-connector-oauth:<connector_id>`。
+令牌值不进日志、审计与任何响应；解密失败与 JSON 非法只给固定错误，不保留带明文的
+异常链。被 `credentials disable` 的令牌束读取时按不可用处理（`OAuthTokenError`）。
 
 ### 导入令牌束（`connectors oauth seed`）
 
