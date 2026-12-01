@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import time
@@ -29,6 +30,7 @@ from ..core import (
 )
 from ..core.context import reset_invocation, set_invocation
 from ..metrics import MetricsRegistry
+from .kill_switch import KillSwitch, RunBlocked
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..rag.context import RagContext
@@ -89,12 +91,14 @@ class AgentRuntime:
         metrics: MetricsRegistry | None = None,
         source: str = "agent",
         rag: RagContext | None = None,
+        kill_switch: KillSwitch | None = None,
     ) -> None:
         self.runner = runner
         self.audit = audit
         self.metrics = metrics
         self.source = source
         self.rag = rag
+        self.kill_switch = kill_switch
 
     async def run(
         self,
@@ -107,6 +111,56 @@ class AgentRuntime:
         on_progress: ProgressCallback | None = None,
     ) -> InvocationResult:
         started = time.perf_counter()
+        switch = self.kill_switch
+        if switch is not None:
+            try:
+                switch.check()
+            except RunBlocked:
+                await self._audit(
+                    invocation, status="denied", error_code="kill_switch", started=started
+                )
+                self._record_run(invocation, "denied", started)
+                raise
+        try:
+            if switch is None:
+                return await self._run_body(
+                    invocation,
+                    user_id=user_id,
+                    session_id=session_id,
+                    quota=quota,
+                    quota_policy=quota_policy,
+                    on_progress=on_progress,
+                    started=started,
+                )
+            async with switch.track():
+                return await self._run_body(
+                    invocation,
+                    user_id=user_id,
+                    session_id=session_id,
+                    quota=quota,
+                    quota_policy=quota_policy,
+                    on_progress=on_progress,
+                    started=started,
+                )
+        except asyncio.CancelledError:
+            if switch is not None and switch.active:
+                await self._audit(
+                    invocation, status="denied", error_code="kill_switch", started=started
+                )
+                self._record_run(invocation, "denied", started)
+            raise
+
+    async def _run_body(
+        self,
+        invocation: Invocation,
+        *,
+        user_id: str,
+        session_id: str,
+        quota: QuotaManager | None,
+        quota_policy: QuotaPolicy | None,
+        on_progress: ProgressCallback | None,
+        started: float,
+    ) -> InvocationResult:
         progress = _Progress(on_progress, invocation, started)
         await progress.emit("run.started")
 

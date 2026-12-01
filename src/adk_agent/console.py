@@ -134,7 +134,7 @@ from .registry import (
     published_from,
     verify_published_artifact,
 )
-from .runtime import AgentRuntime, dev_agent_ref
+from .runtime import AgentRuntime, KillSwitch, RunBlocked, dev_agent_ref
 from .runtime.quota_postgres import QuotaStoreUnavailable
 from .runtime.sessions import scoped_user_id, session_tenant
 from .sandbox import SandboxPolicy, ToolSandbox, install_tool_sandbox
@@ -3011,11 +3011,13 @@ def build_console_app(
     compose_builder_key_id: str | None = None,
     scenarios: Any | None = None,
     scenario_templates: str | None = None,
+    kill_switch: KillSwitch | None = None,
 ) -> FastAPI:
     """Build the console FastAPI app with one Runner per agent."""
     install_log_sanitizer()
     token = resolve_http_auth(host, auth_token, allow_unauthenticated) if oidc is None else None
     metrics = metrics if metrics is not None else MetricsRegistry()
+    kill_switch = kill_switch if kill_switch is not None else KillSwitch()
     principal = Principal(
         tenant="local", subject=_USER_ID, kind="human", roles=list(roles or ["requester"])
     )
@@ -3217,7 +3219,12 @@ def build_console_app(
         # Only registry manifests can opt into retrieval; file-loaded agents cannot.
         context = rag.context(manifest) if rag is not None and manifest is not None else None
         runtimes[name] = AgentRuntime(
-            runner, audit=audit, metrics=metrics, source="console", rag=context
+            runner,
+            audit=audit,
+            metrics=metrics,
+            source="console",
+            rag=context,
+            kill_switch=kill_switch,
         )
 
     for name, agent in list(agents.items()):
@@ -3800,6 +3807,66 @@ def build_console_app(
             "policy": policy_block,
             "scans": _scan_summary(),
         }
+
+    @app.get("/api/ops/killswitch")
+    async def get_kill_switch(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "ops.read")
+        if denied is not None:
+            return denied
+        return JSONResponse(
+            {
+                "active": kill_switch.active,
+                "reason": kill_switch.reason,
+                "in_flight": kill_switch.in_flight,
+            }
+        )
+
+    @app.post("/api/ops/killswitch")
+    async def set_kill_switch(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "ops.status")
+        if denied is not None:
+            return denied
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        if not isinstance(body, dict) or not isinstance(body.get("active"), bool):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        reason = body.get("reason", "")
+        if not isinstance(reason, str) or len(reason) > 200:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        cancelled = 0
+        if body["active"]:
+            cancelled = kill_switch.trip(reason or kill_switch.reason or "operator stop")
+            target = "tripped"
+        else:
+            kill_switch.reset()
+            target = "reset"
+        await audit.emit(
+            AuditEvent(
+                event_id=uuid.uuid4().hex,
+                run_id=uuid.uuid4().hex,
+                trace_id=_trace_id(request),
+                tenant=caller.tenant,
+                principal=caller,
+                agent_ref=dev_agent_ref("killswitch"),
+                action="ops.kill_switch",
+                target=target,
+                args_hash=hash_text(reason),
+                status="ok",
+                timestamp=datetime.now(timezone.utc),
+            )
+        )
+        return JSONResponse(
+            {
+                "active": kill_switch.active,
+                "reason": kill_switch.reason,
+                "in_flight": kill_switch.in_flight,
+                "cancelled": cancelled,
+            }
+        )
 
     @app.get("/api/overview")
     async def overview(request: Request) -> Any:
@@ -6554,6 +6621,8 @@ def build_console_app(
         except QuotaStoreUnavailable:
             logger.exception("quota store unavailable: agent=%s run=%s", name, invocation.run_id)
             return JSONResponse({"error": "quota_unavailable"}, status_code=503)
+        except RunBlocked:
+            return JSONResponse({"error": "kill_switch_active"}, status_code=503)
         except Exception:  # noqa: BLE001
             logger.exception(
                 "agent run failed: agent=%s session=%s run=%s",
@@ -6638,6 +6707,8 @@ def build_console_app(
                         invocation.run_id,
                     )
                     await buffer.put_terminal("error", {"error": "quota_unavailable"})
+                except RunBlocked:
+                    await buffer.put_terminal("error", {"error": "kill_switch_active"})
                 except Exception:  # noqa: BLE001
                     logger.exception(
                         "agent run failed: agent=%s session=%s run=%s",
