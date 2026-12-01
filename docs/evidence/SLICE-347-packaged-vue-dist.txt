@@ -1,0 +1,78 @@
+SLICE-347 随包分发 Vue 控制台产物（PROGRESS 第 18 条）
+
+日期: 2026-12-01
+范围: `pyproject.toml`、`Dockerfile`、`src/adk_agent/console.py`、
+      `.github/workflows/ci.yml`、`tests/test_packaged_web_dist.py`、
+      `tests/test_browser_e2e.py`（一条断言翻转）、
+      `docs/specs/SLICE-347-packaged-vue-dist.md`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写 6 条用例：pyproject 的 force-include、Dockerfile 复制产物、运行时优先用包内
+`web_dist` 并回落到仓库、真实构建的 wheel 含 `adk_agent/web_dist/index.html` 与
+assets、CI 不再用 `PYTHONPATH=src`。实现前 6 条全红。
+
+红态:
+
+    $ python -m pytest tests/test_packaged_web_dist.py -q
+    6 failed
+
+二、用例
+
+    $ python -m pytest tests/test_packaged_web_dist.py -q
+    6 passed
+
+- `test_pyproject_ships_the_web_dist`：`"web/dist" = "adk_agent/web_dist"`
+- `test_dockerfile_copies_the_web_dist`：安装前 `COPY web/dist ./web/dist`
+- `test_resolver_prefers_the_packaged_dist`、`test_resolver_falls_back_to_the_repo`
+- `test_built_wheel_contains_the_vue_shell`：真实 `pip wheel` 后检查 wheel 内容
+  （本机先装 `hatchling==1.33.0`；CI 由 dev.lock 提供）
+- `test_browser_smoke_uses_the_installed_package`：browser-smoke 不再出现
+  `PYTHONPATH=src`
+
+测试判据变更：`tests/test_browser_e2e.py` 的旧守卫要求 CI 带 `PYTHONPATH=src`
+（SLICE-343 的临时绕行），按用户 2026-12-01 的批准翻转为禁止；其余断言未动。
+
+三、实现要点
+
+- `pyproject.toml` 新增 `force-include`：构建时把 `web/dist` 放到
+  `adk_agent/web_dist`。`web/dist` 磁盘占用约 252 KiB；wheel 从 428,527 B 增到
+  507,209 B（净增约 77 KiB，压缩后 `web_dist` 约 76.6 KiB）。
+- `console._web_dist_path(package_dir, repo_root)`：包内
+  `web_dist/index.html` 与 `assets/` 存在时优先用包内路径，否则回落到仓库
+  `web/dist`（开发树与 editable 安装）；`--ui vue` 找不到 assets 时写一条 warning
+  再回落 legacy，不再完全静默。
+- `Dockerfile` 在 `pip install .` 之前复制 `web/dist`，镜像内 wheel 自带产物。
+- CI 的 `browser-smoke` 去掉 `PYTHONPATH=src`，直接跑安装后的 `python -m adk_agent demo`。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --fast
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] secrets
+    ALL PASS
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2856 passed, 16 skipped
+
+五、限制
+
+- 开发树与 editable 安装仍读仓库 `web/dist`；发布物读包内副本。
+- 产物缺失时仍回落 legacy，只多一条 warning；没有把 `--ui vue` 变成硬失败。
+- 本机为了跑 wheel 用例装了 `hatchling==1.33.0`（与 dev.lock 一致），未改项目依赖。
