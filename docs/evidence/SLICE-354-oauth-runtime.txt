@@ -1,0 +1,73 @@
+SLICE-354 连接器 OAuth 运行时刷新（ADR-0055 第 2 刀）
+
+日期: 2026-12-02
+范围: `docs/contracts/connectors.md`、`docs/contracts/cli.md`、
+      `src/adk_agent/tools/oauth_provider.py`、`src/adk_agent/tools/connectors.py`、
+      `src/adk_agent/tools/__init__.py`、`src/adk_agent/cli.py`、
+      `tests/test_oauth_runtime.py`、`docs/specs/SLICE-354-oauth-runtime.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `tools/oauth_provider.py` 不存在，8 条用例因导入失败而红；`build_connector_tools`
+不接受 `oauth_store`，OAuth 连接器只有 `oauth_not_wired` 一个行为。实现后全部转绿。
+契约先于实现更新。
+
+二、用例
+
+    $ python -m pytest tests/test_oauth_runtime.py -q
+    8 passed
+
+    $ python -m pytest tests/test_oauth_runtime.py tests/test_connector_oauth.py \
+        tests/test_cli_connectors.py tests/tools/test_connector_tools.py -q
+    44 passed
+
+- `test_oauth_refresh_caches_a_fresh_token`：新鲜令牌缓存复用，不重复交换
+- `test_oauth_refresh_forces_on_expiry`：过期后强制刷新，取新令牌
+- `test_oauth_refresh_failure_maps_to_secret_unavailable`：刷新失败保留旧束，对外
+  `secret_unavailable`
+- `test_token_exchange_translates_http_failure`：token 交换网络失败转
+  `secret_unavailable`
+- `test_oauth_refresh_audits_and_metrics`：刷新写 `connector.token_refreshed` 与
+  `adk_connector_token_refresh_total{outcome="ok"}`，审计不含令牌
+- `test_oauth_handler_retries_a_get_401_once`：GET 遇 401 强制刷新并重试一次
+- `test_oauth_write_401_is_not_retried`：写调用 401 不重试
+- `test_oauth_connectors_fail_closed_without_a_store`：未接线仍 `oauth_not_wired`
+
+三、实现要点
+
+- `OAuthTokenProvider`：每连接器一个，共享一把 asyncio 锁；`access_token` 先读缓存，
+  过期或缺束才加锁刷新（单飞）；刷新成功经 `store.save`（首次 `add`、之后
+  `replace_wrapped`）写回；失败保留旧束并映射 `secret_unavailable`。
+- token 交换用 `httpx.AsyncClient(follow_redirects=False, trust_env=False)` 发到
+  `spec.oauth.token_url`；`client_credentials` 与 `refresh_token` 两种 grant；缺
+  `expires_in` 视为立即过期；`token_type` 缺省 Bearer；响应里没有 `refresh_token`
+  时沿用旧束的。
+- 审计 `connector.token_refreshed`（服务 principal、scope 哈希，无令牌）；指标
+  `adk_connector_token_refresh_total{outcome}`。
+- `_handler`/`_operation_handler` 接 `oauth` provider：取 token 加 Bearer 头；
+  GET/HEAD 遇 401 强制刷新重试一次；无 `oauth_store` 时保持 `oauth_not_wired`。
+- `serve-tool-gateway` 在配置了 `credential_store` 与 `key_backend` 时构造
+  `OAuthTokenStore` 并传入 `build_connector_tools(..., oauth_store=..., audit=sink)`。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2910 passed, 16 skipped
+
+五、限制
+
+- 单副本：刷新只在进程内单飞，多副本网关各自刷新（ADR-0055 已记录，需共享存储）。
+- 401 重试只限 GET/HEAD；写调用不自动重试。
+- 没有浏览器授权码流程；refresh token 仍由 `connectors oauth seed` 导入。

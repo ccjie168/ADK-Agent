@@ -3186,6 +3186,7 @@ def main(argv: list[str] | None = None) -> None:
             )
             connector_specs = asyncio.run(connector_store.list(args.connector_tenant))
             inner: Any = PrefixedEnvSecretProvider()
+            key_backend = None
             if credential_store is not None:
                 try:
                     key_backend = load_key_backend()
@@ -3200,7 +3201,19 @@ def main(argv: list[str] | None = None) -> None:
                     inner,
                 )
             scoped_secrets = TenantScopedSecretProvider(inner, args.connector_tenant)
-            base_specs.extend(build_connector_tools(connector_specs, secrets=scoped_secrets))
+            oauth_store = None
+            if credential_store is not None and key_backend is not None:
+                from .registry.oauth_tokens import OAuthTokenStore
+
+                oauth_store = OAuthTokenStore(credential_store, key_backend)
+            base_specs.extend(
+                build_connector_tools(
+                    connector_specs,
+                    secrets=scoped_secrets,
+                    oauth_store=oauth_store,
+                    audit=sink,
+                )
+            )
             for mcp_spec in connector_specs:
                 if mcp_spec.kind != "mcp" or not mcp_spec.enabled:
                     continue
