@@ -74,8 +74,13 @@ def _kill(proc: asyncio.subprocess.Process) -> None:
 
 async def _stderr_text(task: asyncio.Task[str] | None) -> str:
     """Collect stderr with a bound so a grandchild cannot hold the pipe forever."""
-    if task is None:
+    if task is None or task.cancelled():
         return ""
+    if task.done():
+        try:
+            return task.result()
+        except Exception:  # noqa: BLE001  # diagnostics only
+            return ""
     try:
         return await asyncio.wait_for(task, timeout=_EXIT_GRACE)
     except asyncio.TimeoutError:
@@ -118,6 +123,7 @@ class PluginHost:
         self._proc: asyncio.subprocess.Process | None = None
         self._stderr = ""
         self._stderr_task: asyncio.Task[str] | None = None
+        self._stderr_read = False
         self._lock = asyncio.Lock()
         self._closed = False
         self._tools: list[dict[str, Any]] = []
@@ -153,15 +159,19 @@ class PluginHost:
         options: dict[str, Any] = {}
         if os.name == "posix":
             options["start_new_session"] = True
-        self._proc = await asyncio.create_subprocess_exec(
-            *self._argv(),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=self._env(),
-            cwd=self.workdir,
-            **options,
-        )
+        try:
+            self._proc = await asyncio.create_subprocess_exec(
+                *self._argv(),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=self._env(),
+                cwd=self.workdir,
+                **options,
+            )
+        except BaseException:
+            shutil.rmtree(self.workdir, ignore_errors=True)
+            raise
         self._stderr_task = asyncio.create_task(_read_stderr(self._proc.stderr))
         frame = await self._exchange({"type": "list_tools"}, self.start_timeout)
         if frame.get("type") == "error":
@@ -206,7 +216,7 @@ class PluginHost:
             except (asyncio.TimeoutError, BrokenPipeError, ConnectionResetError):
                 _kill(proc)
                 await self._reap(proc)
-        self._stderr = await _stderr_text(self._stderr_task)
+        await self._collect_stderr()
         shutil.rmtree(self.workdir, ignore_errors=True)
 
     async def __aenter__(self) -> PluginHost:
@@ -247,4 +257,10 @@ class PluginHost:
     async def _reap(self, proc: asyncio.subprocess.Process) -> None:
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(proc.wait(), _EXIT_GRACE)
+        await self._collect_stderr()
+
+    async def _collect_stderr(self) -> None:
+        if self._stderr_read:
+            return
+        self._stderr_read = True
         self._stderr = await _stderr_text(self._stderr_task)

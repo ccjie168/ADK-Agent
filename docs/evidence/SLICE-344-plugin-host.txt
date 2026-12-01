@@ -8,7 +8,8 @@ SLICE-344 插件宿主进程与帧协议（ADR-0054 slice 1）
 
 一、红绿说明
 
-先写 13 条用例：宿主帧协议（列工具、同步/异步调用、未知工具、非法结果、异常只回
+先写 13 条用例（验证轮次补 1 条 stderr 取消用例，共 14 条）：宿主帧协议（列工具、
+同步/异步调用、未知工具、非法结果、异常只回
 类型名、非法帧）与父进程客户端（隔离进程、加载失败、超时杀进程、关闭、不 import
 插件代码、POSIX RLIMIT）。实现前 `adk_agent.plugins.host` 不存在，除导出用例外的
 11 条失败。
@@ -23,7 +24,7 @@ SLICE-344 插件宿主进程与帧协议（ADR-0054 slice 1）
 二、用例
 
     $ python -m pytest tests/test_plugin_host.py tests/test_plugins.py -q
-    29 passed, 1 skipped
+    30 passed, 1 skipped
 
 - `test_plugin_package_keeps_exports`：`load_plugins`/`plugin_tools`/`failure_event`/
   `LoadedPlugins` 仍从 `adk_agent.plugins` 导出
@@ -37,6 +38,8 @@ SLICE-344 插件宿主进程与帧协议（ADR-0054 slice 1）
 - `test_plugin_host_times_out_and_kills`：0.2 秒超时杀掉宿主并抛
   `PluginHostCrashed`
 - `test_plugin_host_shutdown`：`close()` 后进程已退出
+- `test_stderr_text_tolerates_a_cancelled_task`：stderr 收集被限时取消后再调用返回空串，
+  不会把 `CancelledError` 抛给 `close()`
 - `test_plugin_host_keeps_plugin_code_out_of_the_parent`：子进程探针确认父进程的
   `sys.modules` 没有 `fixture_plugin`
 - `test_plugin_host_applies_posix_limits`：本机 Windows 跳过（1 skipped），CI 的
@@ -69,7 +72,7 @@ SLICE-344 插件宿主进程与帧协议（ADR-0054 slice 1）
     [PASS] secrets
     ALL PASS
 
-    test 步: 2810 passed, 16 skipped
+    test 步: 2811 passed, 16 skipped
 
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
     [PASS] format

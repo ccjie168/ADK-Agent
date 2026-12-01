@@ -7,6 +7,7 @@ import io
 import json
 import subprocess
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -225,11 +226,25 @@ def test_plugin_host_times_out_and_kills(tmp_path):
         try:
             with pytest.raises(PluginHostCrashed):
                 await host.invoke("sleepy", {"seconds": 5})
+            assert host.returncode is not None
             assert not host.workdir.exists()
         finally:
             await host.close()
 
     asyncio.run(run())
+
+
+def test_stderr_text_tolerates_a_cancelled_task():
+    from adk_agent.plugins.client import _stderr_text
+
+    async def run():
+        task = asyncio.ensure_future(asyncio.sleep(10))
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+        return await _stderr_text(task)
+
+    assert asyncio.run(run()) == ""
 
 
 def test_plugin_host_shutdown(tmp_path):

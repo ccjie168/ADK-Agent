@@ -8,7 +8,7 @@
 ## 本次暂停交接
 
 - 代码在 `master`，`1dba7a1`。SLICE-113 到 343 已合并；ADR-0050、ADR-0051、ADR-0052 与 ADR-0053 已交付，ADR-0054（插件隔离）已确认 Accepted，SLICE-344（宿主进程与帧协议）正在实现。ADR 队列剩余的是 ADR-0054 的网关接线（`--plugin-allow`、`plugin.load_failed`）。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: `--full` 9 步全 PASS，2810 passed, 16 skipped（SLICE-344，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
+- 最近门禁: `--full` 9 步全 PASS，2811 passed, 16 skipped（SLICE-344，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-11-30 在 `a93279a`（ADR-0052 收尾后）跑出 14/14 PASS（`docs/evidence/prove-2026-11-30.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 - 治理规则已改为切片级自动：spec 到合并不再逐次确认，合并前必须有独立只读验证代理。
@@ -1124,7 +1124,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         复用沙箱长度前缀 JSON 帧，清空环境、`-I`、临时 cwd、stdout 重定向）与
         `plugins/client.py`（每个插件一个常驻子进程，串行帧交换、调用超时、崩溃/非法帧
         杀进程组）。RLIMIT 从 `agent_worker` 抽到 `sandbox/limits.py`，POSIX 默认 CPU
-        3600 秒、内存 1024 MiB、打开文件 256、进程数 64。13 条新用例先红后绿（Windows
+        3600 秒、内存 1024 MiB、打开文件 256、进程数 64。14 条新用例先红后绿（Windows
         跳过 POSIX 限额那条）；门禁 2810/16，`--full` 9 步 ALL PASS。尚未接网关。
         证据 `docs/evidence/SLICE-344-plugin-host.txt`。
 
