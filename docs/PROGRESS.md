@@ -1119,7 +1119,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `test_release_lock` 禁止而否决）。本机实跑 5 passed；静态守卫 5 条先红后绿，
         审批预置用例先红（`KeyError`）；门禁 2798/15，`--full` 9 步 ALL PASS。
         证据 `docs/evidence/SLICE-343-browser-smoke.txt`。
-      - SLICE-344 插件宿主进程与帧协议（full，ADR-0054 slice 1）：`adk_agent.plugins`
+      - SLICE-344 插件宿主进程与帧协议（full，#436，ADR-0054 slice 1）：`adk_agent.plugins`
         转为包，新增 `plugins/host.py`（子进程入口：`list_tools`/`invoke`/`shutdown`，
         复用沙箱长度前缀 JSON 帧，清空环境、`-I`、临时 cwd、stdout 重定向）与
         `plugins/client.py`（每个插件一个常驻子进程，串行帧交换、调用超时、崩溃/非法帧
