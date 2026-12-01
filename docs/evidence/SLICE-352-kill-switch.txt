@@ -1,0 +1,69 @@
+SLICE-352 运行时 Kill Switch（FR-013）
+
+日期: 2026-12-02
+范围: `docs/contracts/kill_switch.md`、`src/adk_agent/runtime/kill_switch.py`、
+      `src/adk_agent/runtime/__init__.py`、`src/adk_agent/runtime/execution.py`、
+      `src/adk_agent/console.py`、`tests/test_kill_switch.py`、
+      `tests/test_console_kill_switch.py`、`docs/specs/SLICE-352-kill-switch.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前没有 `runtime/kill_switch.py` 与 `/api/ops/killswitch`：库文件导入即失败，控制台
+三条用例因路由缺失而红；实现后 7 条转绿，加上验证轮补的 1 条共 8 条。契约先于实现编写。验证轮补的一条用例
+（trip 后立刻 reset 仍要写取消审计）在修复前也红。
+
+二、用例
+
+    $ python -m pytest tests/test_kill_switch.py tests/test_console_kill_switch.py -q
+    8 passed
+
+- `test_kill_switch_blocks_new_runs`：停用后 `check()` 抛 `RunBlocked`，恢复后放行
+- `test_kill_switch_cancels_tracked_tasks`：`track()` 登记的任务被 `trip()` 取消，
+  `in_flight` 归零
+- `test_runtime_audits_a_kill_switch_denial`：停用时运行不调用 runner，写
+  `agent.run`/`denied`/`kill_switch` 审计
+- `test_runtime_cancels_and_audits_in_flight_runs`：运行中被停用取消，同样写
+  `kill_switch` 审计
+- `test_runtime_audits_a_cancellation_after_an_immediate_reset`：trip 后立刻 reset，
+  被取消的任务仍写 `kill_switch` 审计（取消来源由任务标记判定，不读 `active`）
+- `test_kill_switch_requires_capabilities`：`base` 读写都 403；`ops` 可读不可写
+- `test_trip_and_reset_the_kill_switch`：停用/重复停用/恢复/非法体；三条
+  `ops.kill_switch` 审计（`tripped`、`tripped`、`reset`）
+- `test_chat_is_refused_while_tripped`：停用期间 `POST /api/chat` 返回 503
+  `kill_switch_active`
+
+三、实现要点
+
+- `runtime/kill_switch.py`：`KillSwitch`（`trip`/`reset`/`check`/`track`）与
+  `RunBlocked`；只登记当前进程的 asyncio 任务，取消即 `task.cancel()`。
+- `AgentRuntime` 新增可选 `kill_switch`：运行前 `check()`，运行时 `track()`；
+  被拦下或被取消的运行动作都写 `agent.run` 审计（`status=denied`，
+  `error_code=kill_switch`）并计 denied 指标。
+- 控制台 `build_console_app` 默认创建一个开关并注入每个 `AgentRuntime`；
+  `GET /api/ops/killswitch`（`ops.read`）与 `POST /api/ops/killswitch`
+  （`ops.status`）读写状态，停用/恢复写 `ops.kill_switch` 审计，reason 只存哈希。
+- `/api/chat` 把 `RunBlocked` 映射为 503 `kill_switch_active`；`/api/chat/stream`
+  以 SSE `error` 事件返回同一错误码。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2887 passed, 16 skipped
+
+五、限制
+
+- 状态只在控制台进程内；重启恢复运行，Task API、MCP/A2A 与触发器不共享。
+- 只取消经 `AgentRuntime` 的 console 运行；直接调用 runner 的路径不在覆盖内。
+- 控制台尚无停用按钮，UI 接线留到后续切片；跨进程共享需要共享存储。

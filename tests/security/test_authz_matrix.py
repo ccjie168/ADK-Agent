@@ -50,6 +50,8 @@ MATRIX = [
     ("PUT", r"/api/model-providers/\{[^}]+\}", "model.write"),
     ("PUT", r"/api/model-providers/\{[^}]+\}/key", "model.write"),
     ("DELETE", r"/api/model-providers/\{[^}]+\}/key", "model.write"),
+    ("GET", r"/api/ops/killswitch", "ops.read"),
+    ("POST", r"/api/ops/killswitch", "ops.status"),
     ("GET", r"/api/overview", "ops.read"),
     ("GET", r"/api/peers", "peers.read"),
     ("POST", r"/api/peers", "peers.manage"),
@@ -103,6 +105,7 @@ LOW_PRIVILEGE_DENIED = [
     "/api/security",
     "/api/tool-grants",
     "/api/model-config",
+    "/api/ops/killswitch",
     "/api/policy",
 ]
 
