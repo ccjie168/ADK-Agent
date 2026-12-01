@@ -1,0 +1,63 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Jira Cloud issues (subset)",
+    "version": "1.0.0",
+    "description": "JQL search, issue creation and workflow transitions for Jira Cloud."
+  },
+  "servers": [
+    {"url": "https://your-domain.atlassian.net"}
+  ],
+  "paths": {
+    "/rest/api/3/search/jql": {
+      "get": {
+        "operationId": "searchIssues",
+        "summary": "Search issues with JQL (token pagination)",
+        "x-risk-level": "L1",
+        "x-data-classes": ["internal"],
+        "parameters": [
+          {"name": "jql", "in": "query", "required": true, "schema": {"type": "string"}},
+          {"name": "maxResults", "in": "query", "required": false, "schema": {"type": "integer"}},
+          {
+            "name": "nextPageToken",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "string"}
+          }
+        ]
+      }
+    },
+    "/rest/api/3/issue": {
+      "post": {
+        "operationId": "createIssue",
+        "summary": "Create an issue",
+        "x-risk-level": "L3",
+        "x-data-classes": ["internal"],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object"}}}
+        }
+      }
+    },
+    "/rest/api/3/issue/{issueIdOrKey}/transitions": {
+      "post": {
+        "operationId": "transitionIssue",
+        "summary": "Move an issue through its workflow",
+        "x-risk-level": "L3",
+        "x-data-classes": ["internal"],
+        "parameters": [
+          {
+            "name": "issueIdOrKey",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object"}}}
+        }
+      }
+    }
+  }
+}

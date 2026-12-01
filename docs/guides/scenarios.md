@@ -1,8 +1,18 @@
 # 场景手册：从模板到试运行
 
-本手册把一个场景从仓库模板装进租户，直到在控制台里试运行并查到审计记录。以
-「客服工单处理」（`support-ticket`）和「合同审阅」（`contract-review`）两个内置模板
-为例。模板在 `templates/scenarios/`，不含任何密钥。
+本手册把一个场景从仓库模板装进租户，直到在控制台里试运行并查到审计记录。仓库内置
+五个模板，模板在 `templates/scenarios/`，不含任何密钥：
+
+| 模板 id | 场景 | 需要审批的步骤 |
+| --- | --- | --- |
+| `support-ticket` | 客服工单处理 | `reply` |
+| `contract-review` | 合同审阅 | `publish` |
+| `expense-approval` | 费用报销审核 | `payout` |
+| `employee-onboarding` | 员工入职办理 | `provision` |
+| `procurement-quote` | 采购询价与定标 | `award` |
+
+`examples/connectors/` 另有 GitHub、Jira 与 Slack 的 OpenAPI 示例，见
+`examples/connectors/README.md`。
 
 ## 0. 准备
 
