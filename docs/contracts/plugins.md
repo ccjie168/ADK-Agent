@@ -30,11 +30,59 @@
   并要求审批与幂等键。
 - 工具名在插件之间必须唯一：重复的后者记为 `duplicate_tool_id` 并跳过。
 - 插件工具与既有工具（`--tools`、连接器、MCP）冲突时拒绝启动（`invalid tool set`）。
-- 插件是进程内代码，不获得额外信任：它只能通过调用方给出的参数工作，取密钥只能用
+- 插件代码不获得额外信任：它只能通过调用方给出的参数工作，取密钥只能用
   `secret://` 引用（由工具网关的 `SecretProvider` 解析）。
 - 失败审计：`serve-tool-gateway --plugins` 启动时为每个失败项发一条
   `plugin.load_failed` 审计：加载阶段的 `target` 是入口点名字，工具阶段的 `target`
   是插件 `name`；`error_code` 是固定原因或异常类型名。
+
+## 宿主协议（ADR-0054）
+
+每个插件跑在独立宿主子进程里；网关进程不 import 插件代码。协议复用沙箱的长度前缀
+JSON 帧（`adk_agent/sandbox/frames.py`）：4 字节大端长度 + UTF-8 JSON，单帧上限
+32 MiB。
+
+启动命令由网关构造：
+
+    python -I -m adk_agent.plugins.host --entry-point <entry-point 名> \
+        [--group <组>] [--plugin-path <目录>]... \
+        [--cpu-seconds N --memory-mb N --open-files N --file-bytes N --processes N]
+
+- `-I`：忽略环境变量与用户 site，插件不能靠 `PYTHONPATH` 改导入路径。
+- 工作目录是新建的临时目录；环境变量清空（Windows 只保留 `SYSTEMROOT`/`TEMP`/`TMP`）。
+- `--plugin-path` 只用于测试与工具：把额外目录加入宿主的导入路径，网关不传。
+- POSIX 上宿主在加载插件前设置 RLIMIT：CPU（默认 3600 秒）、内存（1024 MiB）、
+  打开文件（256）、单文件（8 MiB）、进程数（64）。Windows 不设置。
+
+### 帧
+
+网关 → 宿主：
+
+| `type` | 字段 | 说明 |
+| --- | --- | --- |
+| `list_tools` | 无 | 请求工具元数据 |
+| `invoke` | `call_id`、`tool_id`、`args`（对象） | 调用一次工具 |
+| `shutdown` | 无 | 宿主直接退出，不回响应帧 |
+
+宿主 → 网关：
+
+| `type` | 字段 | 说明 |
+| --- | --- | --- |
+| `tools` | `tools`：对象数组 | 每个工具含 `tool_id`、`data_classes`、`requires_approval`、`egress`、`write`、`idempotency_required`、`risk_level`、`delegation` |
+| `result` | `call_id`、`result` | 处理器返回值，必须可 JSON 序列化 |
+| `error` | 可选 `call_id`、`kind`、`message` | `message` 只放固定原因码或异常类型名 |
+
+错误 `kind`：`load_failed`（入口点缺失/加载失败，`message` 是固定原因码）、
+`invalid_frame`（帧结构不对）、`unknown_tool`、`tool_error`（处理器抛异常）、
+`invalid_result`（结果不可 JSON 序列化）。父进程另外把超时、进程退出与非法帧映射为
+`PluginHostCrashed`，下一刀在网关记为 `plugin_crashed`。
+
+### 隔离与治理边界
+
+- 插件只能声明工具元数据并执行处理器；审批、幂等键、允许清单与审计仍在工具网关。
+- 宿主把 `sys.stdout` 重定向到 stderr，插件打印不会污染协议。
+- 工具风险仍由网关抬到至少 L3；宿主只做加载期的同一套校验。
+- v1 没有热加载：插件更新后重启网关；也没有容器级隔离。
 
 ## 示例
 
@@ -44,3 +92,6 @@
 ## 守护用例
 
 - `tests/test_plugins.py::test_api_mismatch_is_rejected`
+- `tests/test_plugin_host.py::test_host_lists_tool_metadata`
+- `tests/test_plugin_host.py::test_plugin_host_spawns_isolated_process`
+- `tests/test_plugin_host.py::test_plugin_host_times_out_and_kills`

@@ -7,8 +7,8 @@
 
 ## 本次暂停交接
 
-- 代码在 `master`，`3bd495b`。SLICE-113 到 342 已合并；ADR-0050、ADR-0051 与 ADR-0052 全部交付，ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted，SLICE-343 正在实现 ADR-0053。ADR 队列剩余的是 ADR-0054 的实现切片。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: `--full` 9 步全 PASS，2798 passed, 15 skipped（SLICE-343，带本机 `TEST_POSTGRES_URL`；skip 主要来自 Windows 无法建符号链接）。
+- 代码在 `master`，`1dba7a1`。SLICE-113 到 343 已合并；ADR-0050、ADR-0051、ADR-0052 与 ADR-0053 已交付，ADR-0054（插件隔离）已确认 Accepted，SLICE-344（宿主进程与帧协议）正在实现。ADR 队列剩余的是 ADR-0054 的网关接线（`--plugin-allow`、`plugin.load_failed`）。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
+- 最近门禁: `--full` 9 步全 PASS，2811 passed, 16 skipped（SLICE-344，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-11-30 在 `a93279a`（ADR-0052 收尾后）跑出 14/14 PASS（`docs/evidence/prove-2026-11-30.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 - 治理规则已改为切片级自动：spec 到合并不再逐次确认，合并前必须有独立只读验证代理。
@@ -1119,10 +1119,19 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `test_release_lock` 禁止而否决）。本机实跑 5 passed；静态守卫 5 条先红后绿，
         审批预置用例先红（`KeyError`）；门禁 2798/15，`--full` 9 步 ALL PASS。
         证据 `docs/evidence/SLICE-343-browser-smoke.txt`。
+      - SLICE-344 插件宿主进程与帧协议（full，#436，ADR-0054 slice 1）：`adk_agent.plugins`
+        转为包，新增 `plugins/host.py`（子进程入口：`list_tools`/`invoke`/`shutdown`，
+        复用沙箱长度前缀 JSON 帧，清空环境、`-I`、临时 cwd、stdout 重定向）与
+        `plugins/client.py`（每个插件一个常驻子进程，串行帧交换、调用超时、崩溃/非法帧
+        杀进程组）。RLIMIT 从 `agent_worker` 抽到 `sandbox/limits.py`，POSIX 默认 CPU
+        3600 秒、内存 1024 MiB、打开文件 256、进程数 64。14 条新用例先红后绿（Windows
+        跳过 POSIX 限额那条）；门禁 2811/16，`--full` 9 步 ALL PASS。尚未接网关。
+        证据 `docs/evidence/SLICE-344-plugin-host.txt`。
 
-17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted，待实现：插件宿主子进程、复用沙箱
-    帧协议、`--plugin-allow`、治理留在网关、启动失败审计 `plugin.load_failed`。之后做
-    生态补厚：3–5 个可复用场景模板与 2–3 个真实连接器示例（无需新 ADR）。
+17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
+    交付；剩余 `serve-tool-gateway` 接线、`--plugin-allow`、`plugin.load_failed` 审计与
+    网关侧治理。之后做生态补厚：3–5 个可复用场景模板与 2–3 个真实连接器示例（无需
+    新 ADR）。
 18. SLICE-343 发现：以 wheel 或现有 Docker 镜像安装时不含 `web/dist`，`console --ui vue`
     会静默回落 legacy（`_WEB_DIST` 由 `console.py` 的包路径推出，安装后指向 site-packages
     的上级）。CI 的 browser-smoke 暂以 `PYTHONPATH=src` 绕开；正确修法是随包分发 `web/dist`
