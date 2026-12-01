@@ -23,6 +23,7 @@ class KillSwitch:
         self._active = False
         self._reason = ""
         self._tasks: set[asyncio.Task[Any]] = set()
+        self._cancelled: set[asyncio.Task[Any]] = set()
 
     @property
     def active(self) -> bool:
@@ -47,8 +48,14 @@ class KillSwitch:
         for task in list(self._tasks):
             if not task.done():
                 task.cancel()
+                self._cancelled.add(task)
+                task.add_done_callback(self._cancelled.discard)
                 cancelled += 1
         return cancelled
+
+    def cancelled_by_switch(self, task: asyncio.Task[Any] | None) -> bool:
+        """True when ``task`` was cancelled by :meth:`trip`, even after a reset."""
+        return task is not None and task in self._cancelled
 
     def reset(self) -> None:
         self._active = False

@@ -20,6 +20,8 @@
   `test_runtime_audits_a_kill_switch_denial`
 - [x] 在途运行被取消后写 `kill_switch` 审计 ->
   `test_runtime_cancels_and_audits_in_flight_runs`
+- [x] trip 后立刻 reset，被取消任务仍写 `kill_switch` 审计 ->
+  `test_runtime_audits_a_cancellation_after_an_immediate_reset`
 - [x] `POST /api/ops/killswitch` 停用/恢复可幂等往返并写 `ops.kill_switch` 审计，
   `GET` 返回状态 -> `test_trip_and_reset_the_kill_switch`
 - [x] 停用期间 `POST /api/chat` 返回 `503 kill_switch_active` ->

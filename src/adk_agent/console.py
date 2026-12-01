@@ -3838,8 +3838,10 @@ def build_console_app(
         if not isinstance(reason, str) or len(reason) > 200:
             return JSONResponse({"error": "invalid_request"}, status_code=400)
         cancelled = 0
+        audited_reason = reason
         if body["active"]:
-            cancelled = kill_switch.trip(reason or kill_switch.reason or "operator stop")
+            audited_reason = reason or kill_switch.reason or "operator stop"
+            cancelled = kill_switch.trip(audited_reason)
             target = "tripped"
         else:
             kill_switch.reset()
@@ -3854,7 +3856,7 @@ def build_console_app(
                 agent_ref=dev_agent_ref("killswitch"),
                 action="ops.kill_switch",
                 target=target,
-                args_hash=hash_text(reason),
+                args_hash=hash_text(audited_reason),
                 status="ok",
                 timestamp=datetime.now(timezone.utc),
             )

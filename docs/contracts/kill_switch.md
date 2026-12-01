@@ -32,10 +32,12 @@
 响应 `200`：
 
 ```json
-{"active": true, "reason": "drill", "in_flight": 0, "cancelled": 2}
+{"active": true, "reason": "drill", "in_flight": 2, "cancelled": 2}
 ```
 
 - `cancelled` 是本次停用取消的在途运行数；恢复时为 `0`。
+- `in_flight` 是响应生成瞬间仍登记着的运行数：被取消的运行要等下一轮事件循环才从
+  登记中移除，所以刚停用时可能仍大于 0，随后降为 0。
 - 请求体不是对象、`active` 不是布尔、`reason` 超长或非字符串：`400 invalid_request`。
 - 重复停用或重复恢复幂等，返回当前状态。
 

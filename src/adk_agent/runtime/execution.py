@@ -143,7 +143,7 @@ class AgentRuntime:
                     started=started,
                 )
         except asyncio.CancelledError:
-            if switch is not None and switch.active:
+            if switch is not None and switch.cancelled_by_switch(asyncio.current_task()):
                 await self._audit(
                     invocation, status="denied", error_code="kill_switch", started=started
                 )

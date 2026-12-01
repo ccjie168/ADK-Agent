@@ -81,6 +81,37 @@ def test_runtime_audits_a_kill_switch_denial():
     assert event.error_code == "kill_switch"
 
 
+def test_runtime_audits_a_cancellation_after_an_immediate_reset():
+    class BlockingRunner:
+        def __init__(self) -> None:
+            self.started = asyncio.Event()
+
+        async def run_async(self, **kwargs):
+            self.started.set()
+            await asyncio.Event().wait()
+            yield
+
+    sink = ListAuditSink()
+    switch = KillSwitch()
+    runner = BlockingRunner()
+    runtime = AgentRuntime(runner, audit=sink, kill_switch=switch)
+
+    async def scenario() -> None:
+        task = asyncio.create_task(runtime.run(_invocation(), user_id="user", session_id="s1"))
+        await runner.started.wait()
+
+        switch.trip("drill")
+        switch.reset()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+
+    [event] = sink.recent(1)
+    assert event.status == "denied"
+    assert event.error_code == "kill_switch"
+
+
 def test_runtime_cancels_and_audits_in_flight_runs():
     class BlockingRunner:
         def __init__(self) -> None:
