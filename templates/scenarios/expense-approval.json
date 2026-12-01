@@ -1,0 +1,125 @@
+{
+  "id": "expense-approval",
+  "version": "1.0.0",
+  "title": "费用报销审核",
+  "description": "员工提交报销单后，助手抽取金额、类别与票据，按制度检查限额与凭证；付款动作必须经财务审批后才执行。",
+  "audience": "财务与部门主管",
+  "agents": [
+    {
+      "name": "expense_reviewer",
+      "description": "费用报销审核助手",
+      "instruction": "你是费用报销审核助手。先抽取金额、类别、发生日期与票据，再对照报销制度检查限额、重复报销与缺失凭证。付款或修改报销状态只给草稿并等待财务审批，不要自行提交。",
+      "tools": [
+        "ping"
+      ],
+      "data_classes": [
+        "confidential"
+      ]
+    }
+  ],
+  "plan": {
+    "plan_id": "expense-approval",
+    "steps": [
+      {
+        "id": "extract",
+        "agent": "expense_reviewer",
+        "input": "报销单与票据",
+        "approval": false
+      },
+      {
+        "id": "policy-check",
+        "agent": "expense_reviewer",
+        "input": "对照报销制度检查限额与凭证",
+        "depends_on": [
+          "extract"
+        ],
+        "approval": false
+      },
+      {
+        "id": "payout",
+        "agent": "expense_reviewer",
+        "input": "按审批结果提交付款",
+        "depends_on": [
+          "policy-check"
+        ],
+        "approval": true
+      }
+    ]
+  },
+  "connectors": [
+    {
+      "connector_id": "expense-system",
+      "kind": "openapi",
+      "base_url": "https://expenses.example.invalid",
+      "auth_ref": "secret://local/expense-system-token",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "path_prefixes": [
+        "/expenses"
+      ],
+      "data_classes": [
+        "confidential"
+      ],
+      "risk_level": "L3"
+    }
+  ],
+  "terminology": {
+    "scheme_id": "expense-approval-terms",
+    "concepts": [
+      {
+        "concept_id": "reimbursement",
+        "pref_labels": [
+          {
+            "value": "报销",
+            "language": "zh"
+          }
+        ]
+      },
+      {
+        "concept_id": "receipt",
+        "pref_labels": [
+          {
+            "value": "票据",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "reimbursement"
+        ]
+      },
+      {
+        "concept_id": "policy",
+        "pref_labels": [
+          {
+            "value": "报销制度",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "reimbursement"
+        ]
+      }
+    ],
+    "mappings": [
+      {
+        "source_id": "receipt",
+        "target_id": "policy",
+        "kind": "related"
+      }
+    ]
+  },
+  "examples": [
+    "我上周出差的高铁票要报销，金额 560 元",
+    "这张餐费发票超过部门限额了吗"
+  ],
+  "requires": {
+    "min_platform_version": "0.1.0",
+    "capabilities": [
+      "compose.signing",
+      "connectors.openapi",
+      "terminology"
+    ]
+  }
+}

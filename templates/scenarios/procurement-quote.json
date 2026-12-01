@@ -1,0 +1,125 @@
+{
+  "id": "procurement-quote",
+  "version": "1.0.0",
+  "title": "采购询价与定标",
+  "description": "采购需求确认后，助手汇总供应商报价并比较价格、交期与服务条款；定标与下单必须经采购负责人审批后才执行。",
+  "audience": "采购与供应链",
+  "agents": [
+    {
+      "name": "procurement_analyst",
+      "description": "采购询价分析助手",
+      "instruction": "你是采购询价分析助手。先按需求整理询价要点，再从供应商门户读取报价，比较价格、交期与条款并给出推荐。定标、下单或修改供应商状态只给建议，等待采购负责人审批。",
+      "tools": [
+        "ping"
+      ],
+      "data_classes": [
+        "internal"
+      ]
+    }
+  ],
+  "plan": {
+    "plan_id": "procurement-quote",
+    "steps": [
+      {
+        "id": "collect-quotes",
+        "agent": "procurement_analyst",
+        "input": "采购需求与询价要点",
+        "approval": false
+      },
+      {
+        "id": "compare",
+        "agent": "procurement_analyst",
+        "input": "比较供应商报价与条款",
+        "depends_on": [
+          "collect-quotes"
+        ],
+        "approval": false
+      },
+      {
+        "id": "award",
+        "agent": "procurement_analyst",
+        "input": "按比较结果定标并下单",
+        "depends_on": [
+          "compare"
+        ],
+        "approval": true
+      }
+    ]
+  },
+  "connectors": [
+    {
+      "connector_id": "supplier-portal",
+      "kind": "openapi",
+      "base_url": "https://suppliers.example.invalid",
+      "auth_ref": "secret://local/supplier-portal-token",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "path_prefixes": [
+        "/quotes"
+      ],
+      "data_classes": [
+        "internal"
+      ],
+      "risk_level": "L2"
+    }
+  ],
+  "terminology": {
+    "scheme_id": "procurement-quote-terms",
+    "concepts": [
+      {
+        "concept_id": "quote",
+        "pref_labels": [
+          {
+            "value": "报价",
+            "language": "zh"
+          }
+        ]
+      },
+      {
+        "concept_id": "supplier",
+        "pref_labels": [
+          {
+            "value": "供应商",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "quote"
+        ]
+      },
+      {
+        "concept_id": "award",
+        "pref_labels": [
+          {
+            "value": "定标",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "quote"
+        ]
+      }
+    ],
+    "mappings": [
+      {
+        "source_id": "supplier",
+        "target_id": "award",
+        "kind": "related"
+      }
+    ]
+  },
+  "examples": [
+    "帮我比较三家供应商的办公椅报价",
+    "这批服务器的交期和维保条款哪家更好"
+  ],
+  "requires": {
+    "min_platform_version": "0.1.0",
+    "capabilities": [
+      "compose.signing",
+      "connectors.openapi",
+      "terminology"
+    ]
+  }
+}

@@ -122,7 +122,13 @@ def test_duplicate_agent_names_are_rejected():
 def test_builtin_templates_are_valid():
     templates = load_templates(_TEMPLATES)
 
-    assert [template.id for template in templates] == ["contract-review", "support-ticket"]
+    assert [template.id for template in templates] == [
+        "contract-review",
+        "employee-onboarding",
+        "expense-approval",
+        "procurement-quote",
+        "support-ticket",
+    ]
     for template in templates:
         assert template.examples
         assert any(step.approval for step in template.plan.steps)
@@ -432,6 +438,9 @@ def test_cli_scenario_list(capsys):
 
     assert [item["id"] for item in payload["scenarios"]] == [
         "contract-review",
+        "employee-onboarding",
+        "expense-approval",
+        "procurement-quote",
         "support-ticket",
     ]
     support = next(item for item in payload["scenarios"] if item["id"] == "support-ticket")

@@ -1,0 +1,74 @@
+SLICE-346 场景模板与连接器示例（生态补厚）
+
+日期: 2026-12-01
+范围: `templates/scenarios/{expense-approval,employee-onboarding,procurement-quote}.json`、
+      `examples/connectors/{README.md,github-issues.json,jira-issues.json,slack-messages.json}`、
+      `tests/test_scenario_templates.py`、`tests/test_connector_examples.py`、
+      `tests/test_console_scenarios.py`（两条集合断言）、`tests/test_scenarios.py`
+      （两条集合断言）、`docs/guides/scenarios.md`、
+      `docs/specs/SLICE-346-ecosystem-templates.md`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写 22 条用例：五个模板都能加载、每个模板具备受众/描述/审批步骤/示例/平台要求、
+连接器只用 https 与 `secret://local/...`、模板不含密钥；三个连接器示例能被
+`import_openapi` 导入且工具 id、风险与写标记正确、示例不含密钥。实现前模板与示例文件
+不存在，新用例失败。
+
+二、用例
+
+    $ python -m pytest tests/test_scenario_templates.py tests/test_connector_examples.py -q
+    22 passed
+
+- `test_every_template_loads_with_a_unique_id`：五个模板与标题
+- `test_template_is_ready_for_the_console`：受众、描述、agent、审批步骤、示例、平台要求
+- `test_template_connectors_reference_secrets_only`：https 与 `secret://local/...`
+- `test_template_does_not_carry_secret_values`：无 `Bearer `/`sk-`/password
+- `test_connector_example_imports`：GitHub/Jira/Slack 的 9 个工具，读操作 L2（连接器
+  下限）、写操作 L3 且 `write=True`
+- `test_connector_examples_carry_no_secrets`：无 `secret://`/`Bearer `/`ghp_`/`xoxb-`
+
+用户 2026-12-01 批准扩展写死的场景集合断言，共四处（`tests/test_console_scenarios.py`
+两处、`tests/test_scenarios.py` 两处），只改集合，其它断言未动。
+
+三、新增内容
+
+- `expense-approval`：抽取、制度检查、付款（审批）。
+- `employee-onboarding`：信息核对、创建账号（审批）、通知；依赖 `hr-system` 与
+  `iam-system` 两个连接器。
+- `procurement-quote`：收集报价、比较、定标（审批）。
+- `examples/connectors/`：GitHub Issues、Jira Cloud、Slack Web API 的 OpenAPI 3.0
+  子集；写操作标 L3，读操作标 L1（导入时被连接器下限抬到 L2）。README 给出凭据登记、
+  `import-openapi`、Jira `--base-url` 与工具网关启动命令。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --fast
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] secrets
+    ALL PASS
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2848 passed, 16 skipped
+
+五、限制
+
+- 模板与示例只是数据；真实调用仍需运维登记凭据并启用连接器。
+- OpenAPI 示例只覆盖演示路径，不含分页、限流与完整错误码。
+- 新模板未加入 `adk-agent demo` 的种子（demo 仍预置客服与合同两个场景）。

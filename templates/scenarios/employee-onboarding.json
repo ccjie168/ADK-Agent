@@ -1,0 +1,141 @@
+{
+  "id": "employee-onboarding",
+  "version": "1.0.0",
+  "title": "员工入职办理",
+  "description": "新员工信息确认后，助手生成入职清单并准备账号；创建账号与授权必须经人事或 IT 审批后才执行。",
+  "audience": "人事与 IT 运维",
+  "agents": [
+    {
+      "name": "onboarding_coordinator",
+      "description": "员工入职协调助手",
+      "instruction": "你是员工入职协调助手。先核对姓名、部门、岗位与入职日期，再生成入职清单。创建账号、分配权限与发送欢迎邮件都只给草稿，等待人事或 IT 审批后再执行。",
+      "tools": [
+        "ping"
+      ],
+      "data_classes": [
+        "internal"
+      ]
+    }
+  ],
+  "plan": {
+    "plan_id": "employee-onboarding",
+    "steps": [
+      {
+        "id": "collect",
+        "agent": "onboarding_coordinator",
+        "input": "新员工信息",
+        "approval": false
+      },
+      {
+        "id": "provision",
+        "agent": "onboarding_coordinator",
+        "input": "按入职清单创建账号与权限",
+        "depends_on": [
+          "collect"
+        ],
+        "approval": true
+      },
+      {
+        "id": "notify",
+        "agent": "onboarding_coordinator",
+        "input": "发送入职通知与账号信息",
+        "depends_on": [
+          "provision"
+        ],
+        "approval": false
+      }
+    ]
+  },
+  "connectors": [
+    {
+      "connector_id": "hr-system",
+      "kind": "openapi",
+      "base_url": "https://hr.example.invalid",
+      "auth_ref": "secret://local/hr-system-token",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "path_prefixes": [
+        "/employees"
+      ],
+      "data_classes": [
+        "internal"
+      ],
+      "risk_level": "L2"
+    },
+    {
+      "connector_id": "iam-system",
+      "kind": "openapi",
+      "base_url": "https://iam.example.invalid",
+      "auth_ref": "secret://local/iam-system-token",
+      "methods": [
+        "POST"
+      ],
+      "path_prefixes": [
+        "/accounts"
+      ],
+      "data_classes": [
+        "confidential"
+      ],
+      "risk_level": "L3"
+    }
+  ],
+  "terminology": {
+    "scheme_id": "employee-onboarding-terms",
+    "concepts": [
+      {
+        "concept_id": "onboarding",
+        "pref_labels": [
+          {
+            "value": "入职",
+            "language": "zh"
+          }
+        ]
+      },
+      {
+        "concept_id": "employee",
+        "pref_labels": [
+          {
+            "value": "员工",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "onboarding"
+        ]
+      },
+      {
+        "concept_id": "account",
+        "pref_labels": [
+          {
+            "value": "账号",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "onboarding"
+        ]
+      }
+    ],
+    "mappings": [
+      {
+        "source_id": "employee",
+        "target_id": "account",
+        "kind": "related"
+      }
+    ]
+  },
+  "examples": [
+    "下周一有三位新同事入职，帮我准备账号",
+    "新员工的邮箱和工牌应该什么时候发"
+  ],
+  "requires": {
+    "min_platform_version": "0.1.0",
+    "capabilities": [
+      "compose.signing",
+      "connectors.openapi",
+      "terminology"
+    ]
+  }
+}

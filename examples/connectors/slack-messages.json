@@ -1,0 +1,48 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Slack Web API messages (subset)",
+    "version": "1.0.0",
+    "description": "List channels, post a message and invite a user. Requires a bot token with chat:write."
+  },
+  "servers": [
+    {"url": "https://slack.com/api"}
+  ],
+  "paths": {
+    "/conversations.list": {
+      "get": {
+        "operationId": "listChannels",
+        "summary": "List channels the bot can see",
+        "x-risk-level": "L1",
+        "x-data-classes": ["internal"],
+        "parameters": [
+          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer"}}
+        ]
+      }
+    },
+    "/chat.postMessage": {
+      "post": {
+        "operationId": "postMessage",
+        "summary": "Post a message to a channel",
+        "x-risk-level": "L3",
+        "x-data-classes": ["internal"],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object"}}}
+        }
+      }
+    },
+    "/conversations.invite": {
+      "post": {
+        "operationId": "inviteToChannel",
+        "summary": "Invite a user to a channel",
+        "x-risk-level": "L2",
+        "x-data-classes": ["internal"],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object"}}}
+        }
+      }
+    }
+  }
+}
