@@ -246,5 +246,70 @@ def test_expired_deadline_fails_without_running(tmp_path):
     assert executor.seen == []
 
 
+def test_task_fails_when_validation_rejects_the_result(tmp_path):
+    class NoCitations:
+        async def __call__(self, record):
+            return TaskOutcome(text="unsourced conclusion")
+
+    sink = ListAuditSink()
+    with _client(tmp_path, NoCitations(), sink=sink) as client:
+        created = client.post(
+            "/v1/tasks",
+            json={
+                "agent": "demo",
+                "input": "hello",
+                "validation": {"require_citations": True},
+            },
+        )
+        payload = _wait(client, created.json()["task_id"])
+
+    assert payload["status"] == "FAILED_FINAL"
+    assert payload["error_code"] == "validation_failed"
+    assert payload["result"] is None
+    assert [event.action for event in sink.recent(10)] == ["task.created", "task.failed"]
+
+
+def test_task_completes_when_validation_passes(tmp_path):
+    with _client(tmp_path, EchoExecutor()) as client:
+        created = client.post(
+            "/v1/tasks",
+            json={
+                "agent": "demo",
+                "input": "hello",
+                "validation": {"require_citations": True, "min_citations": 1},
+            },
+        )
+        payload = _wait(client, created.json()["task_id"])
+
+    assert payload["status"] == "COMPLETED"
+    assert payload["result"] == {"text": "echo:hello", "citations": ["doc-1"]}
+
+
+def test_idempotency_conflicts_on_a_different_validation(tmp_path):
+    with _client(tmp_path, EchoExecutor()) as client:
+        first = client.post(
+            "/v1/tasks",
+            json={
+                "agent": "demo",
+                "input": "hello",
+                "idempotency_key": "k3",
+                "validation": {"require_citations": True},
+            },
+        )
+        conflict = client.post(
+            "/v1/tasks",
+            json={
+                "agent": "demo",
+                "input": "hello",
+                "idempotency_key": "k3",
+                "validation": {"max_chars": 10},
+            },
+        )
+
+    assert first.status_code == 202
+    assert conflict.status_code == 409
+    assert conflict.json() == {"error": "idempotency_conflict"}
+
+
 def _auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
