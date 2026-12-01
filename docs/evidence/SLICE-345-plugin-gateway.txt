@@ -1,0 +1,92 @@
+SLICE-345 工具网关接入插件宿主（ADR-0054 slice 2）
+
+日期: 2026-12-01
+范围: `src/adk_agent/plugins/gateway.py`、`src/adk_agent/cli.py`、
+      `tests/test_plugin_gateway.py`、`tests/test_plugins.py`（仅两条用例的 argv）、
+      `docs/contracts/plugins.md`、`docs/specs/SLICE-345-plugin-gateway.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+先写 11 条用例：放行选择、只启动列出的插件、宿主工具变成网关工具、加载失败审计并
+跳过、崩溃映射 `plugin_crashed`、错误帧保留 `kind`、关闭回收宿主、CLI 旗标校验、
+旧同进程路径保留、放行名去重、治理字段保留。实现前 `plugins.gateway` 与
+`_plugin_selection` 都不存在。
+
+红态:
+
+    $ python -m pytest tests/test_plugin_gateway.py -q
+    11 failed
+
+二、用例
+
+    $ python -m pytest tests/test_plugin_gateway.py tests/test_plugin_host.py tests/test_plugins.py -q
+    41 passed, 1 skipped
+
+- `test_gateway_starts_no_plugin_without_allow`：`--plugins` 不带放行名单时不启动插件
+- `test_plugin_allow_filters_entry_points`：只启动列出的入口点
+- `test_host_tools_are_gateway_tools`：`ToolSpec.handler` 经 `host.invoke` 返回结果
+- `test_host_load_failure_is_audited_and_skipped`：`plugin.load_failed` 审计 +
+  `entry_point_not_found`，其它插件照常
+- `test_host_crash_maps_to_plugin_crashed`：超时映射 `PluginCallError("plugin_crashed")`
+- `test_host_tool_errors_keep_the_kind`：`tool_error` 且异常文本不外泄
+- `test_hosts_are_closed_with_the_gateway`：`close()` 后两个宿主都已退出
+- `test_plugin_flags_require_plugins`、`test_plugin_in_process_keeps_the_legacy_loader`、
+  `test_plugin_allow_is_deduplicated`
+- `test_host_metadata_keeps_governance_fields`：风险 L3 与审批标记保留
+
+兼容输入变更：`tests/test_plugins.py` 的两条 CLI 用例（文件工具与插件共存、仅插件启动）
+只在 argv 增加 `--plugin-in-process`，断言未改。`--plugins` 现在默认不放行任何插件，
+旧同进程加载改为显式兼容开关。`tests/test_audit_sink_wiring.py` 的 `_load_tools` stub
+从 `object()` 换成 `FunctionRegistry([])`（断言未改），因为重构后的分支按契约读取
+`.specs()`。
+
+三、实现要点
+
+- `plugins/gateway.py`：`start_hosts(names, sink=, tenant=, plugin_path=)` 为每个放行
+  入口点起一个 `PluginHost`，把宿主元数据转成 `ToolSpec`；handler 是异步闭包，调用
+  `host.invoke`，把 `PluginHostCrashed` 映射 `plugin_crashed`、把宿主错误帧的 `kind`
+  原样带出。加载失败打印固定原因码、发 `plugin.load_failed` 审计并跳过；重复
+  `tool_id` 关闭全部宿主并抛 `ValueError`（CLI 映射 `invalid tool set` 退出 1）。
+- `cli.py`：新增 `--plugin-allow`（可重复）与隐藏的 `--plugin-in-process`；
+  `_plugin_selection` 返回 `host`/`process`/`none`。两者都需要 `--plugins`，且互斥。
+  宿主模式把 `uvicorn.Server` 放进同一个事件循环，退出时 `finally` 关闭所有宿主；
+  非宿主模式保持原来的 `uvicorn.run`。
+- 审批、幂等键、授权与审计仍在 `FunctionToolGateway`；宿主只提供元数据与执行。
+- 契约先改 `docs/contracts/plugins.md`：放行语义、兼容开关、失败映射。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --fast
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] secrets
+    ALL PASS
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2822 passed, 16 skipped
+
+五、限制
+
+- `--plugins` 默认不放行任何插件；运维必须显式 `--plugin-allow`。旧同进程路径只由
+  隐藏开关 `--plugin-in-process` 使用，计划下一个版本删除。
+- 没有热加载：插件更新后重启网关。
+- 崩溃只记在该次工具调用的审计 `error_code=plugin_crashed`，没有单独的审计事件。
+- 宿主仍是子进程隔离，不是强安全边界（可开网络、读运行用户可读文件）。
+- Windows 只做进程隔离与超时，不应用 RLIMIT。
+- 帧交换按宿主串行化；同一插件的并发工具调用会排队。

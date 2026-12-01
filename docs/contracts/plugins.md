@@ -8,6 +8,10 @@
 - 平台版本常量：`adk_agent.core.plugins.PLUGINS_API`（当前 `1`）
 - 加载开关：`adk-agent serve-tool-gateway --plugins`（默认关闭）。`plugins list`
   只读枚举，不需要开关。
+- 放行：`--plugin-allow <entry-point>`（可重复）。`--plugins` 是总开关；没有放行名单时
+  不启动任何插件，未列出的插件不加载。
+- 兼容：隐藏开关 `--plugin-in-process` 在过渡期保留旧同进程加载；它与
+  `--plugin-allow` 互斥，两者都需要 `--plugins`。
 
 ## 插件对象
 
@@ -77,6 +81,16 @@ JSON 帧（`adk_agent/sandbox/frames.py`）：4 字节大端长度 + UTF-8 JSON�
 `invalid_result`（结果不可 JSON 序列化）。父进程另外把超时、进程退出与非法帧映射为
 `PluginHostCrashed`，下一刀在网关记为 `plugin_crashed`。
 
+### 网关侧失败映射
+
+- 宿主启动失败（入口点缺失、加载失败、加载期非法工具）：审计
+  `plugin.load_failed` 并在 stderr 提示固定原因码，跳过该插件，其它插件照常启动。
+- 调用期 `PluginHostCrashed`（超时、进程退出、非法帧）：该次调用失败，工具审计
+  `error_code=plugin_crashed`。
+- 宿主返回错误帧：工具审计 `error_code` 取 `kind`（`unknown_tool`、`tool_error`、
+  `invalid_result`）。
+- 宿主工具之间、宿主工具与既有工具重复 `tool_id`：拒绝启动（`invalid tool set`）。
+
 ### 隔离与治理边界
 
 - 插件只能声明工具元数据并执行处理器；审批、幂等键、允许清单与审计仍在工具网关。
@@ -95,3 +109,6 @@ JSON 帧（`adk_agent/sandbox/frames.py`）：4 字节大端长度 + UTF-8 JSON�
 - `tests/test_plugin_host.py::test_host_lists_tool_metadata`
 - `tests/test_plugin_host.py::test_plugin_host_spawns_isolated_process`
 - `tests/test_plugin_host.py::test_plugin_host_times_out_and_kills`
+- `tests/test_plugin_gateway.py::test_plugin_allow_filters_entry_points`
+- `tests/test_plugin_gateway.py::test_gateway_starts_no_plugin_without_allow`
+- `tests/test_plugin_gateway.py::test_host_crash_maps_to_plugin_crashed`

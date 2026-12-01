@@ -331,7 +331,7 @@ def test_gateway_keeps_file_tools_when_plugins_are_loaded(tmp_path, monkeypatch)
 
     captured = _run_gateway(
         monkeypatch,
-        ["--tools", str(tools_file), "--plugins"],
+        ["--tools", str(tools_file), "--plugins", "--plugin-in-process"],
         [_EntryPoint("plug", _ToolPlugin)],
     )
 
@@ -339,6 +339,10 @@ def test_gateway_keeps_file_tools_when_plugins_are_loaded(tmp_path, monkeypatch)
 
 
 def test_gateway_runs_with_plugins_alone(monkeypatch):
-    captured = _run_gateway(monkeypatch, ["--plugins"], [_EntryPoint("plug", _ToolPlugin)])
+    captured = _run_gateway(
+        monkeypatch,
+        ["--plugins", "--plugin-in-process"],
+        [_EntryPoint("plug", _ToolPlugin)],
+    )
 
     assert captured["ids"] == ["plug.tool"]

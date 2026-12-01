@@ -6,6 +6,7 @@ import pytest
 
 from adk_agent.audit import HttpAuditSink, JsonlAuditSink
 from adk_agent.cli import main
+from adk_agent.tools import FunctionRegistry
 
 
 class FakeProvider:
@@ -39,7 +40,7 @@ def _run_tool_gateway(monkeypatch, *args):
         captured["gateway"] = gateway
         return object()
 
-    monkeypatch.setattr("adk_agent.cli._load_tools", lambda path: object())
+    monkeypatch.setattr("adk_agent.cli._load_tools", lambda path: FunctionRegistry([]))
     monkeypatch.setattr("adk_agent.tools.service.build_tool_gateway_app", fake_build_app)
     monkeypatch.setattr("uvicorn.run", lambda *args, **kwargs: None)
     main(["serve-tool-gateway", "--tools", "ignored.py", *args])
