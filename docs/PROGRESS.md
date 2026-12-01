@@ -1155,7 +1155,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
       - SLICE-348 设置页纳入通用页面覆盖（micro，#441）：`SettingsView.vue` 加入
         `tests/test_console_vue_pages.py` 的 `VIEWS`，并新增成员锁定用例；通用页头与
         描述检查从此覆盖设置页。先红后绿；门禁 2857/16，`--full` 9 步 ALL PASS。
-      - SLICE-349 场景与任务页纳入通用覆盖（micro）：`ScenariosView.vue` 与
+      - SLICE-349 场景与任务页纳入通用覆盖（micro，#442）：`ScenariosView.vue` 与
         `TasksView.vue` 加入 `VIEWS`，新增成员锁定用例；通用页头与描述检查覆盖两者。
         先红后绿；门禁 2858/16，`--full` 9 步 ALL PASS。
 
