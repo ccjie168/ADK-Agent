@@ -87,7 +87,7 @@ class OAuthTokenProvider:
     async def _load(self) -> OAuthTokenBundle | None:
         try:
             return await self.store.load(self.tenant, self.spec.connector_id)
-        except OAuthTokenError:
+        except (OAuthTokenError, CredentialStoreError):
             return None
 
     async def _refresh(self, current: OAuthTokenBundle | None) -> OAuthTokenBundle:

@@ -33,8 +33,9 @@ token、过期前 60 秒单飞刷新、刷新结果写回令牌束、GET/HEAD �
 
 ## 反例
 
-实现前 `tools/oauth_provider.py` 不存在，8 条用例因导入失败而红；`build_connector_tools`
-不接受 `oauth_store`，OAuth 连接器只有 `oauth_not_wired` 一个行为。契约先于实现更新。
+实现前 `tools/oauth_provider.py` 不存在，8 条用例因导入失败而红；验证轮补的 2 条
+（回环开关重查、写回失败归一）在修复前也红。`build_connector_tools` 不接受
+`oauth_store`，OAuth 连接器只有 `oauth_not_wired` 一个行为。契约先于实现更新。
 
 ## 契约（如涉及对外接口）
 
