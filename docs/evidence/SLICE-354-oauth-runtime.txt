@@ -10,17 +10,17 @@ SLICE-354 连接器 OAuth 运行时刷新（ADR-0055 第 2 刀）
 一、红绿说明
 
 实现前 `tools/oauth_provider.py` 不存在，8 条用例因导入失败而红；`build_connector_tools`
-不接受 `oauth_store`，OAuth 连接器只有 `oauth_not_wired` 一个行为。实现后全部转绿。
-契约先于实现更新。
+不接受 `oauth_store`，OAuth 连接器只有 `oauth_not_wired` 一个行为。验证轮补的 2 条
+（回环开关重查、写回失败归一）在修复前也红。实现后全部转绿。契约先于实现更新。
 
 二、用例
 
     $ python -m pytest tests/test_oauth_runtime.py -q
-    8 passed
+    10 passed
 
     $ python -m pytest tests/test_oauth_runtime.py tests/test_connector_oauth.py \
         tests/test_cli_connectors.py tests/tools/test_connector_tools.py -q
-    44 passed
+    46 passed
 
 - `test_oauth_refresh_caches_a_fresh_token`：新鲜令牌缓存复用，不重复交换
 - `test_oauth_refresh_forces_on_expiry`：过期后强制刷新，取新令牌
@@ -33,6 +33,9 @@ SLICE-354 连接器 OAuth 运行时刷新（ADR-0055 第 2 刀）
 - `test_oauth_handler_retries_a_get_401_once`：GET 遇 401 强制刷新并重试一次
 - `test_oauth_write_401_is_not_retried`：写调用 401 不重试
 - `test_oauth_connectors_fail_closed_without_a_store`：未接线仍 `oauth_not_wired`
+- `test_oauth_exchange_rechecks_the_loopback_switch`：运行期 token 交换重查回环开关
+- `test_oauth_writeback_failure_maps_to_secret_unavailable`：写回失败归一
+  `secret_unavailable`
 
 三、实现要点
 
@@ -47,8 +50,13 @@ SLICE-354 连接器 OAuth 运行时刷新（ADR-0055 第 2 刀）
   `adk_connector_token_refresh_total{outcome}`。
 - `_handler`/`_operation_handler` 接 `oauth` provider：取 token 加 Bearer 头；
   GET/HEAD 遇 401 强制刷新重试一次；无 `oauth_store` 时保持 `oauth_not_wired`。
+- `_exchange` 在发请求前重查 `ensure_token_url_allowed`（回环需
+  `ADK_ALLOW_LOOPBACK_TOKEN_URL=1`），不依赖 seed 时的一次性检查。
+- `access_token` 把刷新失败、写回失败（`KeyBackendError`/`CredentialStoreError`）统一
+  归一为 `secret_unavailable`。
 - `serve-tool-gateway` 在配置了 `credential_store` 与 `key_backend` 时构造
-  `OAuthTokenStore` 并传入 `build_connector_tools(..., oauth_store=..., audit=sink)`。
+  `OAuthTokenStore` 并传入 `build_connector_tools(..., oauth_store=..., audit=sink)`；
+  `--metrics` 时把同一注册表传给网关与连接器工具。
 - 修掉 `secretstore/providers.py` 一条把租户（由 `secret://` 引用解析而来，被 CodeQL
   当作敏感数据）写进日志的旧行，改为只记异常类型。
 
@@ -66,7 +74,7 @@ SLICE-354 连接器 OAuth 运行时刷新（ADR-0055 第 2 刀）
     [PASS] secrets
     ALL PASS
 
-    test 步: 2910 passed, 16 skipped
+    test 步: 2912 passed, 16 skipped
 
 五、限制
 

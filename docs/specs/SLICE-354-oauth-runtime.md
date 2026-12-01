@@ -25,6 +25,10 @@ token、过期前 60 秒单飞刷新、刷新结果写回令牌束、GET/HEAD �
 - [x] 写调用 401 不重试 -> `test_oauth_write_401_is_not_retried`
 - [x] 未接线 token 存储的 OAuth 连接器仍失败关闭 ->
   `test_oauth_connectors_fail_closed_without_a_store`
+- [x] 运行期 token 交换重查回环开关 ->
+  `test_oauth_exchange_rechecks_the_loopback_switch`
+- [x] 令牌束写回失败映射 `secret_unavailable` ->
+  `test_oauth_writeback_failure_maps_to_secret_unavailable`
 - [x] `--full` 门禁通过
 
 ## 反例

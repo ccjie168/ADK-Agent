@@ -1965,6 +1965,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     _add_http_args(p_tools)
     _add_rate_limit_args(p_tools)
+    p_tools.add_argument("--metrics", action="store_true", help="expose Prometheus metrics")
     p_tools.add_argument(
         "--oidc-config",
         default=None,
@@ -3145,6 +3146,9 @@ def main(argv: list[str] | None = None) -> None:
         from .tools.service import build_tool_gateway_app
 
         sink = _audit_sink(args)
+        from .metrics import MetricsRegistry
+
+        metrics = MetricsRegistry() if args.metrics else None
         connector_url = os.environ.get("CONNECTOR_URL")
         connector_source = bool(args.connectors_dir) + bool(connector_url)
         if args.connectors_dir and connector_url:
@@ -3212,6 +3216,7 @@ def main(argv: list[str] | None = None) -> None:
                     secrets=scoped_secrets,
                     oauth_store=oauth_store,
                     audit=sink,
+                    metrics=metrics,
                 )
             )
             for mcp_spec in connector_specs:
@@ -3264,6 +3269,7 @@ def main(argv: list[str] | None = None) -> None:
                 auth_token=_auth_token(args),
                 allow_unauthenticated=args.allow_unauthenticated,
                 oidc=oidc,
+                metrics=metrics,
                 rate_limit=rate_limit,
                 grant_resolver=None if trust_caller_policy else _tool_grant_resolver(args),
                 tool_grants=None if trust_caller_policy else _tool_grant_store(args),

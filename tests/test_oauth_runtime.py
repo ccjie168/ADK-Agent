@@ -12,7 +12,7 @@ from adk_agent.audit import ListAuditSink
 from adk_agent.core import ConnectorSpec
 from adk_agent.metrics import MetricsRegistry
 from adk_agent.registry import FileCredentialStore, OAuthTokenStore
-from adk_agent.secretstore import LocalKeyBackend, SecretNotFound
+from adk_agent.secretstore import KeyBackendError, LocalKeyBackend, SecretNotFound
 from adk_agent.tools.connectors import ConnectorDenied, ConnectorResponse, build_connector_tools
 from adk_agent.tools.oauth_provider import OAuthTokenProvider
 
@@ -250,6 +250,66 @@ def test_oauth_write_401_is_not_retried(monkeypatch):
 
     assert result["status"] == 401
     assert len(adapter.requests) == 1  # write: no automatic retry
+
+
+def test_oauth_exchange_rechecks_the_loopback_switch(monkeypatch):
+    loopback = dict(OAUTH, token_url="http://127.0.0.1:9999/token")
+    spec = _spec(oauth=loopback)
+    provider = OAuthTokenProvider(spec, object(), _CLIENT)
+    monkeypatch.delenv("ADK_ALLOW_LOOPBACK_TOKEN_URL", raising=False)
+
+    class ShouldNotCall:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, *args, **kwargs):
+            raise AssertionError("httpx must not be called for a gated loopback url")
+
+    monkeypatch.setattr("adk_agent.tools.oauth_provider.httpx.AsyncClient", ShouldNotCall)
+    with pytest.raises(ConnectorDenied) as exc:
+        asyncio.run(provider._exchange(loopback["token_url"], {"grant_type": "client_credentials"}))
+    assert exc.value.error_code == "secret_unavailable"
+
+    class FailClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, *args, **kwargs):
+            raise RuntimeError("boom")
+
+    monkeypatch.setenv("ADK_ALLOW_LOOPBACK_TOKEN_URL", "1")
+    monkeypatch.setattr("adk_agent.tools.oauth_provider.httpx.AsyncClient", FailClient)
+    with pytest.raises(ConnectorDenied):
+        asyncio.run(provider._exchange(loopback["token_url"], {"grant_type": "client_credentials"}))
+
+
+def test_oauth_writeback_failure_maps_to_secret_unavailable():
+    class FailingStore:
+        async def load(self, tenant, connector_id):
+            return None
+
+        async def save(self, *args, **kwargs):
+            raise KeyBackendError("unavailable")
+
+    provider = OAuthTokenProvider(_spec(), FailingStore(), _CLIENT)
+    provider._exchange = TokenExchange().post  # type: ignore[method-assign]
+
+    with pytest.raises(ConnectorDenied) as exc:
+        asyncio.run(provider.access_token())
+
+    assert exc.value.error_code == "secret_unavailable"
 
 
 def test_oauth_connectors_fail_closed_without_a_store():

@@ -16,12 +16,15 @@ from ..core import (
     AuditEvent,
     AuditSink,
     ConnectorSpec,
+    CredentialStoreError,
     OAuthTokenBundle,
     Principal,
+    ensure_token_url_allowed,
 )
 from ..metrics import MetricsRegistry
 from ..registry.oauth_tokens import OAuthTokenError, OAuthTokenStore
 from ..secretstore import SecretNotFound
+from ..secretstore.keys import KeyBackendError
 from .connectors import ConnectorDenied
 
 logger = logging.getLogger(__name__)
@@ -75,7 +78,7 @@ class OAuthTokenProvider:
                     return bundle.access_token
             try:
                 bundle = await self._refresh(bundle)
-            except (ConnectorDenied, OAuthTokenError):
+            except (ConnectorDenied, OAuthTokenError, KeyBackendError, CredentialStoreError):
                 await self._record("error")
                 raise ConnectorDenied("secret_unavailable") from None
             await self._record("ok")
@@ -132,6 +135,10 @@ class OAuthTokenProvider:
             raise ConnectorDenied("secret_unavailable") from None
 
     async def _exchange(self, token_url: str, data: dict[str, str]) -> dict[str, Any]:
+        try:
+            ensure_token_url_allowed(token_url)
+        except ValueError:
+            raise ConnectorDenied("secret_unavailable") from None
         try:
             async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
                 response = await client.post(token_url, data=data, timeout=10.0)
