@@ -1,0 +1,74 @@
+SLICE-353 连接器 OAuth 声明与令牌束（ADR-0055 第 1 刀）
+
+日期: 2026-12-02
+范围: `docs/contracts/connectors.md`、`src/adk_agent/core/connectors.py`、
+      `src/adk_agent/core/oauth_tokens.py`、`src/adk_agent/core/__init__.py`、
+      `src/adk_agent/registry/oauth_tokens.py`、`src/adk_agent/registry/__init__.py`、
+      `src/adk_agent/cli.py`（`connectors oauth seed`）、`tests/test_connector_oauth.py`、
+      `docs/specs/SLICE-353-connector-oauth.md`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `ConnectorSpec` 没有 `oauth` 字段，`core/oauth_tokens.py`、
+`registry/oauth_tokens.py` 与 `connectors oauth` 子命令都不存在：9 条用例分别因导入
+失败、`extra="forbid"` 拒绝与 argparse 未知子命令而红。实现后全部转绿。契约先于
+实现更新。
+
+二、用例
+
+    $ python -m pytest tests/test_connector_oauth.py -q
+    9 passed
+
+    $ python -m pytest tests/test_connector_oauth.py tests/test_cli_connectors.py \
+        tests/registry/test_credential_service.py -q
+    33 passed
+
+- `test_oauth_block_requires_tenant_and_excludes_auth_ref`：`oauth` 必须显式租户，
+  与 `auth_ref` 互斥
+- `test_oauth_token_url_and_scopes_are_validated`：https/回环 http、21 个 scopes、
+  201 字符 scope 均被拒
+- `test_mcp_connectors_cannot_declare_oauth`：mcp 拒绝 `oauth`
+- `test_oauth_token_bundle_round_trips_through_the_credential_store`：经 KEK 包裹
+  写入 `<credentials>/acme/oauth.crm.json`，读回相等；跨租户读不到；绑定 JSON 不含
+  令牌明文
+- `test_oauth_token_store_replaces_a_bundle`：再次保存走 `replace_wrapped`，读到新值
+- `test_oauth_token_store_rejects_a_foreign_aad`：把密文挂到另一个连接器 id 下解不开
+- `test_oauth_token_bundle_treats_missing_expiry_as_expired`：`expires_at=null` 即过期
+- `test_oauth_seed_cli_stores_a_bundle`：`connectors oauth seed` 写入后可用同一 KEK 读回
+- `test_oauth_seed_cli_rejects_an_invalid_bundle`：非法 bundle JSON 退出 1
+
+三、实现要点
+
+- `ConnectorOAuth`：`token_url`（https，回环 http）、两个 `secret://` 引用、
+  `grant`、`scopes`（≤20、每项 1..200、去重）、`audience`；`ConnectorSpec.oauth`
+  与 `auth_ref` 互斥，OAuth 连接器必须显式 `tenant`，mcp 不允许。
+- `OAuthTokenBundle`：`access_token`/`refresh_token`（可选）/`token_type`（默认
+  Bearer）/`scope`/`expires_at`（带时区或 null）；`expired(now, skew=60)` 在缺
+  `expires_at` 时返回 True。
+- `OAuthTokenStore`：凭证 id `oauth.<connector_id>`，AAD
+  `adk-connector-oauth:<connector_id>`；`save` 首次 `add`、之后
+  `replace_wrapped`；`load` 缺密文、解不开或 JSON 非法均抛 `OAuthTokenError`。
+- `connectors oauth seed`：读取整束 JSON，校验后写入；连接器必须存在、声明
+  `oauth` 且有租户；输出只含 connector/tenant/expires_at。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2896 passed, 16 skipped
+
+五、限制
+
+- 运行时不刷新：工具网关仍只认 `auth_ref`；`oauth` 块尚未接线（SLICE-354）。
+- 没有浏览器授权码流程；refresh token 由 `connectors oauth seed` 导入。
+- 令牌束只在 KEK/Vault 可用时写入；AAD 绑定连接器 id，重命名连接器需重新导入。

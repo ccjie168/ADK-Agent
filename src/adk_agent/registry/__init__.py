@@ -43,6 +43,7 @@ from .loader import (
 from .manifest import load_manifest, published_from
 from .model_provider_keys import FileModelProviderKeyStore
 from .model_providers import FileModelProviderStore
+from .oauth_tokens import OAuthTokenError, OAuthTokenStore
 from .packaging import (
     PackagingError,
     pack_agent,
@@ -101,6 +102,8 @@ __all__ = [
     "ScenarioStoreError",
     "ScenarioStoreUnavailable",
     "FileCredentialStore",
+    "OAuthTokenError",
+    "OAuthTokenStore",
     "FileModelProviderKeyStore",
     "FileModelProviderStore",
     "FileConceptSchemeStore",

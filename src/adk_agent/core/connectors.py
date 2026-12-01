@@ -75,6 +75,43 @@ class ConnectorOperation(BaseModel):
         return value
 
 
+class ConnectorOAuth(BaseModel):
+    """An OAuth declaration for an HTTP connector (ADR-0055)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    token_url: str = Field(min_length=1)
+    client_id_ref: str = Field(pattern=_AUTH_REFERENCE)
+    client_secret_ref: str = Field(pattern=_AUTH_REFERENCE)
+    grant: Literal["client_credentials", "refresh_token"]
+    scopes: list[str] = Field(default_factory=list)
+    audience: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @field_validator("token_url")
+    @classmethod
+    def _safe_token_url(cls, value: str) -> str:
+        parts = urlsplit(value)
+        if parts.username or parts.password:
+            raise ValueError("token_url must not embed credentials; use secret refs")
+        if parts.scheme == "https" and parts.hostname:
+            return value
+        if parts.scheme == "http" and parts.hostname in _LOOPBACK:
+            return value
+        raise ValueError("token_url must be https, or http only on a loopback host")
+
+    @field_validator("scopes")
+    @classmethod
+    def _bounded_scopes(cls, values: list[str]) -> list[str]:
+        if len(values) > 20:
+            raise ValueError("at most 20 scopes")
+        if len(set(values)) != len(values):
+            raise ValueError("duplicate scope")
+        for value in values:
+            if not value or len(value) > 200:
+                raise ValueError("scopes must be 1..200 characters")
+        return values
+
+
 class ConnectorSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -95,6 +132,19 @@ class ConnectorSpec(BaseModel):
     delegation: DelegationMode = "service"
     enabled: bool = True
     operations: list[ConnectorOperation] = Field(default_factory=list)
+    oauth: ConnectorOAuth | None = None
+
+    @model_validator(mode="after")
+    def _oauth_shape(self) -> ConnectorSpec:
+        if self.oauth is None:
+            return self
+        if self.kind == "mcp":
+            raise ValueError("mcp connectors cannot declare oauth")
+        if self.auth_ref is not None:
+            raise ValueError("oauth and auth_ref are mutually exclusive")
+        if self.tenant is None:
+            raise ValueError("oauth connectors need an explicit tenant")
+        return self
 
     @model_validator(mode="after")
     def _kind_shape(self) -> ConnectorSpec:
@@ -171,6 +221,7 @@ class ConnectorSpec(BaseModel):
 
 __all__ = [
     "ConnectorConflict",
+    "ConnectorOAuth",
     "ConnectorOperation",
     "ConnectorKind",
     "ConnectorNotFound",

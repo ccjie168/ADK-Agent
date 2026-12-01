@@ -2403,6 +2403,15 @@ def main(argv: list[str] | None = None) -> None:
     p_cl_check.add_argument("--id", required=True)
     _add_registry_client_args(p_cl_check)
 
+    p_cl_oauth = connectors_sub.add_parser("oauth", help="manage OAuth token bundles")
+    oauth_sub = p_cl_oauth.add_subparsers(dest="connectors_oauth_cmd", required=True)
+    p_cl_oauth_seed = oauth_sub.add_parser("seed", help="store a token bundle for a connector")
+    p_cl_oauth_seed.add_argument("--connectors-dir", default=None)
+    _add_credential_store_args(p_cl_oauth_seed)
+    p_cl_oauth_seed.add_argument("--connector", required=True)
+    p_cl_oauth_seed.add_argument("--bundle-file", required=True)
+    _add_registry_client_args(p_cl_oauth_seed)
+
     p_scenario = sub.add_parser(
         "scenario", help="list and instantiate scenario templates (ADR-0048)"
     )
@@ -4340,7 +4349,9 @@ def main(argv: list[str] | None = None) -> None:
         if store is None:
             print("set --connectors-dir or --registry-url", file=sys.stderr)
             raise SystemExit(1)
-        credential_store = _credential_store(args) if args.connectors_cmd == "register" else None
+        credential_store = (
+            _credential_store(args) if args.connectors_cmd in {"register", "oauth"} else None
+        )
 
         def _split(value: str) -> list[str]:
             return [item.strip() for item in value.split(",") if item.strip()]
@@ -4368,6 +4379,53 @@ def main(argv: list[str] | None = None) -> None:
                         )
                         raise SystemExit(1)
                     return await enable(args.id, auth_ref=args.auth_ref, by="cli")
+                if args.connectors_cmd == "oauth":
+                    from .core import OAuthTokenBundle
+                    from .registry import OAuthTokenError, OAuthTokenStore
+                    from .secretstore import KeyBackendError, load_key_backend
+
+                    try:
+                        bundle = OAuthTokenBundle.model_validate_json(
+                            Path(args.bundle_file).read_text(encoding="utf-8")
+                        )
+                    except (OSError, ValueError):
+                        print("bundle file is unreadable or invalid", file=sys.stderr)
+                        raise SystemExit(1) from None
+                    spec = await store.get(args.connector)
+                    if spec is None:
+                        raise ConnectorNotFound(f"connector not found: {args.connector}")
+                    if spec.oauth is None or spec.tenant is None:
+                        print(
+                            "connector has no oauth block or no explicit tenant",
+                            file=sys.stderr,
+                        )
+                        raise SystemExit(1)
+                    if credential_store is None:
+                        print("set --credentials-dir or --credential-db", file=sys.stderr)
+                        raise SystemExit(1)
+                    try:
+                        backend = load_key_backend()
+                    except KeyBackendError as exc:
+                        print(f"secret backend unavailable: {exc}", file=sys.stderr)
+                        raise SystemExit(1) from None
+                    if backend is None:
+                        print("secret backend unavailable", file=sys.stderr)
+                        raise SystemExit(1)
+                    try:
+                        await OAuthTokenStore(credential_store, backend).save(
+                            spec.tenant,
+                            spec.connector_id,
+                            bundle,
+                            created_by="cli",
+                        )
+                    except OAuthTokenError as exc:
+                        print(f"oauth bundle rejected: {exc}", file=sys.stderr)
+                        raise SystemExit(1) from None
+                    return {
+                        "connector": spec.connector_id,
+                        "tenant": spec.tenant,
+                        "expires_at": bundle.expires_at.isoformat() if bundle.expires_at else None,
+                    }
                 if args.connectors_cmd == "import-openapi":
                     from .tools import (
                         ToolCatalog,

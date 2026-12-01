@@ -19,6 +19,7 @@ from .connectors import (
     ConnectorForbidden,
     ConnectorKind,
     ConnectorNotFound,
+    ConnectorOAuth,
     ConnectorOperation,
     ConnectorSpec,
     ConnectorStoreError,
@@ -72,6 +73,7 @@ from .model import (
     ModelResponse,
 )
 from .model_providers import ModelProviderRecord
+from .oauth_tokens import OAuthTokenBundle, oauth_aad
 from .orchestration import (
     OrchestrationPlan,
     PlanPending,
@@ -228,6 +230,7 @@ __all__ = [
     "ConnectorForbidden",
     "ConnectorKind",
     "ConnectorNotFound",
+    "ConnectorOAuth",
     "ConnectorRequest",
     "ConnectorRequestConflict",
     "ConnectorRequestError",
@@ -310,6 +313,7 @@ __all__ = [
     "ModelRequest",
     "ModelResponse",
     "OrchestrationPlan",
+    "OAuthTokenBundle",
     "PeerAction",
     "PeerGrant",
     "PeerGrantStore",
@@ -420,6 +424,7 @@ __all__ = [
     "hash_webhook_token",
     "is_active",
     "manifest_digest",
+    "oauth_aad",
     "parse_credential_ref",
     "plan_digest",
     "plan_ref",
