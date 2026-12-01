@@ -1145,7 +1145,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `/rest/api/3/search/jql`、README 补齐导入后 disable→enable 的 `auth_ref` 绑定、
         风险表按连接器下限改为读 L2 并区分两个 L2 写操作。门禁 2850/16，`--full` 9 步
         ALL PASS。证据 `docs/evidence/SLICE-346-ecosystem-templates.txt`。
-      - SLICE-347 随包分发 Vue 产物（full，PROGRESS 第 18 条）：`pyproject.toml` 把
+      - SLICE-347 随包分发 Vue 产物（full，#440，PROGRESS 第 18 条）：`pyproject.toml` 把
         `web/dist` 强制包含为 `adk_agent/web_dist`，Dockerfile 在安装前复制产物，
         `console._web_dist_path` 优先用包内路径、回落到仓库 `web/dist` 并在 `--ui vue`
         缺 assets 时告警。CI 的 browser-smoke 去掉 `PYTHONPATH=src`；SLICE-343 的旧
