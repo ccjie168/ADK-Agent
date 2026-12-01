@@ -49,6 +49,8 @@ SLICE-354 连接器 OAuth 运行时刷新（ADR-0055 第 2 刀）
   GET/HEAD 遇 401 强制刷新重试一次；无 `oauth_store` 时保持 `oauth_not_wired`。
 - `serve-tool-gateway` 在配置了 `credential_store` 与 `key_backend` 时构造
   `OAuthTokenStore` 并传入 `build_connector_tools(..., oauth_store=..., audit=sink)`。
+- 修掉 `secretstore/providers.py` 一条把租户（由 `secret://` 引用解析而来，被 CodeQL
+  当作敏感数据）写进日志的旧行，改为只记异常类型。
 
 四、门禁
 
