@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import partial
 from typing import Any, Literal
 
 from fastapi import FastAPI, Request
@@ -97,6 +98,9 @@ def build_task_app(
     )
     running: dict[str, asyncio.Task[None]] = {}
 
+    def _forget(_done: asyncio.Task[None], *, task_id: str) -> None:
+        running.pop(task_id, None)
+
     @asynccontextmanager
     async def _lifespan(_app: FastAPI):
         try:
@@ -151,6 +155,7 @@ def build_task_app(
                 record.updated_at = record.finished_at
                 store.update(record)
                 await _emit("task.failed", record, "error", record.error_code)
+                metrics.inc("adk_tasks_total", {"status": "failed"})
                 return
             outcome = await executor(record)
         except asyncio.CancelledError:
@@ -175,6 +180,7 @@ def build_task_app(
             record.updated_at = record.finished_at
             store.update(record)
             await _emit("task.failed", record, "error", record.error_code)
+            metrics.inc("adk_tasks_total", {"status": "failed"})
             return
         try:
             fresh = store.get(record.tenant, record.task_id)
@@ -187,7 +193,11 @@ def build_task_app(
         fresh.status = "COMPLETED"
         fresh.finished_at = _now()
         fresh.updated_at = fresh.finished_at
-        store.update(fresh)
+        try:
+            store.update(fresh)
+        except TaskError:
+            logger.exception("task store failed while completing %s", record.task_id)
+            return
         await _emit("task.completed", fresh, "ok")
         metrics.inc("adk_tasks_total", {"status": "completed"})
 
@@ -224,6 +234,7 @@ def build_task_app(
                     existing.agent != payload.agent
                     or existing.input != payload.input
                     or existing.channel != payload.channel
+                    or existing.deadline != payload.deadline
                 ):
                     return JSONResponse({"error": "idempotency_conflict"}, status_code=409)
                 return JSONResponse(_public(existing), status_code=200)
@@ -247,7 +258,9 @@ def build_task_app(
             return JSONResponse({"error": "task_store_unavailable"}, status_code=503)
         await _emit("task.created", record, "ok")
         metrics.inc("adk_tasks_total", {"status": "created"})
-        running[record.task_id] = asyncio.create_task(_execute(record))
+        task = asyncio.create_task(_execute(record))
+        running[record.task_id] = task
+        task.add_done_callback(partial(_forget, task_id=record.task_id))
         return JSONResponse(
             {
                 "task_id": record.task_id,
@@ -289,7 +302,7 @@ def build_task_app(
         task = running.pop(task_id, None)
         if task is not None and not task.done():
             task.cancel()
-        await _emit("task.cancelled", record, "denied", "cancelled")
+        await _emit("task.cancelled", record, "ok")
         metrics.inc("adk_tasks_total", {"status": "cancelled"})
         return JSONResponse(_public(record), status_code=200)
 

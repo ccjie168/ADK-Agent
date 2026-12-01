@@ -10,14 +10,15 @@ SLICE-350 异步任务 API（FR-002 地基）
 
 一、红绿说明
 
-契约 `docs/contracts/task_api.md` 先于代码提交。实现前 `core/tasks.py`、
+契约 `docs/contracts/task_api.md` 先于实现编写。实现前 `core/tasks.py`、
 `registry/tasks.py`、`tasks_service.py` 与 `serve-tasks` 都不存在，10 条用例因导入失败
-而红；实现后转绿。
+而红；实现后转绿。验证轮补的两条用例（幂等 deadline、`--oidc-config`）在修复前分别
+返回 200 与列出不了该 flag。
 
 二、用例
 
     $ python -m pytest tests/test_task_store.py tests/test_tasks_service.py -q
-    10 passed
+    12 passed
 
 - `test_file_task_store_round_trips_and_scopes_tenants`、`test_file_task_store_survives_a_restart`、
   `test_file_task_store_rejects_duplicate_ids`：租户隔离、重启可读、重复 id 拒绝
@@ -25,6 +26,8 @@ SLICE-350 异步任务 API（FR-002 地基）
 - `test_create_task_runs_to_completion`：202 受理、后台执行、`COMPLETED` 结果与引用、
   两条审计（`task.created`/`task.completed`）
 - `test_idempotency_key_returns_the_same_task`：同 key 同体 200 既有任务，不同体 409
+- `test_idempotency_conflicts_on_a_different_deadline`：幂等比较含 deadline
+- `test_serve_tasks_exposes_oidc_config`：`serve-tasks --help` 列出 `--oidc-config`
 - `test_cancel_moves_a_running_task_to_cancelled`：运行中取消转 `CANCELLED`，终态 409
 - `test_tenant_cannot_read_another_tenants_task`：跨租户 404
 - `test_validation_and_auth_errors`：401/400/404 固定错误码
@@ -42,7 +45,8 @@ SLICE-350 异步任务 API（FR-002 地基）
   `asyncio.create_task`，关闭时经 lifespan 取消；取消与完成竞争时以存储中的终态为准。
 - `serve-tasks --agent <file> --tasks-dir <dir>`：复用文件 agent 加载、
   `install_declared_guards`、`AgentRuntime`（审计与 `agent.run` 不变）、可选
-  `--session-db`/`SESSION_URL`。
+  `--session-db`/`SESSION_URL`/`--oidc-config`。
+- 在途执行任务在完成回调里从 `running` 移除，lifespan 关闭时只取消仍在跑的任务。
 
 四、门禁
 
@@ -58,7 +62,7 @@ SLICE-350 异步任务 API（FR-002 地基）
     [PASS] secrets
     ALL PASS
 
-    test 步: 2868 passed, 16 skipped
+    test 步: 2870 passed, 16 skipped
 
 五、限制
 

@@ -24,6 +24,10 @@
   `test_create_task_runs_to_completion`
 - [x] 同一幂等键同请求体返回既有任务，不同请求体 409 ->
   `test_idempotency_key_returns_the_same_task`
+- [x] 幂等比较含 deadline，同一 key 不同 deadline 409 ->
+  `test_idempotency_conflicts_on_a_different_deadline`
+- [x] `serve-tasks --help` 暴露 `--oidc-config` ->
+  `test_serve_tasks_exposes_oidc_config`
 - [x] 取消运行中的任务转 `CANCELLED`，终态再取消 409 ->
   `test_cancel_moves_a_running_task_to_cancelled`
 - [x] 跨租户读取返回 404 ->
@@ -37,7 +41,7 @@
 ## 反例
 
 实现前没有 `core/tasks.py`、`registry/tasks.py`、`tasks_service.py` 与 `serve-tasks`；
-10 条用例全部因模块不存在而红。契约 `docs/contracts/task_api.md` 先于代码提交。
+10 条用例全部因模块不存在而红。契约 `docs/contracts/task_api.md` 先于实现编写。
 
 ## 契约（如涉及对外接口）
 

@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
+from adk_agent import cli
 from adk_agent.audit import ListAuditSink
 from adk_agent.core import Principal
 from adk_agent.registry import FileTaskStore
@@ -94,6 +96,40 @@ def test_idempotency_key_returns_the_same_task(tmp_path):
     assert second.json()["task_id"] == first.json()["task_id"]
     assert conflict.status_code == 409
     assert conflict.json() == {"error": "idempotency_conflict"}
+
+
+def test_idempotency_conflicts_on_a_different_deadline(tmp_path):
+    with _client(tmp_path, EchoExecutor()) as client:
+        first = client.post(
+            "/v1/tasks",
+            json={
+                "agent": "demo",
+                "input": "hello",
+                "idempotency_key": "k2",
+                "deadline": "2030-01-01T00:00:00Z",
+            },
+        )
+        conflict = client.post(
+            "/v1/tasks",
+            json={
+                "agent": "demo",
+                "input": "hello",
+                "idempotency_key": "k2",
+                "deadline": "2031-01-01T00:00:00Z",
+            },
+        )
+
+    assert first.status_code == 202
+    assert conflict.status_code == 409
+    assert conflict.json() == {"error": "idempotency_conflict"}
+
+
+def test_serve_tasks_exposes_oidc_config(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["serve-tasks", "--help"])
+
+    assert exc.value.code == 0
+    assert "--oidc-config" in capsys.readouterr().out
 
 
 def test_cancel_moves_a_running_task_to_cancelled(tmp_path):

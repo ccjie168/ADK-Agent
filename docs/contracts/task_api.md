@@ -1,9 +1,9 @@
-# 任务 API 契约（ADR-0055 草案）
+# 任务 API 契约
 
 供渠道适配器、Teams 与第三方调用方使用的异步任务接口。任务是「一次 agent 运行」的
 持久记录：提交后立即返回任务 id，执行在服务进程内异步完成，状态与结果可轮询。
 
-状态: Proposed（实现随 SLICE-350 落地；契约先于代码）
+状态: Proposed（实现随 SLICE-350 落地；契约先于实现编写）
 
 ## 传输与鉴权
 
@@ -69,8 +69,7 @@
   "started_at": "…",
   "finished_at": "…",
   "result": {"text": "…", "citations": []},
-  "error_code": null,
-  "progress": []
+  "error_code": null
 }
 ```
 

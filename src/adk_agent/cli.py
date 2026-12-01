@@ -1987,6 +1987,13 @@ def main(argv: list[str] | None = None) -> None:
         help="role for the local principal (repeatable; default: requester)",
     )
     p_tasks.add_argument("--metrics", action="store_true", help="expose Prometheus metrics")
+    p_tasks.add_argument(
+        "--oidc-config",
+        default=None,
+        help=(
+            "JSON OidcConfig file; when set, use OIDC auth and ignore --auth-token-env and --role"
+        ),
+    )
     _add_http_args(p_tasks)
     _add_runtime_args(p_tasks)
     _add_rate_limit_args(p_tasks)
