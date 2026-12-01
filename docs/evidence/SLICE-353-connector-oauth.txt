@@ -11,9 +11,9 @@ SLICE-353 连接器 OAuth 声明与令牌束（ADR-0055 第 1 刀）
 
 实现前 `ConnectorSpec` 没有 `oauth` 字段，`core/oauth_tokens.py`、
 `registry/oauth_tokens.py` 与 `connectors oauth` 子命令都不存在：9 条用例分别因导入
-失败、`extra="forbid"` 拒绝与 argparse 未知子命令而红。验证轮补的 6 条（回环开关、
-安全段、禁用束、异常链、无 OAuth 声明、失败关闭）在修复前也红。实现后全部转绿。
-契约先于实现更新。
+失败、`extra="forbid"` 拒绝与 argparse 未知子命令而红。验证轮补的 6 条里 5 条
+（回环开关、安全段、禁用束、异常链、失败关闭）在修复前也红，1 条（无 OAuth 声明）
+守护既有行为。实现后全部转绿。契约先于实现更新。
 
 二、用例
 

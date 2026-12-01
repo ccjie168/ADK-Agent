@@ -29,8 +29,8 @@
 ### oauth（SLICE-353 新增，ADR-0055）
 
 `http`/`openapi` 连接器可声明 `oauth`，此时必须给出非空 `tenant`（只允许
-`[A-Za-z0-9._-]{1,128}`，与凭证存储的段规则一致），且不能再有 `auth_ref`；
-`mcp` 连接器不允许声明。
+`[A-Za-z0-9][A-Za-z0-9._-]{0,127}`，与凭证存储的段规则一致，首字符须字母/数字），
+且不能再有 `auth_ref`；`mcp` 连接器不允许声明。
 
 | 字段 | 必需 | 说明 |
 | --- | --- | --- |
@@ -46,10 +46,11 @@
 1..200）、`expires_at`（带时区或 null）。三个 token 字段不得含换行；`expires_at`
 为 null 视为立即过期，运行时每次调用都刷新。
 
-令牌束加密存放在凭证存储。凭证 id 为 `oauth.<connector_id>`；当连接器 id 不是
-`[A-Za-z0-9._-]{1,128}` 内的安全段（例如含 `+` 或过长）时，id 取
-`oauth.<sha256(connector_id)[:32]>` 以避免路径拒绝。`secret_ref` 为
-`secret://<tenant>/<凭证 id>`，AAD 为 `adk-connector-oauth:<connector_id>`。
+令牌束加密存放在凭证存储。凭证 id 为 `oauth.<connector_id>`；当整段
+`oauth.<connector_id>` 不是 `[A-Za-z0-9._-]{1,128}` 内的安全段（例如连接器 id 含
+`+`，或 `oauth.` 前缀后总长超过 128）时，id 取 `oauth.<sha256(connector_id)[:32]>`
+以避免路径拒绝。`secret_ref` 为 `secret://<tenant>/<凭证 id>`，AAD 为
+`adk-connector-oauth:<connector_id>`。
 令牌值不进日志、审计与任何响应；解密失败与 JSON 非法只给固定错误，不保留带明文的
 异常链。被 `credentials disable` 的令牌束读取时按不可用处理（`OAuthTokenError`）。
 

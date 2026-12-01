@@ -1182,8 +1182,9 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         新增 `oauth` 块（与 `auth_ref` 互斥、必须显式租户、mcp 不允许），
         `core/oauth_tokens.py` 定义 `OAuthTokenBundle` 与 AAD，
         `registry/oauth_tokens.py` 用凭证存储 + KEK 读写 `oauth.<connector_id>` 令牌束，
-        CLI 新增 `connectors oauth seed`；回环 token_url 受
-        `ADK_ALLOW_LOOPBACK_TOKEN_URL=1` 约束，接线前 OAuth 工具失败关闭。15 条新用
+        CLI 新增 `connectors oauth seed`；回环 token_url 在 seed 与 token 交换时受
+        `ADK_ALLOW_LOOPBACK_TOKEN_URL=1` 约束（注册不拦），接线前 OAuth 工具失败关闭。
+        15 条新用
         例先红后绿；门禁 2902/16，`--full` 9 步 ALL PASS。证据
         `docs/evidence/SLICE-353-connector-oauth.txt`。
 
