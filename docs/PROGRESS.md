@@ -1127,7 +1127,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         3600 秒、内存 1024 MiB、打开文件 256、进程数 64。14 条新用例先红后绿（Windows
         跳过 POSIX 限额那条）；门禁 2811/16，`--full` 9 步 ALL PASS。尚未接网关。
         证据 `docs/evidence/SLICE-344-plugin-host.txt`。
-      - SLICE-345 工具网关接入插件宿主（full，ADR-0054 slice 2）：新增
+      - SLICE-345 工具网关接入插件宿主（full，#437，ADR-0054 slice 2）：新增
         `plugins/gateway.py`（每个放行入口点一个 `PluginHost`，元数据转 `ToolSpec`，
         handler 异步调用宿主；`plugin_crashed`/`tool_error` 固定错误码；加载失败审计
         `plugin.load_failed` 并跳过）。CLI 新增 `--plugin-allow`（可重复）与隐藏
