@@ -27,7 +27,8 @@ SLICE-350 异步任务 API（FR-002 地基）
   两条审计（`task.created`/`task.completed`）
 - `test_idempotency_key_returns_the_same_task`：同 key 同体 200 既有任务，不同体 409
 - `test_idempotency_conflicts_on_a_different_deadline`：幂等比较含 deadline
-- `test_serve_tasks_exposes_oidc_config`：`serve-tasks --help` 列出 `--oidc-config`
+- `test_serve_tasks_exposes_oidc_config`：`--oidc-config` 经 `_identity_provider`
+  真正进入 `build_task_app`
 - `test_cancel_moves_a_running_task_to_cancelled`：运行中取消转 `CANCELLED`，终态 409
 - `test_tenant_cannot_read_another_tenants_task`：跨租户 404
 - `test_validation_and_auth_errors`：401/400/404 固定错误码

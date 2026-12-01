@@ -49,8 +49,8 @@
 }
 ```
 
-- 相同租户、相同 `idempotency_key`、相同请求体：返回 `200` 与既有任务；请求体不同：
-  `409 idempotency_conflict`。
+- 相同租户、相同 `idempotency_key`、相同请求体（含 `deadline`）：返回 `200` 与既有
+  任务；请求体不同：`409 idempotency_conflict`。
 - 未知 agent：`400 unknown_agent`。输入非法：`400 invalid_request`。
 
 ## GET /v1/tasks/{task_id}

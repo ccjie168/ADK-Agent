@@ -88,6 +88,7 @@ def build_task_app(
 ) -> FastAPI:
     """Build the task API. Callers may only read and cancel their own tasks."""
     token = resolve_http_auth(host, auth_token, allow_unauthenticated) if oidc is None else None
+    expose_metrics = metrics is not None
     metrics = metrics if metrics is not None else MetricsRegistry()
     known_agents = frozenset(agents)
     local_principal = Principal(
@@ -178,7 +179,11 @@ def build_task_app(
             record.error_code = "execution_failed"
             record.finished_at = _now()
             record.updated_at = record.finished_at
-            store.update(record)
+            try:
+                store.update(record)
+            except TaskError:
+                logger.exception("task store failed while failing %s", record.task_id)
+                return
             await _emit("task.failed", record, "error", record.error_code)
             metrics.inc("adk_tasks_total", {"status": "failed"})
             return
@@ -205,11 +210,13 @@ def build_task_app(
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
-    @app.get("/metrics")
-    async def metrics_endpoint() -> PlainTextResponse:
-        return PlainTextResponse(
-            metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8"
-        )
+    if expose_metrics:
+
+        @app.get("/metrics")
+        async def metrics_endpoint() -> PlainTextResponse:
+            return PlainTextResponse(
+                metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8"
+            )
 
     @app.post("/v1/tasks")
     async def create_task(request: Request) -> JSONResponse:

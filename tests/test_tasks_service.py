@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 
-import pytest
 from fastapi.testclient import TestClient
 
 from adk_agent import cli
@@ -109,6 +109,15 @@ def test_idempotency_conflicts_on_a_different_deadline(tmp_path):
                 "deadline": "2030-01-01T00:00:00Z",
             },
         )
+        same = client.post(
+            "/v1/tasks",
+            json={
+                "agent": "demo",
+                "input": "hello",
+                "idempotency_key": "k2",
+                "deadline": "2030-01-01T00:00:00Z",
+            },
+        )
         conflict = client.post(
             "/v1/tasks",
             json={
@@ -120,16 +129,56 @@ def test_idempotency_conflicts_on_a_different_deadline(tmp_path):
         )
 
     assert first.status_code == 202
+    assert same.status_code == 200
+    assert same.json()["task_id"] == first.json()["task_id"]
     assert conflict.status_code == 409
     assert conflict.json() == {"error": "idempotency_conflict"}
 
 
-def test_serve_tasks_exposes_oidc_config(capsys):
-    with pytest.raises(SystemExit) as exc:
-        cli.main(["serve-tasks", "--help"])
+def test_serve_tasks_exposes_oidc_config(tmp_path, monkeypatch):
+    config = tmp_path / "oidc.json"
+    config.write_text(
+        json.dumps(
+            {
+                "issuer": "https://issuer.example",
+                "audience": "adk",
+                "jwks_url": "https://issuer.example/jwks",
+            }
+        ),
+        encoding="utf-8",
+    )
+    captured: dict = {}
 
-    assert exc.value.code == 0
-    assert "--oidc-config" in capsys.readouterr().out
+    class DummyAgent:
+        name = "demo"
+
+    monkeypatch.setattr(cli, "_load_agent", lambda path: DummyAgent())
+    monkeypatch.setattr("adk_agent.tools.install_declared_guards", lambda agent, audit: None)
+    monkeypatch.setattr(
+        "adk_agent.runtime.sessions.configured_session_service", lambda path: object()
+    )
+    monkeypatch.setattr("adk_agent.adapters.adk.make_runner", lambda **kwargs: object())
+
+    def fake_build(executor, store, **kwargs):
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr("adk_agent.tasks_service.build_task_app", fake_build)
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: None)
+
+    cli.main(
+        [
+            "serve-tasks",
+            "--agent",
+            "x.py",
+            "--tasks-dir",
+            str(tmp_path / "tasks"),
+            "--oidc-config",
+            str(config),
+        ]
+    )
+
+    assert captured["oidc"] is not None
 
 
 def test_cancel_moves_a_running_task_to_cancelled(tmp_path):
