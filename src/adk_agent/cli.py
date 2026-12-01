@@ -249,6 +249,26 @@ def _idempotency_store(args: argparse.Namespace) -> Any:
     return None
 
 
+def _plugin_selection(args: argparse.Namespace) -> tuple[str, tuple[str, ...]]:
+    """Decide how plugins load: ``host`` (isolated), ``process`` (legacy), or none."""
+    allow = tuple(dict.fromkeys(getattr(args, "plugin_allow", ()) or ()))
+    in_process = bool(getattr(args, "plugin_in_process", False))
+    if not getattr(args, "plugins", False):
+        if allow or in_process:
+            print("--plugin-allow and --plugin-in-process require --plugins", file=sys.stderr)
+            raise SystemExit(1)
+        return ("none", ())
+    if allow and in_process:
+        print("set exactly one of --plugin-allow or --plugin-in-process", file=sys.stderr)
+        raise SystemExit(1)
+    if in_process:
+        return ("process", ())
+    if not allow:
+        print("no plugin allowed; pass --plugin-allow <name>", file=sys.stderr)
+        return ("none", ())
+    return ("host", allow)
+
+
 def _plugin_tool_specs(args: argparse.Namespace, sink: Any, tenant: str) -> list[Any]:
     """Plugin tools for the gateway; nothing loads unless ``--plugins`` is set."""
     if not getattr(args, "plugins", False):
@@ -1890,6 +1910,18 @@ def main(argv: list[str] | None = None) -> None:
         help="load adk_agent.plugins entry points as extra tool sources",
     )
     p_tools.add_argument(
+        "--plugin-allow",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="plugin entry point to run in its own host process; repeatable",
+    )
+    p_tools.add_argument(
+        "--plugin-in-process",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
+    p_tools.add_argument(
         "--mcp-allow-command",
         action="append",
         default=[],
@@ -3106,9 +3138,12 @@ def main(argv: list[str] | None = None) -> None:
         except CredentialStoreError as exc:
             print(f"invalid credential store: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
-        plugin_specs = _plugin_tool_specs(args, sink, args.connector_tenant)
+        mode, plugin_names = _plugin_selection(args)
+        plugin_specs = (
+            _plugin_tool_specs(args, sink, args.connector_tenant) if mode == "process" else []
+        )
         if connector_source:
-            specs = _load_tools(args.tools).specs() if args.tools else []
+            base_specs = _load_tools(args.tools).specs() if args.tools else []
             connector_store = (
                 PostgresConnectorStore(connector_url)
                 if connector_url
@@ -3130,12 +3165,12 @@ def main(argv: list[str] | None = None) -> None:
                     inner,
                 )
             scoped_secrets = TenantScopedSecretProvider(inner, args.connector_tenant)
-            specs.extend(build_connector_tools(connector_specs, secrets=scoped_secrets))
+            base_specs.extend(build_connector_tools(connector_specs, secrets=scoped_secrets))
             for mcp_spec in connector_specs:
                 if mcp_spec.kind != "mcp" or not mcp_spec.enabled:
                     continue
                 try:
-                    specs.extend(
+                    base_specs.extend(
                         asyncio.run(
                             build_mcp_tools(
                                 [mcp_spec],
@@ -3153,41 +3188,69 @@ def main(argv: list[str] | None = None) -> None:
                         f"{getattr(exc, 'error_code', exc)}",
                         file=sys.stderr,
                     )
-            specs = specs + plugin_specs
-            try:
-                tool_registry = FunctionRegistry(specs)
-            except ValueError as exc:
-                print(f"invalid tool set: {exc}", file=sys.stderr)
-                raise SystemExit(1) from None
+            base_specs = base_specs + plugin_specs
         elif plugin_specs:
             file_specs = _load_tools(args.tools).specs() if args.tools else []
+            base_specs = file_specs + plugin_specs
+        elif args.tools:
+            base_specs = _load_tools(args.tools).specs()
+        else:
+            # --plugins alone, and every plugin failed: an empty gateway is fine.
+            base_specs = []
+
+        def _gateway(extra_specs: Any = ()) -> FunctionToolGateway:
             try:
-                tool_registry = FunctionRegistry(file_specs + plugin_specs)
+                registry = FunctionRegistry(list(base_specs) + list(extra_specs))
             except ValueError as exc:
                 print(f"invalid tool set: {exc}", file=sys.stderr)
                 raise SystemExit(1) from None
-        elif args.tools:
-            tool_registry = _load_tools(args.tools)
-        else:
-            # --plugins alone, and every plugin failed: an empty gateway is fine.
-            tool_registry = FunctionRegistry([])
+            return FunctionToolGateway(registry, audit=sink, idempotency=_idempotency_store(args))
+
         oidc = _identity_provider(args)
         trust_caller_policy = _trust_caller_policy(args)
-        app = build_tool_gateway_app(
-            FunctionToolGateway(tool_registry, audit=sink, idempotency=_idempotency_store(args)),
-            host=args.host,
-            auth_token=_auth_token(args),
-            allow_unauthenticated=args.allow_unauthenticated,
-            oidc=oidc,
-            rate_limit=rate_limit,
-            grant_resolver=None if trust_caller_policy else _tool_grant_resolver(args),
-            tool_grants=None if trust_caller_policy else _tool_grant_store(args),
-            trust_caller_policy=trust_caller_policy,
-        )
+
+        def _app(extra_specs: Any = ()) -> Any:
+            return build_tool_gateway_app(
+                _gateway(extra_specs),
+                host=args.host,
+                auth_token=_auth_token(args),
+                allow_unauthenticated=args.allow_unauthenticated,
+                oidc=oidc,
+                rate_limit=rate_limit,
+                grant_resolver=None if trust_caller_policy else _tool_grant_resolver(args),
+                tool_grants=None if trust_caller_policy else _tool_grant_store(args),
+                trust_caller_policy=trust_caller_policy,
+            )
 
         import uvicorn
 
-        uvicorn.run(app, host=args.host, port=resolve_port(args.port), log_level="info")
+        if mode == "host":
+            from .plugins.gateway import start_hosts
+
+            async def _serve_hosted() -> None:
+                try:
+                    hosted = await start_hosts(
+                        plugin_names, sink=sink, tenant=args.connector_tenant
+                    )
+                except ValueError as exc:
+                    print(f"invalid tool set: {exc}", file=sys.stderr)
+                    raise SystemExit(1) from None
+                try:
+                    server = uvicorn.Server(
+                        uvicorn.Config(
+                            _app(hosted.specs),
+                            host=args.host,
+                            port=resolve_port(args.port),
+                            log_level="info",
+                        )
+                    )
+                    await server.serve()
+                finally:
+                    await hosted.close()
+
+            asyncio.run(_serve_hosted())
+        else:
+            uvicorn.run(_app(), host=args.host, port=resolve_port(args.port), log_level="info")
         from .registry.credentials_postgres import PostgresCredentialStore
 
         if isinstance(credential_store, PostgresCredentialStore):
