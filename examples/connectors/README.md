@@ -41,6 +41,10 @@ Jira 的域名因租户而异，用 `--base-url` 覆盖 `servers[0].url`；搜�
 `GET /rest/api/3/search/jql`（`/rest/api/3/search` 已被 Atlassian 下线，返回 410）：
 
 ```bash
+adk-agent credentials register --tenant local --id jira-token \
+  --secret-ref secret://local/jira-token \
+  --credentials-dir data/credentials --secret-stdin
+
 adk-agent connectors import-openapi \
   --spec examples/connectors/jira-issues.json \
   --connector-id jira \

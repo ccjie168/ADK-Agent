@@ -18,7 +18,7 @@ id、风险与写标记正确、示例不含密钥。实现前模板与示例文
 二、用例
 
     $ python -m pytest tests/test_scenario_templates.py tests/test_connector_examples.py -q
-    22 passed
+    24 passed
 
 - `test_every_template_loads_with_a_unique_id`：五个模板与标题
 - `test_template_is_ready_for_the_console`：受众、描述、agent、审批步骤、示例、平台要求
