@@ -10,10 +10,10 @@ SLICE-346 场景模板与连接器示例（生态补厚）
 
 一、红绿说明
 
-先写 22 条用例：五个模板都能加载、每个模板具备受众/描述/审批步骤/示例/平台要求、
-连接器只用 https 与 `secret://local/...`、模板不含密钥；三个连接器示例能被
-`import_openapi` 导入且工具 id、风险与写标记正确、示例不含密钥。实现前模板与示例文件
-不存在，新用例失败。
+先写 22 条用例（验证轮次补 2 条：Jira 现行搜索端点、导入后绑定 `auth_ref`，共 24 条）：
+五个模板都能加载、每个模板具备受众/描述/审批步骤/示例/平台要求、连接器只用 https 与
+`secret://local/...`、模板不含密钥；三个连接器示例能被 `import_openapi` 导入且工具
+id、风险与写标记正确、示例不含密钥。实现前模板与示例文件不存在，新用例失败。
 
 二、用例
 
@@ -24,9 +24,13 @@ SLICE-346 场景模板与连接器示例（生态补厚）
 - `test_template_is_ready_for_the_console`：受众、描述、agent、审批步骤、示例、平台要求
 - `test_template_connectors_reference_secrets_only`：https 与 `secret://local/...`
 - `test_template_does_not_carry_secret_values`：无 `Bearer `/`sk-`/password
-- `test_connector_example_imports`：GitHub/Jira/Slack 的 9 个工具，读操作 L2（连接器
-  下限）、写操作 L3 且 `write=True`
+- `test_connector_example_imports`：GitHub/Jira/Slack 的 9 个工具；读操作 L2（连接器
+  下限），四个 L3 写操作需审批，两个 L2 写操作（评论、邀请）仍需幂等键
 - `test_connector_examples_carry_no_secrets`：无 `secret://`/`Bearer `/`ghp_`/`xoxb-`
+- `test_jira_example_uses_the_live_search_endpoint`：Jira 搜索用
+  `/rest/api/3/search/jql`（旧 `/search` 已下线）
+- `test_imported_connector_binds_auth_ref_after_disable_enable`：导入的启用连接器
+  `auth_ref` 为空，按 README 先 disable 再 enable 才能绑定 `secret://` 引用
 
 用户 2026-12-01 批准扩展写死的场景集合断言，共四处（`tests/test_console_scenarios.py`
 两处、`tests/test_scenarios.py` 两处），只改集合，其它断言未动。
@@ -38,8 +42,16 @@ SLICE-346 场景模板与连接器示例（生态补厚）
   `iam-system` 两个连接器。
 - `procurement-quote`：收集报价、比较、定标（审批）。
 - `examples/connectors/`：GitHub Issues、Jira Cloud、Slack Web API 的 OpenAPI 3.0
-  子集；写操作标 L3，读操作标 L1（导入时被连接器下限抬到 L2）。README 给出凭据登记、
-  `import-openapi`、Jira `--base-url` 与工具网关启动命令。
+  子集。读操作标 L1、在导入时被 L2 连接器下限抬到 L2；`github.createIssue`、
+  `jira.createIssue`、`jira.transitionIssue`、`slack.postMessage` 标 L3 需审批；
+  `github.createIssueComment`、`slack.inviteToChannel` 是 L2 写操作（免审批但仍需
+  幂等键）。Jira 搜索用现行的 `/rest/api/3/search/jql`。README 给出凭据登记、
+  `import-openapi`、先 disable 再 enable 绑定 `auth_ref`、Jira `--base-url` 与工具
+  网关启动命令。
+
+验证轮次修正：第一版 Jira 示例用了已下线的 `/rest/api/3/search`，README 也漏了导入后
+连接器 `auth_ref` 为空、必须先 disable 再 enable 才能绑定的步骤；风险说明把读操作写成
+L1、把全部写操作写成 L3。均已修正并用两条新用例锁定。
 
 四、门禁
 
@@ -65,7 +77,7 @@ SLICE-346 场景模板与连接器示例（生态补厚）
     [PASS] secrets
     ALL PASS
 
-    test 步: 2848 passed, 16 skipped
+    test 步: 2850 passed, 16 skipped
 
 五、限制
 

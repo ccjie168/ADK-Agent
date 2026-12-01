@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -59,3 +60,39 @@ def test_connector_examples_carry_no_secrets(stem):
     assert "Bearer " not in text
     assert "ghp_" not in text
     assert "xoxb-" not in text
+
+
+def test_jira_example_uses_the_live_search_endpoint():
+    document = json.loads((EXAMPLES / "jira-issues.json").read_text(encoding="utf-8"))
+
+    imported = import_openapi(document, "jira")
+
+    search = next(
+        operation
+        for operation in imported.connector.operations
+        if operation.tool_id == "jira.searchIssues"
+    )
+    assert search.path == "/rest/api/3/search/jql"
+
+
+def test_imported_connector_binds_auth_ref_after_disable_enable(tmp_path):
+    from adk_agent.registry import FileConnectorStore
+
+    document = json.loads((EXAMPLES / "github-issues.json").read_text(encoding="utf-8"))
+    imported = import_openapi(document, "github")
+    store = FileConnectorStore(tmp_path / "connectors")
+
+    asyncio.run(store.add(imported.connector))
+    assert imported.connector.auth_ref is None
+
+    asyncio.run(store.disable("github", by="test"))
+    enabled = asyncio.run(
+        store.enable(
+            "github",
+            auth_ref="secret://local/github-token",
+            by="test",  # pragma: allowlist secret
+        )
+    )
+
+    assert enabled.enabled is True
+    assert enabled.auth_ref == "secret://local/github-token"  # pragma: allowlist secret

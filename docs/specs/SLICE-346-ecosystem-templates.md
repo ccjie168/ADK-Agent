@@ -13,21 +13,25 @@
 
 ## 完成判据
 
-- [ ] 五个内置模板都能加载、id 唯一、标题正确 ->
+- [x] 五个内置模板都能加载、id 唯一、标题正确 ->
   `test_every_template_loads_with_a_unique_id`
-- [ ] 每个模板都有受众、描述、agent、含审批的步骤、示例与平台要求 ->
+- [x] 每个模板都有受众、描述、agent、含审批的步骤、示例与平台要求 ->
   `test_template_is_ready_for_the_console`
-- [ ] 模板连接器只用 https 与 `secret://local/...` ->
+- [x] 模板连接器只用 https 与 `secret://local/...` ->
   `test_template_connectors_reference_secrets_only`
-- [ ] 模板文件不含密钥值 ->
+- [x] 模板文件不含密钥值 ->
   `test_template_does_not_carry_secret_values`
-- [ ] 三个连接器示例都能被 `import_openapi` 导入，工具 id、风险与写标记符合预期 ->
+- [x] 三个连接器示例都能被 `import_openapi` 导入，工具 id、风险与写标记符合预期 ->
   `test_connector_example_imports`
-- [ ] 连接器示例不含密钥 ->
+- [x] 连接器示例不含密钥 ->
   `test_connector_examples_carry_no_secrets`
-- [ ] 控制台场景列表断言扩展到五个模板（用户 2026-12-01 批准只改集合） ->
+- [x] Jira 示例使用现行搜索端点 `/rest/api/3/search/jql` ->
+  `test_jira_example_uses_the_live_search_endpoint`
+- [x] 导入的连接器先 disable 再 enable 才能绑定 `auth_ref`（README 流程） ->
+  `test_imported_connector_binds_auth_ref_after_disable_enable`
+- [x] 控制台场景列表断言扩展到五个模板（用户 2026-12-01 批准只改集合） ->
   `test_console_lists_scenarios_with_readiness`
-- [ ] `--full` 门禁通过
+- [x] `--full` 门禁通过
 
 ## 反例
 

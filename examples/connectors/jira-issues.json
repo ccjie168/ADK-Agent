@@ -9,15 +9,21 @@
     {"url": "https://your-domain.atlassian.net"}
   ],
   "paths": {
-    "/rest/api/3/search": {
+    "/rest/api/3/search/jql": {
       "get": {
         "operationId": "searchIssues",
-        "summary": "Search issues with JQL",
+        "summary": "Search issues with JQL (token pagination)",
         "x-risk-level": "L1",
         "x-data-classes": ["internal"],
         "parameters": [
           {"name": "jql", "in": "query", "required": true, "schema": {"type": "string"}},
-          {"name": "maxResults", "in": "query", "required": false, "schema": {"type": "integer"}}
+          {"name": "maxResults", "in": "query", "required": false, "schema": {"type": "integer"}},
+          {
+            "name": "nextPageToken",
+            "in": "query",
+            "required": false,
+            "schema": {"type": "string"}
+          }
         ]
       }
     },

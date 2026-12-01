@@ -8,7 +8,7 @@
 ## 本次暂停交接
 
 - 代码在 `master`，`b119f24`。SLICE-113 到 345 已合并；ADR-0050 到 ADR-0054 全部交付；SLICE-346（场景模板与连接器示例）正在收尾。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: `--full` 9 步全 PASS，2848 passed, 16 skipped（SLICE-346，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
+- 最近门禁: `--full` 9 步全 PASS，2850 passed, 16 skipped（SLICE-346，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-11-30 在 `a93279a`（ADR-0052 收尾后）跑出 14/14 PASS（`docs/evidence/prove-2026-11-30.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 - 治理规则已改为切片级自动：spec 到合并不再逐次确认，合并前必须有独立只读验证代理。
@@ -1140,9 +1140,11 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
       - SLICE-346 场景模板与连接器示例（full，#438，生态补厚）：新增
         `expense-approval`、`employee-onboarding`、`procurement-quote` 三个模板（内置
         模板从 2 个到 5 个），以及 `examples/connectors/` 下 GitHub Issues、Jira Cloud、
-        Slack 三份 OpenAPI 示例与 README。22 条新用例先红后绿；用户批准扩展四处写死的
-        场景集合断言（只改集合）。门禁 2848/16，`--full` 9 步 ALL PASS。证据
-        `docs/evidence/SLICE-346-ecosystem-templates.txt`。
+        Slack 三份 OpenAPI 示例与 README。24 条新用例先红后绿；用户批准扩展四处写死的
+        场景集合断言（只改集合）。验证发现并修掉：Jira 搜索改用现行的
+        `/rest/api/3/search/jql`、README 补齐导入后 disable→enable 的 `auth_ref` 绑定、
+        风险表按连接器下限改为读 L2 并区分两个 L2 写操作。门禁 2850/16，`--full` 9 步
+        ALL PASS。证据 `docs/evidence/SLICE-346-ecosystem-templates.txt`。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由
