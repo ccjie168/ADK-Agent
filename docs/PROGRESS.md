@@ -1179,12 +1179,6 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         2887/16，`--full` 9 步 ALL PASS。证据
         `docs/evidence/SLICE-352-kill-switch.txt`。
 
-19. ADR-0055（连接器 OAuth 令牌生命周期）2026-12-02 以 Proposed 入库
-    （`docs/decisions/ADR-0055-connector-oauth.md`）。决定用 `oauth` 块取代 `auth_ref`、
-    令牌束加密存进凭证存储、进程内单飞刷新、401 仅对 GET/HEAD 或带幂等键的调用重试；
-    浏览器授权码与按用户令牌不在 v1。确认前不实现；确认时同时接受“平台首次持有
-    refresh token”与“OAuth 连接器先单副本”的风险。
-
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由
     SLICE-345 交付。后续只在出现真实第三方不可信插件时再做容器级隔离；旧同进程路径由
@@ -1196,6 +1190,12 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     （package data / importlib.resources）并让 Dockerfile 带上产物，另行切片。~~
     已由 SLICE-347 修复：wheel 含 `adk_agent/web_dist`，Dockerfile 复制产物，CI 不再
     使用 `PYTHONPATH=src`。
+19. ADR-0055（连接器 OAuth 令牌生命周期）2026-12-02 以 Proposed 入库
+    （`docs/decisions/ADR-0055-connector-oauth.md`）。决定用 `oauth` 块取代 `auth_ref`、
+    OAuth 连接器必须显式租户、令牌束加密存进凭证存储并写回刷新结果、每连接器单飞、
+    401 仅对 GET/HEAD 重试；浏览器授权码与按用户令牌不在 v1。确认前不实现；确认时
+    同时接受三项风险：平台首次持有 refresh token、OAuth 连接器先单副本、
+    `token_url` 由管理员指定且无现成 egress allowlist 兜底。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
