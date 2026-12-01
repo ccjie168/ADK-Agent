@@ -1152,7 +1152,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         守卫按用户批准翻转为禁止。6 条新用例先红后绿（含真实 wheel 构建）；门禁
         2856/16，`--full` 9 步 ALL PASS。证据
         `docs/evidence/SLICE-347-packaged-vue-dist.txt`。
-      - SLICE-348 设置页纳入通用页面覆盖（micro）：`SettingsView.vue` 加入
+      - SLICE-348 设置页纳入通用页面覆盖（micro，#441）：`SettingsView.vue` 加入
         `tests/test_console_vue_pages.py` 的 `VIEWS`，并新增成员锁定用例；通用页头与
         描述检查从此覆盖设置页。先红后绿；门禁 2857/16，`--full` 9 步 ALL PASS。
 
