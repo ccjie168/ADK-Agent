@@ -82,6 +82,9 @@ def _handler(spec: ConnectorSpec, secrets: SecretProvider, adapter: Any):
         query: dict[str, str] | None = None,
         json_body: Any = None,
     ) -> dict[str, Any]:
+        if spec.oauth is not None:
+            # Fail closed: OAuth token exchange is not wired until SLICE-354.
+            raise ConnectorDenied("oauth_not_wired")
         verb = str(method).upper()
         if verb not in spec.methods:
             raise ConnectorDenied("method_denied")

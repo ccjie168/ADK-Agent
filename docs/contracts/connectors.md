@@ -20,10 +20,50 @@
 | `delegation` | `service` / `controlled-service` / `obo-later` | 委派模式 |
 | `enabled` | bool | 停用的连接器不生成工具 |
 | `operations` | 列表（additive，缺省 `[]`） | OpenAPI 导入产物，见下 |
+| `oauth` | 对象或 null（SLICE-353） | OAuth 声明，与 `auth_ref` 互斥，见下 |
 
 场景实例化会用模板里的连接器声明登记**占位**：`enabled=false`、`tenant=null`、
 `auth_ref` 只取模板里的 `secret://` 引用（模板不含密钥值）。占位在运维
 填好该引用并启用前不生成工具，见 `docs/contracts/scenarios.md`。
+
+### oauth（SLICE-353 新增，ADR-0055）
+
+`http`/`openapi` 连接器可声明 `oauth`，此时必须给出非空 `tenant`（只允许
+`[A-Za-z0-9][A-Za-z0-9._-]{0,127}`，与凭证存储的段规则一致，首字符须字母/数字），
+且不能再有 `auth_ref`；`mcp` 连接器不允许声明。
+
+| 字段 | 必需 | 说明 |
+| --- | --- | --- |
+| `token_url` | 是 | token 端点；https，或回环 host 上的 http；回环仅在 `ADK_ALLOW_LOOPBACK_TOKEN_URL=1` 时可用于 seed 与 token 交换；不得内嵌凭据 |
+| `client_id_ref` | 是 | `secret://...` 引用 |
+| `client_secret_ref` | 是 | `secret://...` 引用 |
+| `grant` | 是 | `client_credentials` 或 `refresh_token` |
+| `scopes` | 否 | 最多 20 项，每项 1..200 字符 |
+| `audience` | 否 | 1..200 字符 |
+
+令牌束 `OAuthTokenBundle`：`access_token`（1..8192）、`refresh_token`（可选，
+1..8192）、`token_type`（默认 `Bearer`，1..32）、`scope`（最多 20 项，每项
+1..200）、`expires_at`（带时区或 null）。三个 token 字段不得含换行；`expires_at`
+为 null 视为立即过期，运行时每次调用都刷新。
+
+令牌束加密存放在凭证存储。凭证 id 为 `oauth.<connector_id>`；当整段
+`oauth.<connector_id>` 不是 `[A-Za-z0-9._-]{1,128}` 内的安全段（例如连接器 id 含
+`+`，或 `oauth.` 前缀后总长超过 128）时，id 取 `oauth.<sha256(connector_id)[:32]>`
+以避免路径拒绝。`secret_ref` 为 `secret://<tenant>/<凭证 id>`，AAD 为
+`adk-connector-oauth:<connector_id>`。
+令牌值不进日志、审计与任何响应；解密失败与 JSON 非法只给固定错误，不保留带明文的
+异常链。被 `credentials disable` 的令牌束读取时按不可用处理（`OAuthTokenError`）。
+
+### 导入令牌束（`connectors oauth seed`）
+
+    adk-agent connectors oauth seed --connector <id> --bundle-file <json> \
+        [--connectors-dir DIR | --registry-url URL] \
+        [--credentials-dir DIR | --credential-db URL]
+
+- `--bundle-file` 是上面的令牌束 JSON；读取后按模型校验，非法即退出 1。
+- 连接器必须存在、声明了 `oauth` 且有 `tenant`；否则退出 1。
+- KEK 由 `ADK_SECRET_KEKS`/Vault 提供；不可用时退出 1。
+- 成功输出 `{"connector", "tenant", "expires_at"}`，不含令牌值；再次运行替换旧束。
 
 ### operations（SLICE-320 新增）
 
@@ -152,3 +192,5 @@ adk-agent connector import-openapi --spec FILE --connector-id ID \
 
 - `tests/test_cli_connectors.py::test_cli_file_flow`
 - `tests/tools/test_connector_tools.py::test_path_denied`
+- `tests/test_connector_oauth.py::test_oauth_block_requires_tenant_and_excludes_auth_ref`
+- `tests/test_connector_oauth.py::test_oauth_token_bundle_round_trips_through_the_credential_store`
