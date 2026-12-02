@@ -180,12 +180,19 @@ def test_tool_spec_rejects_invalid_rate_limits() -> None:
     with pytest.raises(ValueError):
         ToolSpec("echo", handler, max_calls_per_window=0)
     with pytest.raises(ValueError):
+        ToolSpec("echo", handler, max_calls_per_window=-1)
+    with pytest.raises(ValueError):
         ToolSpec("echo", handler, max_calls_per_window=1.5)  # type: ignore[arg-type]
     with pytest.raises(ValueError):
         ToolSpec("echo", handler, max_calls_per_window=True)
     with pytest.raises(ValueError):
         ToolSpec("echo", handler, rate_window_seconds=0)
     with pytest.raises(ValueError):
+        ToolSpec("echo", handler, rate_window_seconds=-1)
+    with pytest.raises(ValueError):
         ToolSpec("echo", handler, rate_window_seconds=float("inf"))
     with pytest.raises(ValueError):
         ToolSpec("echo", handler, rate_window_seconds=float("nan"))
+    with pytest.raises(ValueError):
+        ToolSpec("echo", handler, rate_window_seconds=10**400)  # type: ignore[arg-type]
+    assert ToolSpec("echo", handler, max_calls_per_window=1, rate_window_seconds=0.5)

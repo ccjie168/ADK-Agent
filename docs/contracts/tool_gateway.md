@@ -47,7 +47,7 @@ l4_default_deny`），同一 `tool_id` 取最高风险等级；拒绝仍映射�
 `ToolSpec` 可声明每租户的调用频次上限：
 
 - `max_calls_per_window`：窗口内允许的调用次数，正整数；缺省为 `None`（不限）。
-- `rate_window_seconds`：固定窗口长度，正数，默认 `60`。
+- `rate_window_seconds`：窗口长度（按时间滚动），正有限数，默认 `60`。
 
 `FunctionToolGateway.invoke` 在数据分类、授权决策与审批检查通过后、幂等 claim 之前
 按 `(principal.tenant, tool_id)` 计数；每个工具一份进程内窗口计数（保留窗口内的命中

@@ -31,10 +31,14 @@ class ToolSpec:
         ):
             raise ValueError("max_calls_per_window must be a positive integer")
         window = self.rate_window_seconds
+        try:
+            finite = math.isfinite(window)
+        except (TypeError, OverflowError):
+            finite = False
         if (
             isinstance(window, bool)
             or not isinstance(window, int | float)
-            or not math.isfinite(window)
+            or not finite
             or window <= 0
         ):
             raise ValueError("rate_window_seconds must be a positive finite number")
