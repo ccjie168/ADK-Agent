@@ -102,7 +102,7 @@
 
 | 字段 | 必需 | 说明 |
 | --- | --- | --- |
-| `score` | 是 | 整数 1..5；1 最差、5 最好 |
+| `score` | 是 | JSON 整数 1..5；1 最差、5 最好。`true`、`"3"` 与 `3.0` 都被拒绝 |
 | `comment` | 否 | 0..2000 字符，默认空串 |
 
 - 反馈存储由 `serve-tasks --feedback-dir DIR` 提供；未配置时本端点与导出端点都返回
@@ -110,8 +110,9 @@
 - 任务不存在或属于其它租户：404 `task_not_found`（不泄露任务是否存在）。
 - 任务不是 `COMPLETED`：409 `task_not_completed`。
 - 成功 201 返回反馈记录；同一个任务可以提交多条反馈。
-- 写一条 `feedback.recorded` 审计：`target` 是任务 id，`agent_ref` 是任务使用的版本；
-  只记分数，不记评论原文。
+- 写一条 `feedback.recorded` 审计：`target` 是任务 id，`agent_ref` 是任务使用的版本，
+  `principal` 是提交反馈的调用方；`args_hash` 是分数与评论一起派生的哈希，不记评论
+  原文。
 
 响应 `201`：
 
@@ -141,8 +142,8 @@
 
 - `task.created`、`task.completed`、`task.failed`、`task.cancelled` 四条审计，`target`
   是任务 id，`agent_ref` 是任务使用的版本。
-- `feedback.recorded` 审计：`target` 是任务 id，`agent_ref` 是任务使用的版本；只记
-  分数与评论哈希，不记评论原文。
+- `feedback.recorded` 审计：`target` 是任务 id，`agent_ref` 是任务使用的版本，
+  `principal` 是提交反馈的调用方；只记分数与评论一起派生的哈希，不记评论原文。
 - agent 内部仍写既有的 `agent.run` 审计；工具调用与审批沿用工具网关。
 
 ## 错误码

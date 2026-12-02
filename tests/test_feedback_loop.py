@@ -34,6 +34,11 @@ class FakeProvider:
         return Principal(tenant=credential, subject="user", kind="human")
 
 
+class SubjectProvider:
+    async def resolve(self, credential: str) -> Principal:
+        return Principal(tenant="t1", subject=credential, kind="human")
+
+
 def _client(tmp_path, executor=None, *, oidc=None, sink=None, feedback=True):
     app = build_task_app(
         executor or EchoExecutor(),
@@ -123,13 +128,16 @@ def test_feedback_validates_score_and_comment(tmp_path):
         invalid = [
             _feedback(client, task_id, {"score": 0}),
             _feedback(client, task_id, {"score": 6}),
+            _feedback(client, task_id, {"score": True}),
+            _feedback(client, task_id, {"score": "3"}),
+            _feedback(client, task_id, {"score": 3.0}),
             _feedback(client, task_id, {"score": 5, "comment": "x" * 2001}),
             _feedback(client, task_id, {}),
         ]
         low = _feedback(client, task_id, {"score": 1})
         high = _feedback(client, task_id, {"score": 5, "comment": "x" * 2000})
 
-    assert [response.status_code for response in invalid] == [400, 400, 400, 400]
+    assert [response.status_code for response in invalid] == [400] * len(invalid)
     assert all(response.json() == {"error": "invalid_request"} for response in invalid)
     assert low.status_code == 201
     assert high.status_code == 201
@@ -164,15 +172,21 @@ def test_feedback_list_limit_is_bounded(tmp_path):
 def test_feedback_audit_does_not_record_the_comment(tmp_path):
     sink = ListAuditSink()
     comment = "customer SSN 123-45-6789"
-    with _client(tmp_path, sink=sink) as client:
-        task_id = _completed(client)
-        posted = _feedback(client, task_id, {"score": 3, "comment": comment})
+    alice = {"Authorization": "Bearer alice"}
+    bob = {"Authorization": "Bearer bob"}
+    with _client(tmp_path, oidc=SubjectProvider(), sink=sink) as client:
+        task_id = _completed(client, alice)
+        first = _feedback(client, task_id, {"score": 3, "comment": comment}, bob)
+        second = _feedback(client, task_id, {"score": 1, "comment": comment}, bob)
 
-    assert posted.status_code == 201
-    [event] = [item for item in sink.recent(10) if item.action == "feedback.recorded"]
-    assert event.target == task_id
-    assert event.args_hash
-    dumped = json.dumps(event.model_dump(mode="json"))
+    assert first.status_code == 201
+    assert second.status_code == 201
+    events = [item for item in sink.recent(10) if item.action == "feedback.recorded"]
+    assert len(events) == 2
+    assert all(event.target == task_id for event in events)
+    assert all(event.principal.subject == "bob" for event in events)
+    assert len({event.args_hash for event in events}) == 2
+    dumped = json.dumps([event.model_dump(mode="json") for event in events])
     assert comment not in dumped
     assert "123-45-6789" not in dumped
 
@@ -201,6 +215,12 @@ def test_file_feedback_store_round_trips_and_scopes_tenants(tmp_path):
     assert [item.feedback_id for item in store.list("t1", agent="a")] == ["f1"]
     assert [item.feedback_id for item in store.list("t2")] == ["f3"]
     assert [item.feedback_id for item in store.list("t1", limit=1)] == ["f2"]
+
+    foreign = record("t2", "a", "f4", created=now)
+    (tmp_path / "feedback" / "t1" / "f4.json").write_text(
+        foreign.model_dump_json(), encoding="utf-8"
+    )
+    assert [item.feedback_id for item in store.list("t1")] == ["f2", "f1"]
 
 
 def test_serve_tasks_wires_the_feedback_store(tmp_path, monkeypatch):

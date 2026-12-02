@@ -343,7 +343,7 @@ def build_task_app(
         metrics.inc("adk_tasks_total", {"status": "cancelled"})
         return JSONResponse(_public(record), status_code=200)
 
-    async def _emit_feedback(record: TaskRecord, item: FeedbackRecord) -> None:
+    async def _emit_feedback(record: TaskRecord, item: FeedbackRecord, caller: Principal) -> None:
         if audit is None:
             return
         await audit.emit(
@@ -351,12 +351,12 @@ def build_task_app(
                 event_id=uuid.uuid4().hex,
                 run_id=record.task_id,
                 trace_id=uuid.uuid4().hex,
-                tenant=record.tenant,
-                principal=record.principal,
+                tenant=caller.tenant,
+                principal=caller,
                 agent_ref=dev_agent_ref(record.agent),
                 action="feedback.recorded",
                 target=record.task_id,
-                args_hash=_hash(item.comment),
+                args_hash=_hash(f"{item.score}:{item.comment}"),
                 status="ok",
                 error_code=None,
                 timestamp=_now(),
@@ -399,7 +399,7 @@ def build_task_app(
         except FeedbackError:
             logger.exception("feedback store failed while adding feedback")
             return JSONResponse({"error": "feedback_store_unavailable"}, status_code=503)
-        await _emit_feedback(record, item)
+        await _emit_feedback(record, item, caller)
         return JSONResponse(_public_feedback(item), status_code=201)
 
     @app.get("/v1/feedback")

@@ -15,7 +15,7 @@ class FeedbackError(Exception):
 class FeedbackRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    score: int = Field(ge=1, le=5)
+    score: int = Field(ge=1, le=5, strict=True)
     comment: str = Field(default="", max_length=2000)
 
 

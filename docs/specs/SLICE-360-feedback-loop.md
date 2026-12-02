@@ -40,7 +40,7 @@ FR-015 要求反馈落库并进入评估闭环。任务 API 已提供可定位�
 ## 反例
 
 实现前没有反馈模型、存储与端点：新用例文件在切片前基线 `1fa2dac` 上整体收集失败
-（`ImportError: cannot import name 'FeedbackRequest'`），HTTP 请求返回 404。实现后
+（`ImportError: cannot import name 'FeedbackRecord'`），HTTP 请求返回 404。实现后
 9 条用例全部转绿。契约 `docs/contracts/task_api.md` 先于实现更新。
 
 ## 契约（如涉及对外接口）
@@ -59,7 +59,8 @@ FR-015 要求反馈落库并进入评估闭环。任务 API 已提供可定位�
    不写日志与审计，存储目录由部署方保护。跨租户写入与读取都不可达；分数越界在请求
    校验阶段拒绝。
 5. **失败是否泄露信息**：不存在与跨租户统一 404 `task_not_found`；校验失败只返回
-   `invalid_request`；审计只记任务 id、分数与 `feedback.recorded`，不记评论文本。
+   `invalid_request`；审计只记任务 id、分数与评论一起派生的哈希与
+   `feedback.recorded`，不记评论原文。
 
 ## 证据
 

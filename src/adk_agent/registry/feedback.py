@@ -39,9 +39,13 @@ class FileFeedbackStore:
             return []
         records: list[FeedbackRecord] = []
         for path in directory.glob("*.json"):
+            if not path.is_file():
+                continue
             try:
                 record = FeedbackRecord.model_validate_json(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
+                continue
+            if record.tenant != tenant:
                 continue
             if agent is not None and record.agent != agent:
                 continue
