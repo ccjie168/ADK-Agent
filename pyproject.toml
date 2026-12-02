@@ -53,6 +53,7 @@ packages = ["src/adk_agent"]
 [tool.hatch.build.targets.wheel.force-include]
 "templates/scenarios" = "adk_agent/scenario_templates"
 "web/dist" = "adk_agent/web_dist"
+"examples/connectors" = "adk_agent/connector_examples"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -34,6 +34,89 @@ const error = ref("");
 const denied = computed(() => !auth.hasCapability("connectors.read"));
 const canManage = computed(() => auth.hasCapability("connectors.manage"));
 
+interface ExampleTool {
+  tool_id: string;
+  risk_level: string | null;
+  data_classes: string[];
+  write: boolean;
+  requires_approval: boolean;
+}
+
+interface ConnectorExample {
+  name: string;
+  kind: string;
+  connector_id: string;
+  title: string;
+  description: string;
+  illustrative: boolean;
+  importable: boolean;
+  server: string | null;
+  transport: string | null;
+  risk_level: string | null;
+  tools: ExampleTool[];
+  note: string;
+}
+
+const examples = ref<ConnectorExample[]>([]);
+const preview = ref<ConnectorExample | null>(null);
+const previewTools = ref<ExampleTool[]>([]);
+const previewing = ref("");
+const exampleMessage = ref("");
+
+async function loadExamples() {
+  try {
+    examples.value = await getJson<ConnectorExample[]>("/api/connector-examples");
+  } catch {
+    examples.value = [];
+  }
+}
+
+async function previewExample(example: ConnectorExample) {
+  previewing.value = example.name;
+  exampleMessage.value = "";
+  try {
+    const response = await apiFetch("/api/connectors/import-openapi", {
+      method: "POST",
+      body: JSON.stringify({ example: example.name, dry_run: true }),
+    });
+    if (!response.ok) {
+      exampleMessage.value = `预览失败: ${response.status}`;
+      return;
+    }
+    const body = (await response.json()) as { tools: ExampleTool[] };
+    preview.value = example;
+    previewTools.value = body.tools;
+  } catch {
+    exampleMessage.value = "预览失败: 网络错误";
+  } finally {
+    previewing.value = "";
+  }
+}
+
+async function importExample() {
+  if (preview.value === null) return;
+  try {
+    const response = await apiFetch("/api/connectors/import-openapi", {
+      method: "POST",
+      body: JSON.stringify({ example: preview.value.name }),
+    });
+    if (response.ok) {
+      exampleMessage.value = `已导入 ${preview.value.connector_id}`;
+      preview.value = null;
+      await reload();
+      return;
+    }
+    const codes: Record<string, string> = {
+      connector_conflict: "同名连接器已存在且定义不同",
+      tool_id_conflict: "工具 ID 与其他连接器冲突",
+    };
+    const code = await errorCode(response);
+    exampleMessage.value = `导入失败: ${codes[code] ?? response.status}`;
+  } catch {
+    exampleMessage.value = "导入失败: 网络错误";
+  }
+}
+
 function tenantLabel(connector: ConnectorSpec): string {
   return connector.tenant ?? "global";
 }
@@ -123,6 +206,7 @@ async function disable(connector: ConnectorSpec) {
 onMounted(async () => {
   if (denied.value) return;
   await reload();
+  await loadExamples();
 });
 </script>
 
@@ -168,6 +252,62 @@ onMounted(async () => {
         </table>
       </div>
       <EmptyState v-else description="连接器登记外部 API 的访问方式；用下方表单登记，或运行 adk-agent connectors register。">暂无连接器</EmptyState>
+
+      <h2>内置示例</h2>
+      <p class="muted">
+        示例来自 examples/connectors；OpenAPI 可预览后导入，MCP 记录请按提示用 CLI 登记。
+        标注“示意，非厂商认证”的文档需按官方规格核对后再用于生产。
+      </p>
+      <p v-if="exampleMessage" class="login-msg">{{ exampleMessage }}</p>
+      <div v-if="examples.length > 0" class="capability-grid">
+        <div v-for="example in examples" :key="example.name" class="panel">
+          <strong>{{ example.title }}</strong>
+          <span class="badge">{{ example.kind }}</span>
+          <span v-if="example.illustrative" class="badge muted">示意，非厂商认证</span>
+          <p class="muted">
+            {{ example.connector_id }} · {{ example.tools.length }} 个工具
+            <template v-if="example.transport"> · {{ example.transport }}</template>
+          </p>
+          <p v-if="example.kind === 'mcp'" class="muted">{{ example.note }}</p>
+          <button
+            v-if="example.importable && canManage"
+            class="link"
+            :disabled="previewing === example.name"
+            @click="previewExample(example)"
+          >
+            预览
+          </button>
+        </div>
+      </div>
+      <div v-if="preview !== null">
+        <h3>预览 {{ preview.connector_id }}</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>工具</th>
+                <th>风险</th>
+                <th>数据分级</th>
+                <th>写</th>
+                <th>审批</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="tool in previewTools" :key="tool.tool_id">
+                <td>{{ tool.tool_id }}</td>
+                <td>{{ tool.risk_level }}</td>
+                <td>{{ tool.data_classes.join(", ") }}</td>
+                <td>{{ tool.write ? "yes" : "no" }}</td>
+                <td>{{ tool.requires_approval ? "yes" : "no" }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="row">
+          <button class="primary" @click="importExample">导入</button>
+          <button class="link" @click="preview = null">取消</button>
+        </div>
+      </div>
 
       <template v-if="canManage">
         <h2>注册连接器</h2>

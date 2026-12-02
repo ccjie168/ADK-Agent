@@ -1,5 +1,6 @@
 {
   "openapi": "3.0.3",
+  "x-connector-id": "slack",
   "info": {
     "title": "Slack Web API messages (subset)",
     "version": "1.0.0",

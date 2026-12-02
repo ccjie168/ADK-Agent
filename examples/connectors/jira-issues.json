@@ -1,5 +1,6 @@
 {
   "openapi": "3.0.3",
+  "x-connector-id": "jira",
   "info": {
     "title": "Jira Cloud issues (subset)",
     "version": "1.0.0",

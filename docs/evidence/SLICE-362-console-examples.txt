@@ -1,0 +1,77 @@
+SLICE-362 控制台示例目录与 OpenAPI 导入向导（FR-006 生态）
+
+日期: 2026-12-02
+范围: `docs/contracts/console.md`、`src/adk_agent/connector_examples.py`、
+      `src/adk_agent/console.py`、`pyproject.toml`、`examples/connectors/README.md`、
+      `examples/connectors/*.json`（新增 `x-connector-id`）、
+      `web/src/views/ConnectorsView.vue`、`web/dist/`、
+      `tests/test_console_connector_examples.py`、`tests/test_connector_examples.py`、
+      `tests/test_console_vue_connector_forms.py`、`tests/security/test_authz_matrix.py`、
+      `docs/specs/SLICE-362-console-examples.md`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前没有 `GET /api/connector-examples` 与 `POST /api/connectors/import-openapi`，
+连接器页没有示例区，`pyproject.toml` 没有示例打包规则：新增的目录/导入用例在基线上
+404 或 403，Vue 与打包用例红。实现后新增 11 条用例全部转绿（控制台 8、Vue 2、
+打包 1）。
+
+二、用例
+
+    $ python -m pytest tests/test_console_connector_examples.py -q
+    8 passed
+
+    $ python -m pytest tests/test_console_vue_connector_forms.py -q
+    6 passed
+
+    $ python -m pytest tests/test_connector_examples.py -q
+    23 passed
+
+    $ python -m pytest tests/security/test_authz_matrix.py tests/test_console_connectors.py \
+          tests/test_console_tools.py -q
+    41 passed
+
+- `test_connector_examples_lists_builtin`：目录含 SAP 与 MCP 条目，OpenAPI 带工具与
+  `illustrative`，MCP 不可导入且带传输方式
+- `test_connector_examples_requires_connectors_read`：requester 403
+- `test_import_requires_connectors_manage`：operator 403
+- `test_connector_example_preview_does_not_store`：dry-run 返回工具且存储为空
+- `test_import_connector_example_adds_it`：导入写连接器并审计 `connector.register`
+- `test_import_rejects_unknown_and_mcp_examples`：未知/路径式 404，MCP 400
+- `test_import_conflict_is_reported`：同定义幂等 201，不同定义 409
+- `test_import_base_url_override_is_used`：`base_url` 覆盖生效
+- `test_connectors_view_lists_builtin_examples`、`test_connectors_view_keeps_mcp_examples_read_only`：
+  页面接入目录、dry-run 与导入，MCP 只展示 CLI 提示
+- `test_connector_examples_are_packaged`：wheel 打包 `examples/connectors`
+
+三、实现要点
+
+- `connector_examples.py`：优先读包内 `adk_agent/connector_examples`，回落到仓库
+  `examples/connectors`；OpenAPI 文档用 `x-connector-id` 推导连接器 id，经
+  `import_openapi` 生成工具元数据；MCP 记录经 `ConnectorSpec` 校验后只读展示。
+- `GET /api/connector-examples`：`connectors.read`，不需要连接器存储。
+- `POST /api/connectors/import-openapi`：`connectors.manage`；只接受内置文件名；
+  `dry_run` 不写存储；正式导入复用 `_persist_connector`（注册与审计），支持
+  `tenant`/`base_url` 覆盖与 `credential_unbound` 检查；错误码见契约。
+- 连接器页：新增内置示例卡片、dry-run 预览表与导入按钮；MCP 卡片只显示 CLI 提示。
+  `web/dist` 已重建。
+- 打包：`pyproject.toml` 把 `examples/connectors` 映到 `adk_agent/connector_examples`，
+  安装版控制台也能读到示例。
+- 限制：导入接口只支持内置 OpenAPI 示例，不接受任意上传；MCP UI 表单（transport/
+  command/args）不在本切片，stdio 的本地代码执行入 UI 需要先写 ADR。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2996 passed, 16 skipped

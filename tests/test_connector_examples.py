@@ -180,3 +180,11 @@ def test_imported_connector_binds_auth_ref_after_disable_enable(tmp_path):
 
     assert enabled.enabled is True
     assert enabled.auth_ref == "secret://local/github-token"  # pragma: allowlist secret
+
+
+def test_connector_examples_are_packaged():
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+
+    assert '"examples/connectors" = "adk_agent/connector_examples"' in pyproject.read_text(
+        encoding="utf-8"
+    )

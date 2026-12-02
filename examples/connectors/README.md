@@ -52,6 +52,9 @@ adk-agent connectors register --kind mcp --id mcp-files \
   缺省白名单为空，任何 stdio 服务器都不会运行。
 - `mcp-http.json` 里的 `auth_ref` 只是引用，不含密钥；真实令牌由部署环境注入。
 
+控制台的连接器页会列出这些示例（`GET /api/connector-examples`）：OpenAPI 示例可以
+先预览工具、风险与数据分级，再一键导入；MCP 记录只展示 CLI 登记提示。
+
 ## 导入并绑定凭据
 
 `connectors import-openapi` 只导入文档，**不会**设置 `auth_ref`；导入的连接器默认

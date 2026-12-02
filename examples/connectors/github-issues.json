@@ -1,5 +1,6 @@
 {
   "openapi": "3.0.3",
+  "x-connector-id": "github",
   "info": {
     "title": "GitHub Issues (subset)",
     "version": "1.0.0",
