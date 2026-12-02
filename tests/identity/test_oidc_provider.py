@@ -210,3 +210,23 @@ def test_key_resolution_failure_is_unavailable(rsa_key: Any) -> None:
     token = _token(rsa_key, _claims())
     with pytest.raises(IdentityUnavailable):
         _resolve(_provider(rsa_key, resolver=broken), token)
+
+
+def test_data_classes_claim_populates_principal_attributes(rsa_key: Any) -> None:
+    token = _token(rsa_key, _claims(data_classes=["public", " internal", "public"]))
+    principal = _resolve(_provider(rsa_key), token)
+
+    assert principal.attributes == {"data_classes": "public,internal"}
+
+
+def test_data_classes_claim_accepts_a_comma_string(rsa_key: Any) -> None:
+    token = _token(rsa_key, _claims(data_classes=" public , internal , public "))
+    principal = _resolve(_provider(rsa_key), token)
+
+    assert principal.attributes == {"data_classes": "public,internal"}
+
+
+def test_malformed_data_classes_claim_is_rejected(rsa_key: Any) -> None:
+    token = _token(rsa_key, _claims(data_classes={"public": True}))
+    with pytest.raises(InvalidIdentity):
+        _resolve(_provider(rsa_key), token)

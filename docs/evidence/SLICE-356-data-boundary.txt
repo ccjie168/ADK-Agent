@@ -1,0 +1,79 @@
+SLICE-356 工具执行的数据分类边界（FR-004）
+
+日期: 2026-12-02
+范围: `docs/contracts/tool_gateway.md`、`docs/contracts/oidc_config.schema.json`、
+      `docs/guides/ad-oidc.md`、`src/adk_agent/tools/gateway.py`、
+      `src/adk_agent/identity/oidc.py`、`tests/test_tool_data_boundary.py`、
+      `tests/identity/test_oidc_provider.py`、`docs/specs/SLICE-356-data-boundary.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `FunctionToolGateway.invoke` 不读 `data_classes` 属性：超范围工具照常执行，
+2 条用例（超范围拒绝、大小写严格）红；另 3 条（范围内允许、缺省兼容、无分类允许）
+守护既有行为。验证轮补的 5 条（顺序、HTTP 403、OIDC claim 两条、畸形 claim）相对
+切片前基线 `0ee75f8` 也红——此前 OIDC 把 attributes 固定为空、静态 token 模式又
+直接信任请求体，边界没有可信生产者；相对 `387faac`，只有 3 条 OIDC 用例红（顺序与
+HTTP 403 在 `387faac` 已随实现转绿）。实现后 10 条全部转绿。契约先于实现更新。
+
+二、用例
+
+    $ python -m pytest tests/test_tool_data_boundary.py -q
+    7 passed
+
+    $ python -m pytest tests/test_tool_data_boundary.py tests/identity -q
+    28 passed
+
+    $ python -m pytest tests/test_tool_data_boundary.py tests/tools -q
+    75 passed
+
+- `test_tool_within_the_data_scope_is_allowed`：范围声明覆盖工具分类时允许
+- `test_tool_above_the_data_scope_is_denied`：超范围拒绝，处理器不被调用，审计
+  `data_class_denied`
+- `test_missing_scope_keeps_current_behaviour`：没有 `data_classes` 属性时行为不变
+- `test_tool_without_classes_is_allowed`：工具未声明分类时始终允许
+- `test_scope_attribute_is_parsed_strictly`：空白与重复项被规范化；大小写不匹配视为
+  不在范围内（分类名区分大小写）
+- `test_data_class_denial_runs_before_policy_and_idempotency`：拒绝先于授权决策与
+  幂等 claim，策略与存储都未被调用
+- `test_gateway_service_maps_a_data_class_denial_to_403`：HTTP 网关映射
+  403 `tool_denied`
+- `test_data_classes_claim_populates_principal_attributes`、`test_data_classes_claim_
+  accepts_a_comma_string`、`test_malformed_data_classes_claim_is_rejected`：OIDC
+  把 `data_classes_claim`（数组或逗号字符串）映射进 principal 属性，畸形 claim 拒绝
+
+三、实现要点
+
+- `_caller_data_scope(invocation)`：从 `principal.attributes["data_classes"]` 读取
+  逗号分隔范围，去空白、去重；缺省返回 `None`（不限制）。
+- 在授权决策前检查：工具 `ToolSpec.data_classes` 必须是范围的子集，否则写
+  `error_code=data_class_denied` 的拒绝审计并抛 `ToolDenied`。
+- OIDC 是可信生产者：`OidcConfig.data_classes_claim`（默认 `data_classes`）把 token
+  claim 映射进 principal 属性；畸形 claim 拒绝。静态共享 token 模式下 principal 由
+  调用方在 `ToolGatewayRequest.invocation` 中声明，边界是协作式的（共享 token 本身即
+  信任锚），契约与本节都明确这一点。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2935 passed, 16 skipped
+
+五、限制
+
+- OIDC 模式下范围来自服务端验签后的 `data_classes_claim`；静态共享 token 模式下
+  principal 由调用方在请求体中声明，边界是协作式的（共享 token 即信任锚）。
+- 未声明的调用方不受限，迁移期这是兼容取舍，后续可加"强制模式"开关。
+- 检查只在 `FunctionToolGateway.invoke`：ADK 进程内工具（`ToolGuard`）与
+  `ToolGrant.data_classes` 尚未执行该边界。
+- 只检查工具声明与调用方范围；数据正文的实际分类仍依赖工具实现自报。

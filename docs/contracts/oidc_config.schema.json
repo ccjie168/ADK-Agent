@@ -88,6 +88,12 @@
       ],
       "default": null
     },
+    "data_classes_claim": {
+      "default": "data_classes",
+      "minLength": 1,
+      "title": "Data Classes Claim",
+      "type": "string"
+    },
     "issuer": {
       "minLength": 1,
       "title": "Issuer",

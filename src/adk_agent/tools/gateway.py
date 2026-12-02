@@ -43,6 +43,14 @@ class ToolIdempotencyInProgress(Exception):
     """A concurrent request for the same idempotency key is still running."""
 
 
+def _caller_data_scope(invocation: Invocation) -> frozenset[str] | None:
+    """The caller's declared data classes, or None when it declared none."""
+    raw = invocation.principal.attributes.get("data_classes")
+    if raw is None:
+        return None
+    return frozenset(part.strip() for part in raw.split(",") if part.strip())
+
+
 class FunctionToolGateway:
     def __init__(
         self,
@@ -75,6 +83,19 @@ class FunctionToolGateway:
                 args_hash=args_hash,
             )
             raise ToolDenied(f"tool {request.tool_id!r} is not registered")
+
+        scope = _caller_data_scope(invocation)
+        if scope is not None and not set(spec.data_classes) <= scope:
+            await self._audit(
+                invocation,
+                request,
+                spec=spec,
+                status="denied",
+                error_code="data_class_denied",
+                started=started,
+                args_hash=args_hash,
+            )
+            raise ToolDenied("tool data class exceeds the caller's data scope")
 
         decision = await policy.decide(invocation, "tool.call", request.tool_id)
         if decision.decision != "allow":

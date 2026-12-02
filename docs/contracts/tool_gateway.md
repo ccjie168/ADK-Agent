@@ -24,6 +24,24 @@ l4_default_deny`），同一 `tool_id` 取最高风险等级；拒绝仍映射�
 `async (manifest, tool_id, args, invocation) -> Mapping`：没有 `invocation` 时抛
 `SandboxToolError("tool_principal_unavailable")`；非映射输出包装成 `{"output": ...}`。
 
+## 数据分类边界（SLICE-356）
+
+`FunctionToolGateway.invoke` 在授权决策前检查数据分类：
+
+- 调用方在 `principal.attributes["data_classes"]` 用逗号分隔声明自己的数据范围，
+  允许空白与重复项（去空白、去重）。
+- 工具 `ToolSpec.data_classes` 必须全部落在该范围内，否则拒绝：HTTP 403
+  `tool_denied`，审计 `error_code=data_class_denied`，工具处理器不会被调用；检查在
+  授权决策、幂等 claim 与审批检查之前。
+- 没有 `data_classes` 属性的调用方不做限制（兼容旧 token 与本地文件 Agent）；
+  属性存在但为空字符串时是空范围（只能调用未声明分类的工具）。
+- 工具没有声明分类时始终允许。
+- 生产者：OIDC 模式把 token 的 `data_classes_claim`（默认 `data_classes`，字符串或
+  字符串数组）映射进 principal 属性。静态共享 token 模式下 principal 由调用方在
+  `ToolGatewayRequest.invocation` 中声明，边界是协作式的，不是服务端权威。
+- 覆盖范围：检查只在 `FunctionToolGateway.invoke`；ADK 进程内工具（`ToolGuard`）
+  尚未执行该检查，`ToolGrant.data_classes` 也尚未作为服务端限制生效。
+
 ## 守护用例
 
 - `tests/test_hitl_gate.py::test_l3_tool_requires_approval`
