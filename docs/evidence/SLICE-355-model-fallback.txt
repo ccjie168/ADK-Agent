@@ -1,0 +1,84 @@
+SLICE-355 运行路径模型降级（FR-010）
+
+日期: 2026-12-02
+范围: `docs/contracts/model_routing.md`、`src/adk_agent/models/gateway_llm.py`、
+      `src/adk_agent/console.py`、`tests/test_model_fallback_runtime.py`、
+      `docs/specs/SLICE-355-model-fallback.md`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `GatewayLlm` 没有 `candidates`/`model_alias`/`data_classes` 字段，
+`_wrap_model` 不接收 manifest：5 条用例因 `TypeError`/断言失败而红；1 条“部分输出后
+不降级”在基线即通过（守护既有行为）。验证轮补的 6 条（构建失败审计、单 provider
+原异常、spec 字符串构建、alias 拒绝不回落、子 Agent 隔离、无 alias 策略）在修复前
+也红（其中 1 条守护既有行为）。第二次验证轮再补 1 条“首个候选延迟构建”用例，修复前
+也红。实现后 13 条全部转绿。契约先于实现更新。
+
+二、用例
+
+    $ python -m pytest tests/test_model_fallback_runtime.py -q
+    13 passed
+
+    $ python -m pytest tests/test_model_fallback_runtime.py tests/models tests/test_console.py -q
+    112 passed
+
+- `test_gateway_llm_falls_back_to_the_next_candidate`：首个候选输出前失败，切到下一个
+  并成功；错误审计 `fallback_count=0`，成功审计 `fallback_count=1` 且 `model_alias`
+- `test_gateway_llm_does_not_fall_back_after_partial_output`：已产出部分响应后失败不
+  降级，也不构建下一个候选
+- `test_gateway_llm_denies_an_alias_with_no_admitted_candidate`：无准入候选时
+  `ModelDenied`/`alias_not_allowed`，不构建任何候选
+- `test_gateway_llm_filters_candidates_by_data_class`：`allowed_data_classes` 不匹配的
+  候选被跳过
+- `test_wrap_model_uses_the_manifest_alias`：控制台按 manifest 的
+  `model_policy`/`model_alias`/`data_scopes` 包出多候选 `GatewayLlm`
+- `test_wrap_model_without_manifest_keeps_single_provider`：文件 Agent 保持单 provider
+- `test_gateway_llm_audits_a_candidate_that_cannot_build`：候选构建失败也写 error 审计
+- `test_single_provider_failure_keeps_the_original_error`：单 provider 失败保留原异常
+- `test_wrap_model_builds_later_candidates_with_a_spec_string`：后续候选按
+  `build_model("provider:model")` 构建
+- `test_wrap_model_keeps_alias_mode_when_admission_denies`：alias 准入拒绝时不回落到
+  具体模型，审计 `alias_not_allowed`
+- `test_wrap_model_does_not_share_the_manifest_with_sub_agents`：子 Agent 不继承根
+  manifest
+- `test_wrap_model_without_alias_uses_the_manifest_policy`：无 alias 的 manifest 使用
+  其策略
+- `test_wrap_model_defers_the_first_candidate_build`：首个候选延迟构建，构建失败写
+  error 审计并降级到下一个候选
+
+三、实现要点
+
+- `GatewayLlm` 新增 `model_alias`、`candidates`、`data_classes`、`delegate_factory`；
+  `_attempts()` 用 `resolve_candidates` 解析准入候选（声明 alias 即走 alias 模式，
+  解析失败按拒绝处理），候选在真正尝试时才构建（部分输出后不会构建后续候选）。
+- 候选构建失败写 `model.call`/`error` 审计后继续；单 provider 路径失败原样抛出。
+- 控制台的 `delegate_factory` 是 `lambda provider, model:
+  build_model(f"{provider}:{model}")`，与 `build_model` 的单参签名对齐。
+- 每次尝试单独审计：失败 `status=error` + 该候选的 provider/model + `fallback_count`；
+  成功 `status=ok` + 实际候选 + `fallback_count`；策略拒绝不降级。
+- 候选不能构建时视为该候选失败，继续下一个；全部失败抛 `ModelUnavailable`。
+- 控制台 `_wrap_model(agent, audit, manifest)`：有 manifest 时使用其策略、alias 与
+  `data_scopes`，初始 delegate 是 artifact 自带模型，所有候选（含首个）调用时惰性
+  构建；无 manifest 时保持 `provider_allowlist=[provider]`。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2925 passed, 16 skipped
+
+五、限制
+
+- 只覆盖控制台运行路径；`serve-model-gateway` 的 HTTP 路径原本已有 alias 降级。
+- 流式响应一旦产出部分文本就不再降级，避免拼接两个模型的答案。
+- 每候选的预算（per-tenant budget）仍未接入运行路径，留到后续切片。
