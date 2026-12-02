@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..sandbox.agent import SandboxToolError
-from .client import ToolDenied, ToolGatewayClient, ToolGatewayError
+from .client import ToolDenied, ToolGatewayClient, ToolGatewayError, ToolRateLimited
 
 
 def gateway_executor(client: ToolGatewayClient) -> Any:
@@ -21,6 +21,11 @@ def gateway_executor(client: ToolGatewayClient) -> Any:
             )
         except ToolDenied as exc:
             raise SandboxToolError("tool_denied", str(exc)) from exc
+        except ToolRateLimited as exc:
+            message = "tool gateway rate limit reached"
+            if exc.retry_after is not None:
+                message += f"; retry after {exc.retry_after:g}s"
+            raise SandboxToolError("tool_rate_limited", message) from exc
         except ToolGatewayError as exc:
             raise SandboxToolError("tool_gateway_unavailable", str(exc)) from exc
         return output if isinstance(output, Mapping) else {"output": output}

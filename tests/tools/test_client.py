@@ -8,7 +8,12 @@ import httpx
 import pytest
 
 from adk_agent.core import AgentRef, Invocation, Principal
-from adk_agent.tools.client import ToolDenied, ToolGatewayClient, ToolGatewayError
+from adk_agent.tools.client import (
+    ToolDenied,
+    ToolGatewayClient,
+    ToolGatewayError,
+    ToolRateLimited,
+)
 
 
 def _invocation() -> Invocation:
@@ -83,3 +88,41 @@ def test_missing_token_is_a_gateway_error():
 
     with pytest.raises(ToolGatewayError):
         asyncio.run(client.invoke(_invocation(), "crm.read", {}))
+
+
+def test_rate_limited_maps_to_tool_rate_limited():
+    client = _client(
+        lambda request: httpx.Response(
+            429,
+            json={"error": "tool_rate_limited"},
+            headers={"Retry-After": "3"},
+        )
+    )
+
+    with pytest.raises(ToolRateLimited) as exc:
+        asyncio.run(client.invoke(_invocation(), "crm.read", {}))
+
+    assert exc.value.retry_after == 3.0
+
+
+def test_rate_limited_without_retry_after():
+    client = _client(lambda request: httpx.Response(429, json={"error": "tool_rate_limited"}))
+
+    with pytest.raises(ToolRateLimited) as exc:
+        asyncio.run(client.invoke(_invocation(), "crm.read", {}))
+
+    assert exc.value.retry_after is None
+
+
+@pytest.mark.parametrize("header", ["soon", "-1", "inf", "nan"])
+def test_rate_limited_ignores_invalid_retry_after(header):
+    client = _client(
+        lambda request: httpx.Response(
+            429, json={"error": "tool_rate_limited"}, headers={"Retry-After": header}
+        )
+    )
+
+    with pytest.raises(ToolRateLimited) as exc:
+        asyncio.run(client.invoke(_invocation(), "crm.read", {}))
+
+    assert exc.value.retry_after is None

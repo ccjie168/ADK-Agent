@@ -16,7 +16,11 @@ l4_default_deny`），同一 `tool_id` 取最高风险等级；拒绝仍映射�
 
 - 200：响应是 `ToolResponse`，客户端返回 `output`。
 - 403：抛 `ToolDenied`，执行器映射为 `tool_denied`。
-- 5xx 或非 200：抛 `ToolGatewayError`，执行器映射为 `tool_gateway_unavailable`。
+- 429：抛 `ToolRateLimited`（`ToolGatewayError` 子类），`retry_after` 取 `Retry-After`
+  头的非负有限秒数，缺失或非法（HTTP-date、负数、`inf`、`nan`）为 `None`；执行器映射
+  为 `SandboxToolError("tool_rate_limited")`，消息在已知秒数时附带重试提示。工具级
+  限流与入口限流的 429 都按这个映射处理。
+- 5xx 或其他非 200：抛 `ToolGatewayError`，执行器映射为 `tool_gateway_unavailable`。
 - 连接失败或超时：抛 `ToolGatewayError`，消息不包含地址以外的内部细节。
 - 响应不是合法 `ToolResponse`：抛 `ToolGatewayError`。
 
@@ -71,3 +75,5 @@ l4_default_deny`），同一 `tool_id` 取最高风险等级；拒绝仍映射�
 - `tests/test_hitl_gate.py::test_l3_tool_requires_approval`
 - `tests/tools/test_tool_gateway.py::test_allowed_tool_is_audited`
 - `tests/tools/test_tool_rate_limit.py::test_tool_rate_limit_denies_the_next_call`
+- `tests/tools/test_client.py::test_rate_limited_maps_to_tool_rate_limited`
+- `tests/tools/test_gateway_executor.py::test_executor_maps_rate_limits`
