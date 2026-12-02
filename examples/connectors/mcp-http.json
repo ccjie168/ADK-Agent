@@ -1,6 +1,6 @@
 {
   "connector_id": "mcp-support",
-  "tenant": null,
+  "tenant": "local",
   "kind": "mcp",
   "base_url": "https://mcp.example.internal/mcp",
   "mcp_transport": "http",

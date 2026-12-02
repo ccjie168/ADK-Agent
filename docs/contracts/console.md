@@ -706,14 +706,19 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
       "requires_approval": false
     }
   ],
-  "note": ""
+  "note": "",
+  "fields": null
 }
 ```
 
 - 示例来自仓库 `examples/connectors/`；安装包里是 `adk_agent/connector_examples/`。OpenAPI
   文档的 `x-connector-id` 决定 `connector_id`。
 - `illustrative` 为真表示该文档描述里含 `not a vendor-certified`；MCP 记录恒为真。
-- `importable` 只对 OpenAPI 为真；MCP 条目只展示 `transport`/`risk_level` 与 CLI 提示。
+- `importable` 只对 OpenAPI 为真；MCP 条目展示 `transport`/`risk_level`，控制台放行时
+  可把 `fields` 填入登记表单，否则显示 CLI 提示。
+- `fields` 只对 MCP 示例非空，是可直接填入登记表单的字段：`connector_id`、`tenant`、
+  `mcp_transport`、`base_url`、`mcp_command`、`mcp_args`、`data_classes`、
+  `risk_level`、`auth_ref`。OpenAPI 示例为 `null`。
 - 目录不可读返回 500 `examples_unavailable`。
 
 ## `POST /api/connectors/import-openapi`
@@ -736,6 +741,21 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 - 同 id 同定义重发 201（幂等），不同定义 409 `connector_conflict`，工具 id 与其他
   连接器冲突 409 `tool_id_conflict`。
 - 配置了凭据存储时沿用 `credential_unbound` 检查；内置示例本身没有 `auth_ref`。
+
+## `GET /api/connectors/mcp-config`
+
+返回控制台对 MCP 登记的放行状态。需要 `connectors.manage`，缺少返回 403 `forbidden`。
+
+```json
+{"stdio_enabled": true, "allowed_commands": ["npx"], "risk_floor": "L3"}
+```
+
+- `stdio_enabled` 对应控制台启动参数 `--allow-mcp-stdio`，默认 `false`。
+- `allowed_commands` 是 `--mcp-allow-command` 的去重排序列表；空列表表示一个命令都不放行。
+- `risk_floor` 固定 `L3`，是 stdio 连接器可接受的最低风险。
+- 不依赖连接器存储；未配置存储也返回 200。
+- 表单只在 `stdio_enabled` 为真且命令在 `allowed_commands` 中时允许提交 stdio；服务端
+  仍独立校验，不依赖表单。
 
 ## `GET /api/connectors?tenant=<name>` -> `[ConnectorSpec]`
 
@@ -769,6 +789,34 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 - 成功 201，写 `connector.register` 审计，`target` 是 `<tenant>/<id>` 或 `global/<id>`。
 - 配置了凭据存储时，`auth_ref` 是两段租户引用且没有同租户启用绑定时 400 `credential_unbound`；全局连接器不得使用两段租户引用，同样返回 400 `credential_unbound`。
 - 未配置存储 404 `connectors_not_configured`；存储不可达 503 `connector_store_unavailable`。
+
+MCP 登记也用这个端点，请求体是 `ConnectorSpec` 加一个可选信封字段 `confirm_stdio`：
+
+```json
+{
+  "connector_id": "mcp-files",
+  "tenant": "local",
+  "kind": "mcp",
+  "base_url": "stdio://files",
+  "mcp_transport": "stdio",
+  "mcp_command": "npx",
+  "mcp_args": ["-y", "@modelcontextprotocol/server-filesystem", "/srv/adk-data"],
+  "data_classes": ["confidential"],
+  "risk_level": "L3",
+  "confirm_stdio": true
+}
+```
+
+- `confirm_stdio` 必须是布尔；非布尔 400 `invalid_request`。
+- `kind="mcp"` 且 `mcp_transport="stdio"` 时，在 `ConnectorSpec` 校验后按顺序检查：
+  - 控制台未开 `--allow-mcp-stdio`：403 `mcp_stdio_disabled`；
+  - `mcp_command` 不在 `--mcp-allow-command`：403 `mcp_command_not_allowed`；
+  - `risk_level` 不是 `L3`/`L4`（含缺省）：400 `mcp_stdio_risk_floor`；
+  - `confirm_stdio` 不是 `true`：400 `confirmation_required`。
+- HTTP MCP（`mcp_transport="http"`）不需要 `confirm_stdio`，凭据绑定检查与 HTTP 连接器相同。
+- `kind="mcp"` 但没有 `mcp_transport` 的惰性标签记录保持旧行为，不受 stdio 策略影响。
+- 登记只写记录，不启动 MCP 服务器、不调用 `list_tools`；`POST /api/connectors/{id}/check`
+  的行为不变。
 
 ## `POST /api/connectors/{connector_id}/disable` -> `ConnectorSpec`
 
@@ -844,7 +892,11 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 `POST /api/connector-requests/{request_id}/decide` -> `ConnectorRequest`：需要 `connectors.manage` 能力（仅 admin），缺少返回 403 `forbidden`，先于请求体解析。请求 `{approved, reason}`。
 
 - 拒绝把状态改为 denied，不写连接器存储，写 `connector.request.decide` 审计，状态 `denied`。
-- 批准先查凭据绑定，未绑定 400 `credential_unbound`；再登记连接器，冲突 409 `connector_conflict`；登记成功后标记 approved，写 `registered_connector`，并写 `connector.register` 与 `connector.request.decide` 审计。
+- 批准先执行 stdio 白名单检查（见下条），再查凭据绑定，未绑定 400 `credential_unbound`；然后登记连接器，冲突 409 `connector_conflict`；登记成功后标记 approved，写 `registered_connector`，并写 `connector.register` 与 `connector.request.decide` 审计。
+- 请求的 spec 是 stdio MCP 时，执行与 `POST /api/connectors` 相同的白名单与风险下限
+  检查（不需要 `confirm_stdio`，批准动作本身是确认）。未开 `--allow-mcp-stdio` 返回
+  403 `mcp_stdio_disabled`，命令未放行返回 403 `mcp_command_not_allowed`，风险低于 L3
+  返回 400 `mcp_stdio_risk_floor`；失败时申请保持 `pending`，不写连接器。
 - 不存在 404 `connector_request_not_found`；已决定 409 `connector_request_already_decided`。
 
 ## `GET /api/peers?tenant=<name>` -> `[{"peer": PeerIdentity, "grants": [PeerGrant]}]`
@@ -1057,3 +1109,7 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 - `tests/security/test_authz_matrix.py::test_every_api_route_is_classified`
 - `tests/test_console_connector_examples.py::test_connector_examples_lists_builtin`
 - `tests/test_console_connector_examples.py::test_import_connector_example_adds_it`
+- `tests/test_console_mcp_registration.py::test_register_stdio_mcp_with_flags`
+- `tests/test_console_mcp_registration.py::test_register_stdio_mcp_requires_the_flag`
+- `tests/test_console_mcp_registration.py::test_approving_stdio_request_requires_the_flag`
+- `tests/test_console_vue_connector_forms.py::test_connectors_view_registers_mcp_with_confirmation`

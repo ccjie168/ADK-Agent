@@ -32,6 +32,7 @@ MCP 走自己的开放标准，不使用 OpenAPI 文档。`mcp-http.json` 与 `m
 ```bash
 # HTTP MCP：base_url 是服务器地址，auth_ref 作为 Bearer 头发送
 adk-agent connectors register --kind mcp --id mcp-support \
+  --tenant local \
   --base-url https://mcp.example.internal/mcp \
   --mcp-transport http --data-classes internal --risk-level L2 \
   --auth-ref secret://local/mcp-support-token \
@@ -53,7 +54,17 @@ adk-agent connectors register --kind mcp --id mcp-files \
 - `mcp-http.json` 里的 `auth_ref` 只是引用，不含密钥；真实令牌由部署环境注入。
 
 控制台的连接器页会列出这些示例（`GET /api/connector-examples`）：OpenAPI 示例可以
-先预览工具、风险与数据分级，再一键导入；MCP 记录只展示 CLI 登记提示。
+先预览工具、风险与数据分级，再一键导入；MCP 示例可以把字段填入登记表单（ADR-0056）。
+控制台登记 stdio 需要启动参数双重放行，且表单固定 L3 并要求显式确认：
+
+```bash
+adk-agent console --agents examples/minimal/agent.py \
+  --connectors-dir data/connectors \
+  --allow-mcp-stdio --mcp-allow-command npx
+```
+
+`--mcp-allow-command` 只放行登记；真正启动 stdio 服务器仍由
+`serve-tool-gateway --mcp-allow-command npx` 决定。HTTP MCP 不需要这两个参数。
 
 ## 导入并绑定凭据
 

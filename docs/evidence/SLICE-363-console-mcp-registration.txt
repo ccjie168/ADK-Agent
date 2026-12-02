@@ -1,0 +1,112 @@
+SLICE-363 控制台登记 MCP 连接器（ADR-0056）
+
+日期: 2026-12-03
+范围: `docs/contracts/console.md`、`docs/contracts/cli.md`、
+      `docs/contracts/connectors.md`、`docs/decisions/ADR-0056-mcp-ui-registration.md`、
+      `examples/connectors/README.md`、`examples/connectors/mcp-http.json`、
+      `src/adk_agent/console.py`、`src/adk_agent/cli.py`、
+      `src/adk_agent/connector_examples.py`、`web/src/views/ConnectorsView.vue`、
+      `web/dist/`、`tests/test_console_mcp_registration.py`、
+      `tests/test_console_vue_connector_forms.py`、`tests/test_cli_connectors.py`、
+      `tests/security/test_authz_matrix.py`、`docs/specs/SLICE-363-console-mcp-registration.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前没有 `GET /api/connectors/mcp-config`，`POST /api/connectors` 不认识
+`confirm_stdio`，`build_console_app` 没有 stdio 参数，连接器页没有 MCP 表单，
+`mcp-http.json` 仍是“全局连接器 + 两段引用”。新增 16 条用例在基线上 16 红
+（控制台 13、Vue 2、CLI 帮助 1）；旧 Vue 用例 6 条保持绿。实现后 16 条全部转绿，
+旧用例未改断言。
+
+    $ python -m pytest tests/test_console_mcp_registration.py \
+          tests/test_console_vue_connector_forms.py \
+          tests/test_cli_connectors.py::test_console_help_lists_mcp_stdio_flags -q
+    16 failed, 6 passed in 5.49s
+
+二、用例
+
+    $ python -m pytest tests/test_console_mcp_registration.py -q
+    13 passed
+
+    $ python -m pytest tests/test_console_vue_connector_forms.py -q
+    8 passed
+
+    $ python -m pytest tests/test_cli_connectors.py -q
+    10 passed
+
+    $ python -m pytest tests/security/test_authz_matrix.py -q
+    6 passed
+
+- `test_mcp_config_reports_stdio_disabled_by_default`：默认 `stdio_enabled=false`、
+  命令列表为空、风险下限 L3
+- `test_mcp_config_requires_connectors_manage`：operator 403 `forbidden`
+- `test_mcp_config_reports_allowed_commands`：命令去重排序后返回
+- `test_register_http_mcp_from_console`：HTTP MCP 201、列表可见、审计
+  `local/mcp-support`
+- `test_register_stdio_mcp_requires_the_flag`：只给命令不给开关 403
+  `mcp_stdio_disabled`
+- `test_register_stdio_mcp_requires_an_allowed_command`：开关打开但命令不在列表 403
+  `mcp_command_not_allowed`
+- `test_register_stdio_mcp_requires_l3`：L2 与缺省风险都 400 `mcp_stdio_risk_floor`
+- `test_register_stdio_mcp_requires_confirmation`：缺 `confirm_stdio`/false 400
+  `confirmation_required`，字符串 400 `invalid_request`
+- `test_register_stdio_mcp_with_flags`：双放行 + L3 + 确认后 201，审计
+  `local/mcp-files`
+- `test_approving_stdio_request_requires_the_flag`：批准路径未开开关 403，申请仍
+  `pending`
+- `test_approving_stdio_request_with_flags_registers_it`：批准路径放行后登记成功
+- `test_connector_examples_expose_mcp_form_fields`：MCP 示例返回 `fields`，OpenAPI
+  为 `null`
+- `test_mcp_http_example_uses_matching_tenant`：`mcp-http.json` 的租户与两段引用一致
+- `test_connectors_view_registers_mcp_with_confirmation`：页面探测 `mcp-config`，含
+  transport/command/args、确认文案与服务端错误码
+- `test_connectors_view_prefills_mcp_examples`：示例卡片可填表
+- `test_console_help_lists_mcp_stdio_flags`：`console --help` 列出两个参数
+
+三、实现要点
+
+- `GET /api/connectors/mcp-config`：`connectors.manage`，返回
+  `{stdio_enabled, allowed_commands, risk_floor}`；不依赖连接器存储。
+- `POST /api/connectors`：先弹出 `confirm_stdio`（必须是布尔），再按 `ConnectorSpec`
+  校验。stdio 依次检查开关、命令白名单、风险 L3/L4、确认；HTTP MCP 只走原有凭据绑定
+  检查；无 transport 的惰性标签记录保持旧行为。登记仍只写记录，不启动 MCP 进程。
+- 连接器申请批准路径复用同一检查，避免“申请后批准”绕过白名单；失败时申请保持
+  `pending`。
+- `console` 新增 `--allow-mcp-stdio` 与可重复的 `--mcp-allow-command`，只影响登记；
+  `serve-tool-gateway` 的执行白名单不变。
+- `ConnectorExample.public()` 为 MCP 示例增加 `fields`；页面可一键填表。stdio 示例只有
+  在开关打开且命令被放行时才可填表，否则保留 CLI 提示。
+- 连接器页新增 MCP 表单：HTTP 可选 L1–L4（缺省 L2），stdio 固定 L3、展示将执行的命令
+  与参数、必须勾选确认；开关关闭时命令与确认只读，提交按钮禁用。`web/dist` 已重建。
+- `mcp-http.json` 与 README 的 HTTP 命令改为 `tenant=local`，与
+  `secret://local/mcp-support-token` 一致。
+- ADR-0056 状态改为 Accepted（用户 2026-12-03 确认）。
+
+四、负向验证
+
+- 未开 `--allow-mcp-stdio`：403 `mcp_stdio_disabled`，即使命令在列表且已确认。
+- 命令不在 `--mcp-allow-command`：403 `mcp_command_not_allowed`。
+- stdio 风险 L2 或未声明：400 `mcp_stdio_risk_floor`。
+- 缺少确认或为 false：400 `confirmation_required`；非布尔：400 `invalid_request`。
+- 批准 stdio 申请时未开开关：403，申请保持 `pending`，连接器存储为空。
+- `connectors.manage` 之外读取 `mcp-config`：403 `forbidden`。
+- `authz` 矩阵新增路由分类，匿名请求仍 401。
+
+五、门禁
+
+首次 `--fast` 仅两处 `ruff format` 未整理失败，格式化后 `--full` 通过（未改语义）。
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 3015 passed, 16 skipped

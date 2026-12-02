@@ -61,3 +61,25 @@ def test_connectors_view_keeps_mcp_examples_read_only():
 
     assert "example.kind === 'mcp'" in src
     assert "MCP 记录请按提示用 CLI 登记" in src
+
+
+def test_connectors_view_registers_mcp_with_confirmation():
+    src = _read("src", "views", "ConnectorsView.vue")
+
+    assert "/api/connectors/mcp-config" in src
+    assert "connectors.manage" in src
+    assert "mcp_transport" in src
+    assert "mcp_command" in src
+    assert "mcp_args" in src
+    assert "confirm_stdio" in src
+    assert "--allow-mcp-stdio" in src
+    assert "--mcp-allow-command" in src
+    assert "这会在工具网关启动时执行本地代码" in src
+    assert 'v-model="mcpConfirmed"' in src
+
+
+def test_connectors_view_prefills_mcp_examples():
+    src = _read("src", "views", "ConnectorsView.vue")
+
+    assert "example.fields" in src
+    assert "填入表单" in src

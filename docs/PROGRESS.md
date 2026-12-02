@@ -1,14 +1,14 @@
 # 项目进度登记
 
-更新日期: 2026-12-02
-分支: docs/adr-0056-mcp-ui（master 已含 SLICE-362）
-最新提交: `715f2d8` feat: show connector examples in the console and import OpenAPI ones (SLICE-362) (#456)
-状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）。
+更新日期: 2026-12-03
+分支: feat/slice-363-console-mcp-registration（master 已含 ADR-0056）
+最新提交: `2c1b1cc` docs: propose console MCP registration with a stdio allowlist (ADR-0056) (#457)
+状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现。
 
 ## 本次暂停交接
 
-- 代码在 `master`，`715f2d8`。SLICE-113 到 362 已合并；ADR-0050 到 ADR-0055 全部交付；全量验收 14/14；ADR-0056（控制台 MCP 登记）处于 Proposed，等待确认后进入实现。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: `--full` 9 步全 PASS，2999 passed, 16 skipped（SLICE-362，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
+- 代码在 `master`，`2c1b1cc`。SLICE-113 到 363 已合并或在本分支待合并；ADR-0050 到 ADR-0056 全部确认；全量验收 14/14。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
+- 最近门禁: `--full` 9 步全 PASS，3015 passed, 16 skipped（SLICE-363，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-12-01 在 `9877cfe`（ADR-0053/0054 与 SLICE-346 之后）跑出 14/14 PASS（`docs/evidence/prove-2026-12-01.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-30.txt`、`prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 - 治理规则已改为切片级自动：spec 到合并不再逐次确认，合并前必须有独立只读验证代理。
@@ -1240,6 +1240,13 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         内置示例区；`POST /api/connectors/import-openapi` 支持 dry-run 预览与导入
         （仅内置 OpenAPI 文件，能力门控，写 `connector.register` 审计）；示例随
         wheel 分发。MCP 卡片只展示 CLI 提示，stdio UI 表单等待 ADR。新增 14 条用例。
+      - SLICE-363 控制台登记 MCP 连接器（full，ADR-0056/FR-006 生态）：
+        `GET /api/connectors/mcp-config` 暴露 stdio 放行状态；`POST /api/connectors`
+        增加 `confirm_stdio` 信封字段与 stdio 双重放行（`--allow-mcp-stdio` +
+        `--mcp-allow-command`）、L3 风险下限；连接器申请批准路径复用同一检查；MCP 示例
+        返回可填表的 `fields`，连接器页新增 MCP 表单与确认勾选；`mcp-http` 示例租户与
+        两段引用对齐。新增 16 条用例。门禁 3015/16，`--full` 9 步 ALL PASS。证据
+        `docs/evidence/SLICE-363-console-mcp-registration.txt`。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由
@@ -1258,11 +1265,11 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     401 仅对 GET/HEAD 重试；浏览器授权码与按用户令牌不在 v1。用户同时接受三项风险：
     平台首次持有 refresh token、OAuth 连接器先单副本、`token_url` 由管理员指定且无
     现成 egress allowlist 兜底。实现由 SLICE-353（声明与令牌束）起。
-20. ADR-0056（控制台登记 MCP 连接器，含 stdio 白名单）2026-12-02 提出 Proposed
-    （`docs/decisions/ADR-0056-mcp-ui-registration.md`）：控制台新增 MCP 表单；HTTP
-    MCP 与 CLI 同级；stdio 需要控制台启动参数 `--allow-mcp-stdio` 与
+20. ADR-0056（控制台登记 MCP 连接器，含 stdio 白名单）2026-12-02 提出，2026-12-03
+    用户确认 Accepted（`docs/decisions/ADR-0056-mcp-ui-registration.md`）：控制台新增
+    MCP 表单；HTTP MCP 与 CLI 同级；stdio 需要控制台启动参数 `--allow-mcp-stdio` 与
     `--mcp-allow-command` 双重放行，表单固定 L3 并要求显式确认；只登记不执行，工具
-    仍在工具网关启动时发现。等待用户确认后才能进入实现。
+    仍在工具网关启动时发现。实现由 SLICE-363 交付；批准路径同样执行白名单检查。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
