@@ -22,6 +22,13 @@ token 与本地文件 Agent）。
 - [x] 工具未声明分类时始终允许 -> `test_tool_without_classes_is_allowed`
 - [x] 范围属性的空白与重复项被规范化，大小写不匹配视为越界 ->
   `test_scope_attribute_is_parsed_strictly`
+- [x] 拒绝先于授权决策与幂等 claim ->
+  `test_data_class_denial_runs_before_policy_and_idempotency`
+- [x] HTTP 网关把拒绝映射为 403 `tool_denied` ->
+  `test_gateway_service_maps_a_data_class_denial_to_403`
+- [x] OIDC `data_classes` claim 映射进 principal 属性 ->
+  `test_data_classes_claim_populates_principal_attributes`
+- [x] 畸形 claim 被拒绝 -> `test_malformed_data_classes_claim_is_rejected`
 - [x] `--full` 门禁通过
 
 ## 反例

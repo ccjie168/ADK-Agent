@@ -98,3 +98,92 @@ def test_scope_attribute_is_parsed_strictly():
     gateway2, _sink2, _calls2 = _gateway("internal")
     with pytest.raises(ToolDenied):
         _call(gateway2, _invocation({"data_classes": "PUBLIC,INTERNAL"}))
+
+
+class _RecordingPolicy:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def decide(self, invocation, action, resource):
+        self.calls += 1
+        return PolicyDecision(decision="allow", reason="allowed", policy_version="v1")
+
+
+class _RecordingStore:
+    def __init__(self) -> None:
+        self.claims = 0
+
+    async def claim(self, record):
+        self.claims += 1
+        raise AssertionError("idempotency claim must not run after a data-class denial")
+
+    async def release(self, tenant, tool_id, key):
+        raise AssertionError("unexpected release")
+
+    async def finish(self, *args, **kwargs):
+        raise AssertionError("unexpected finish")
+
+
+def test_data_class_denial_runs_before_policy_and_idempotency():
+    def handler(**kwargs):
+        raise AssertionError("handler must not run")
+
+    gateway = FunctionToolGateway(
+        FunctionRegistry(
+            [
+                ToolSpec(
+                    tool_id="crm.write",
+                    handler=handler,
+                    data_classes=("confidential",),
+                    write=True,
+                    risk_level="L3",
+                )
+            ]
+        ),
+        idempotency=_RecordingStore(),
+    )
+    policy = _RecordingPolicy()
+
+    with pytest.raises(ToolDenied):
+        asyncio.run(
+            gateway.invoke(
+                _invocation({"data_classes": "public"}),
+                ToolRequest(tool_id="crm.write", idempotency_key="k1"),
+                policy,
+            )
+        )
+
+    assert policy.calls == 0
+    assert gateway.idempotency.claims == 0
+
+
+def test_gateway_service_maps_a_data_class_denial_to_403():
+    from fastapi.testclient import TestClient
+
+    from adk_agent.core import ToolGatewayRequest, ToolGrant
+    from adk_agent.tools.service import build_tool_gateway_app
+
+    def handler(**kwargs):
+        raise AssertionError("handler must not run")
+
+    gateway = FunctionToolGateway(
+        FunctionRegistry(
+            [ToolSpec(tool_id="crm.read", handler=handler, data_classes=("confidential",))]
+        )
+    )
+    app = build_tool_gateway_app(gateway, auth_token="secret", trust_caller_policy=True)
+    payload = ToolGatewayRequest(
+        invocation=_invocation({"data_classes": "public"}),
+        request=ToolRequest(tool_id="crm.read"),
+        grants=[ToolGrant(tool_id="crm.read")],
+    ).model_dump(mode="json")
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/invoke",
+            json=payload,
+            headers={"Authorization": "Bearer secret"},
+        )
+
+    assert response.status_code == 403
+    assert response.json() == {"error": "tool_denied"}

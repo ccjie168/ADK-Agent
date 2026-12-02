@@ -82,6 +82,7 @@ class OidcConfig(BaseModel):
     tenant_claim: str = Field(default="tenant", min_length=1)
     roles_claim: str = Field(default="roles", min_length=1)
     kind_claim: str = Field(default="kind", min_length=1)
+    data_classes_claim: str = Field(default="data_classes", min_length=1)
     browser: OidcBrowserConfig | None = None
 
     @field_validator("algorithms")
@@ -138,12 +139,23 @@ def _to_principal(config: OidcConfig, claims: dict[str, Any]) -> Principal:
     if not _is_kind(kind):
         raise InvalidIdentity(INVALID_CLAIMS)
 
+    attributes: dict[str, str] = {}
+    raw_classes = claims.get(config.data_classes_claim)
+    if raw_classes is not None:
+        if isinstance(raw_classes, str):
+            values = [part.strip() for part in raw_classes.split(",") if part.strip()]
+        elif isinstance(raw_classes, list) and all(_is_text(item) for item in raw_classes):
+            values = [item for item in raw_classes if item]
+        else:
+            raise InvalidIdentity(INVALID_CLAIMS)
+        attributes["data_classes"] = ",".join(dict.fromkeys(values))
+
     return Principal(
         tenant=tenant,
         subject=subject,
         kind=kind,
         roles=list(roles),
-        attributes={},
+        attributes=attributes,
     )
 
 

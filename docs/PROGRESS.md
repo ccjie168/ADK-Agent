@@ -8,7 +8,7 @@
 ## 本次暂停交接
 
 - 代码在 `master`，`0ee75f8`。SLICE-113 到 355 已合并；ADR-0050 到 ADR-0055 全部交付；全量验收 14/14；SLICE-356（数据分类边界，FR-004）正在收尾。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: `--full` 9 步全 PASS，2930 passed, 16 skipped（SLICE-356，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
+- 最近门禁: `--full` 9 步全 PASS，2935 passed, 16 skipped（SLICE-356，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-12-01 在 `9877cfe`（ADR-0053/0054 与 SLICE-346 之后）跑出 14/14 PASS（`docs/evidence/prove-2026-12-01.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-30.txt`、`prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 - 治理规则已改为切片级自动：spec 到合并不再逐次确认，合并前必须有独立只读验证代理。
@@ -1204,8 +1204,10 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `docs/evidence/SLICE-355-model-fallback.txt`。
       - SLICE-356 工具执行的数据分类边界（full，FR-004）：`FunctionToolGateway` 在
         授权决策前按 `principal.attributes["data_classes"]` 检查工具声明的分类，超出
-        范围拒绝并审计 `data_class_denied`；缺省范围保持旧行为。5 条新用例
-        （2 红 + 3 守护）；门禁 2930/16，`--full` 9 步 ALL PASS。证据
+        范围拒绝并审计 `data_class_denied`；缺省范围保持旧行为。OIDC 新增
+        `data_classes_claim` 把 token claim 映射进 principal 属性（静态 token 模式为
+        协作式边界）。10 条新用例（首轮 2 红 + 3 守护，验证轮补 5 条）；门禁
+        2935/16，`--full` 9 步 ALL PASS。证据
         `docs/evidence/SLICE-356-data-boundary.txt`。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
