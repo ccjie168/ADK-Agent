@@ -254,3 +254,36 @@ def test_connector_enable_requires_secret_reference(tmp_path):
 
     stored = asyncio.run(store.get("crm"))
     assert stored is not None and stored.enabled is False
+
+
+def test_register_mcp_connector_with_risk_level(tmp_path, capsys):
+    cli.main(
+        [
+            "connectors",
+            "register",
+            "--connectors-dir",
+            str(tmp_path / "connectors"),
+            "--id",
+            "mcp-files",
+            "--kind",
+            "mcp",
+            "--base-url",
+            "stdio://files",
+            "--mcp-transport",
+            "stdio",
+            "--mcp-command",
+            "npx",
+            "--mcp-args=-y,@modelcontextprotocol/server-filesystem,/srv/adk-data",
+            "--data-classes",
+            "confidential",
+            "--risk-level",
+            "L3",
+        ]
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["kind"] == "mcp"
+    assert payload["mcp_transport"] == "stdio"
+    assert payload["mcp_command"] == "npx"
+    assert payload["risk_level"] == "L3"
+    assert payload["data_classes"] == ["confidential"]

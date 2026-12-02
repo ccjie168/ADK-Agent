@@ -1,0 +1,58 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "MES work orders (illustrative)",
+    "version": "1.0.0",
+    "description": "Illustrative ISA-95-style REST subset, not a vendor-certified MES specification. Real MES products often expose OPC UA or B2MML instead; confirm the interface against the vendor documentation before production use."
+  },
+  "servers": [
+    {
+      "url": "https://mes.example.internal/api/isa95"
+    }
+  ],
+  "paths": {
+    "/workOrders": {
+      "get": {
+        "operationId": "listWorkOrders",
+        "summary": "List work orders",
+        "x-risk-level": "L2",
+        "x-data-classes": ["internal"],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/workOrders/{workOrderId}": {
+      "get": {
+        "operationId": "getWorkOrder",
+        "summary": "Read one work order",
+        "x-risk-level": "L2",
+        "x-data-classes": ["internal"],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string"}
+          }
+        ],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/workOrders/{workOrderId}/report": {
+      "post": {
+        "operationId": "reportProduction",
+        "summary": "Report production against a work order",
+        "x-risk-level": "L3",
+        "x-data-classes": ["internal"],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string"}
+          }
+        ],
+        "responses": {"200": {"description": "OK"}}
+      }
+    }
+  }
+}

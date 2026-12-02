@@ -1,0 +1,12 @@
+{
+  "connector_id": "mcp-files",
+  "tenant": null,
+  "kind": "mcp",
+  "base_url": "stdio://files",
+  "mcp_transport": "stdio",
+  "mcp_command": "npx",
+  "mcp_args": ["-y", "@modelcontextprotocol/server-filesystem", "/srv/adk-data"],
+  "data_classes": ["confidential"],
+  "risk_level": "L3",
+  "enabled": true
+}

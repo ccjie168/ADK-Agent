@@ -1,0 +1,11 @@
+{
+  "connector_id": "mcp-support",
+  "tenant": null,
+  "kind": "mcp",
+  "base_url": "https://mcp.example.internal/mcp",
+  "mcp_transport": "http",
+  "auth_ref": "secret://local/mcp-support-token",
+  "data_classes": ["internal"],
+  "risk_level": "L2",
+  "enabled": true
+}

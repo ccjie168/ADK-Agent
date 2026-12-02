@@ -1,0 +1,63 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "SAP Purchase Orders (illustrative)",
+    "version": "1.0.0",
+    "description": "Illustrative OData-style subset, not a vendor-certified SAP specification. Confirm paths, fields and risk levels against SAP Business Accelerator Hub before production use."
+  },
+  "servers": [
+    {
+      "url": "https://sap.example.internal/sap/opu/odata/sap/API_PURCHASEORDER_PROCESS_SRV"
+    }
+  ],
+  "paths": {
+    "/A_PurchaseOrder": {
+      "get": {
+        "operationId": "listPurchaseOrders",
+        "summary": "List purchase orders",
+        "x-risk-level": "L2",
+        "x-data-classes": ["internal"],
+        "responses": {"200": {"description": "OK"}}
+      },
+      "post": {
+        "operationId": "createPurchaseOrder",
+        "summary": "Create a purchase order",
+        "x-risk-level": "L3",
+        "x-data-classes": ["confidential"],
+        "responses": {"201": {"description": "Created"}}
+      }
+    },
+    "/A_PurchaseOrder/{PurchaseOrder}": {
+      "get": {
+        "operationId": "getPurchaseOrder",
+        "summary": "Read one purchase order",
+        "x-risk-level": "L2",
+        "x-data-classes": ["internal"],
+        "parameters": [
+          {
+            "name": "PurchaseOrder",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string"}
+          }
+        ],
+        "responses": {"200": {"description": "OK"}}
+      },
+      "patch": {
+        "operationId": "updatePurchaseOrder",
+        "summary": "Update a purchase order",
+        "x-risk-level": "L3",
+        "x-data-classes": ["confidential"],
+        "parameters": [
+          {
+            "name": "PurchaseOrder",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string"}
+          }
+        ],
+        "responses": {"200": {"description": "OK"}}
+      }
+    }
+  }
+}
