@@ -96,10 +96,54 @@
 响应 `200` 返回更新后的任务。`CREATED` 立即转 `CANCELLED`；`RUNNING` 请求取消，
 执行器在下一个检查点停止并转 `CANCELLED`。终态返回 `409 task_terminal`。
 
+## POST /v1/tasks/{task_id}/feedback
+
+请求体：
+
+| 字段 | 必需 | 说明 |
+| --- | --- | --- |
+| `score` | 是 | JSON 整数 1..5；1 最差、5 最好。`true`、`"3"` 与 `3.0` 都被拒绝 |
+| `comment` | 否 | 0..2000 字符，默认空串 |
+
+- 反馈存储由 `serve-tasks --feedback-dir DIR` 提供；未配置时本端点与导出端点都返回
+  404 `feedback_not_configured`。
+- 任务不存在或属于其它租户：404 `task_not_found`（不泄露任务是否存在）。
+- 任务不是 `COMPLETED`：409 `task_not_completed`。
+- 成功 201 返回反馈记录；同一个任务可以提交多条反馈。
+- 写一条 `feedback.recorded` 审计：`target` 是任务 id，`agent_ref` 是任务使用的版本，
+  `principal` 是提交反馈的调用方；`args_hash` 是分数与评论一起派生的哈希，不记评论
+  原文。
+
+响应 `201`：
+
+```json
+{
+  "feedback_id": "…",
+  "task_id": "…",
+  "agent": "support_triage",
+  "channel": "api",
+  "score": 5,
+  "comment": "…",
+  "created_at": "…"
+}
+```
+
+## GET /v1/feedback?agent=<name>&limit=<n>
+
+- 需要反馈存储；返回调用方租户内按 `created_at` 倒序（同刻按 `feedback_id` 倒序）的
+  反馈数组。
+- `agent` 可选，按 agent 名称过滤；缺省返回本租户全部。
+- `limit` 1..1000，默认 100；非整数或越界返回 400 `invalid_request`。
+- 只返回调用方租户的记录；跨租户不可见。
+- 存储不可读返回 503 `feedback_store_unavailable`。
+- 导出的记录可交给评测集/评测报告消费；自动写入评测套件不在本契约范围。
+
 ## 审计
 
 - `task.created`、`task.completed`、`task.failed`、`task.cancelled` 四条审计，`target`
   是任务 id，`agent_ref` 是任务使用的版本。
+- `feedback.recorded` 审计：`target` 是任务 id，`agent_ref` 是任务使用的版本，
+  `principal` 是提交反馈的调用方；只记分数与评论一起派生的哈希，不记评论原文。
 - agent 内部仍写既有的 `agent.run` 审计；工具调用与审批沿用工具网关。
 
 ## 错误码
@@ -110,9 +154,12 @@
 | 400 | `unknown_agent` | agent 名称未加载 |
 | 401 | `unauthorized` | 缺 token 或 token 非法 |
 | 404 | `task_not_found` | 任务不存在或跨租户 |
+| 404 | `feedback_not_configured` | 未配置 `--feedback-dir` |
 | 409 | `idempotency_conflict` | 同 key 不同请求体 |
 | 409 | `task_terminal` | 终态任务不可取消 |
+| 409 | `task_not_completed` | 未完成任务的反馈 |
 | 503 | `task_store_unavailable` | 任务存储不可读/不可写 |
+| 503 | `feedback_store_unavailable` | 反馈存储不可读/不可写 |
 
 任务记录内的 `error_code` 还可能是 `validation_failed`（结果校验不通过）、
 `deadline_exceeded` 或 `execution_failed`。
@@ -126,3 +173,5 @@
 - `tests/test_tasks_service.py::test_tenant_cannot_read_another_tenants_task`
 - `tests/test_tasks_service.py::test_task_fails_when_validation_rejects_the_result`
 - `tests/test_result_validation.py::test_result_validation_requires_citations`
+- `tests/test_feedback_loop.py::test_feedback_requires_an_associated_task`
+- `tests/test_feedback_loop.py::test_feedback_is_stored_and_listed_for_the_agent`

@@ -41,6 +41,7 @@ from .credentials import (
     parse_credential_ref,
 )
 from .eval import EvalCase, EvalCaseResult, EvalReport, EvalSuiteSpec
+from .feedback import FeedbackError, FeedbackRecord, FeedbackRequest, FeedbackStore
 from .gateway import ModelGatewayRequest
 from .identity import Principal
 from .invocation import Invocation, InvocationResult
@@ -293,6 +294,10 @@ __all__ = [
     "EvalSuite",
     "EvalSuiteSpec",
     "ExecutionTier",
+    "FeedbackError",
+    "FeedbackRecord",
+    "FeedbackRequest",
+    "FeedbackStore",
     "GrantRequestConflict",
     "GrantRequestError",
     "GrantRequestExpired",

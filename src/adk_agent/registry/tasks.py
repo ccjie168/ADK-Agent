@@ -10,7 +10,7 @@ from ..core import TASK_TERMINAL, TaskConflict, TaskError, TaskRecord
 from .paths import UnsafePath, safe_join
 
 
-def _atomic_write(path: Path, payload: str) -> None:
+def atomic_write(path: Path, payload: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
         tmp.write(payload)
@@ -39,7 +39,7 @@ class FileTaskStore:
             raise TaskError("unsafe task path") from exc
         if path.exists():
             raise TaskConflict(f"task {record.task_id!r} already exists")
-        _atomic_write(path, record.model_dump_json())
+        atomic_write(path, record.model_dump_json())
         return record
 
     def get(self, tenant: str, task_id: str) -> TaskRecord | None:
@@ -61,7 +61,7 @@ class FileTaskStore:
             raise TaskError("unsafe task path") from exc
         if not path.is_file():
             raise TaskError(f"task {record.task_id!r} does not exist")
-        _atomic_write(path, record.model_dump_json())
+        atomic_write(path, record.model_dump_json())
         return record
 
     def find_by_idempotency(self, tenant: str, key: str) -> TaskRecord | None:

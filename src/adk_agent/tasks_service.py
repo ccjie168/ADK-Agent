@@ -22,6 +22,10 @@ from .core import (
     TASK_TERMINAL,
     AuditEvent,
     AuditSink,
+    FeedbackError,
+    FeedbackRecord,
+    FeedbackRequest,
+    FeedbackStore,
     IdentityProvider,
     Principal,
     TaskError,
@@ -73,6 +77,18 @@ def _public(record: TaskRecord) -> dict[str, Any]:
     }
 
 
+def _public_feedback(record: FeedbackRecord) -> dict[str, Any]:
+    return {
+        "feedback_id": record.feedback_id,
+        "task_id": record.task_id,
+        "agent": record.agent,
+        "channel": record.channel,
+        "score": record.score,
+        "comment": record.comment,
+        "created_at": record.created_at.isoformat(),
+    }
+
+
 def build_task_app(
     executor: TaskExecutor,
     store: TaskStore,
@@ -86,6 +102,7 @@ def build_task_app(
     audit: AuditSink | None = None,
     metrics: MetricsRegistry | None = None,
     rate_limit: RateLimit | None = None,
+    feedback: FeedbackStore | None = None,
 ) -> FastAPI:
     """Build the task API. Callers may only read and cancel their own tasks."""
     token = resolve_http_auth(host, auth_token, allow_unauthenticated) if oidc is None else None
@@ -325,6 +342,85 @@ def build_task_app(
         await _emit("task.cancelled", record, "ok")
         metrics.inc("adk_tasks_total", {"status": "cancelled"})
         return JSONResponse(_public(record), status_code=200)
+
+    async def _emit_feedback(record: TaskRecord, item: FeedbackRecord, caller: Principal) -> None:
+        if audit is None:
+            return
+        await audit.emit(
+            AuditEvent(
+                event_id=uuid.uuid4().hex,
+                run_id=record.task_id,
+                trace_id=uuid.uuid4().hex,
+                tenant=caller.tenant,
+                principal=caller,
+                agent_ref=dev_agent_ref(record.agent),
+                action="feedback.recorded",
+                target=record.task_id,
+                args_hash=_hash(f"{item.score}:{item.comment}"),
+                status="ok",
+                error_code=None,
+                timestamp=_now(),
+            )
+        )
+
+    @app.post("/v1/tasks/{task_id}/feedback")
+    async def add_feedback(task_id: str, request: Request) -> JSONResponse:
+        if feedback is None:
+            return JSONResponse({"error": "feedback_not_configured"}, status_code=404)
+        try:
+            body: Any = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        try:
+            payload = FeedbackRequest.model_validate(body)
+        except ValidationError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        caller = _principal(request)
+        try:
+            record = store.get(caller.tenant, task_id)
+        except TaskError:
+            return JSONResponse({"error": "task_store_unavailable"}, status_code=503)
+        if record is None:
+            return JSONResponse({"error": "task_not_found"}, status_code=404)
+        if record.status != "COMPLETED":
+            return JSONResponse({"error": "task_not_completed"}, status_code=409)
+        item = FeedbackRecord(
+            feedback_id=uuid.uuid4().hex,
+            tenant=caller.tenant,
+            task_id=record.task_id,
+            agent=record.agent,
+            channel=record.channel,
+            score=payload.score,
+            comment=payload.comment,
+            created_at=_now(),
+        )
+        try:
+            feedback.add(item)
+        except FeedbackError:
+            logger.exception("feedback store failed while adding feedback")
+            return JSONResponse({"error": "feedback_store_unavailable"}, status_code=503)
+        await _emit_feedback(record, item, caller)
+        return JSONResponse(_public_feedback(item), status_code=201)
+
+    @app.get("/v1/feedback")
+    async def list_feedback(
+        request: Request, agent: str | None = None, limit: str = "100"
+    ) -> JSONResponse:
+        if feedback is None:
+            return JSONResponse({"error": "feedback_not_configured"}, status_code=404)
+        try:
+            value = int(limit)
+        except ValueError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        if value < 1 or value > 1000:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        caller = _principal(request)
+        try:
+            items = feedback.list(caller.tenant, agent=agent, limit=value)
+        except FeedbackError:
+            logger.exception("feedback store failed while listing feedback")
+            return JSONResponse({"error": "feedback_store_unavailable"}, status_code=503)
+        return JSONResponse([_public_feedback(item) for item in items], status_code=200)
 
     if rate_limit is not None:
         app.add_middleware(

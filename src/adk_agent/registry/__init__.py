@@ -30,6 +30,7 @@ from .connectors_client import HttpConnectorStore
 from .connectors_postgres import PostgresConnectorStore
 from .credentials import FileCredentialStore, credential_is_bound
 from .credentials_postgres import PostgresCredentialStore
+from .feedback import FileFeedbackStore
 from .file import FileAgentRegistry, RegistryConflict, RegistryError, RegistryIntegrityError
 from .lifecycle import FileAgentLifecycleStore
 from .lifecycle_postgres import PostgresAgentLifecycleStore
@@ -85,6 +86,7 @@ from .user_bindings import FileUserBindingStore
 from .user_bindings_postgres import PostgresUserBindingStore
 
 __all__ = [
+    "FileFeedbackStore",
     "FileTaskStore",
     "ArtifactLoadError",
     "ArtifactStoreError",
