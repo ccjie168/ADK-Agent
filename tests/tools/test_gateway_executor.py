@@ -77,3 +77,27 @@ def test_executor_maps_gateway_failures():
         asyncio.run(execute(_manifest(), "crm.read", {}, object()))
 
     assert exc.value.code == "tool_gateway_unavailable"
+
+
+def test_executor_maps_rate_limits():
+    from adk_agent.tools.client import ToolRateLimited
+
+    execute = gateway_executor(_Client(error=ToolRateLimited("limited", retry_after=2)))
+
+    with pytest.raises(SandboxToolError) as exc:
+        asyncio.run(execute(_manifest(), "crm.read", {}, object()))
+
+    assert exc.value.code == "tool_rate_limited"
+    assert "retry after 2s" in str(exc.value)
+
+
+def test_executor_maps_rate_limits_without_retry():
+    from adk_agent.tools.client import ToolRateLimited
+
+    execute = gateway_executor(_Client(error=ToolRateLimited("limited")))
+
+    with pytest.raises(SandboxToolError) as exc:
+        asyncio.run(execute(_manifest(), "crm.read", {}, object()))
+
+    assert exc.value.code == "tool_rate_limited"
+    assert "retry after" not in str(exc.value)

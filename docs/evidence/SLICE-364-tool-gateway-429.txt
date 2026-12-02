@@ -1,0 +1,71 @@
+SLICE-364 工具网关客户端映射 429 与 Retry-After
+
+日期: 2026-12-03
+范围: `docs/contracts/tool_gateway.md`、`src/adk_agent/tools/client.py`、
+      `src/adk_agent/tools/executor.py`、`tests/tools/test_client.py`、
+      `tests/tools/test_gateway_executor.py`、`docs/specs/SLICE-364-tool-gateway-429.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `ToolRateLimited` 不存在：客户端测试在收集阶段报
+`ImportError: cannot import name 'ToolRateLimited'`；执行器两条新用例同样导入失败
+（2 failed, 4 passed）。实现后新增 8 条用例（含 4 个非法 `Retry-After` 参数）全部转绿，
+既有 403/5xx/401 映射用例保持绿。
+
+    $ python -m pytest tests/tools/test_client.py -q
+    ERROR collecting tests/tools/test_client.py
+    E   ImportError: cannot import name 'ToolRateLimited' from 'adk_agent.tools.client'
+
+    $ git stash push -- src/adk_agent/tools/client.py src/adk_agent/tools/executor.py
+    $ python -m pytest tests/tools/test_gateway_executor.py -q
+    2 failed, 4 passed
+    $ git stash pop
+
+二、用例
+
+    $ python -m pytest tests/tools/test_client.py tests/tools/test_gateway_executor.py \
+          tests/tools/test_tool_rate_limit.py tests/tools/test_http_tool_gateway.py \
+          tests/sandbox/test_agent_tool_rpc.py -q
+    41 passed
+
+- `test_rate_limited_maps_to_tool_rate_limited`：429 + `Retry-After: 3` 抛
+  `ToolRateLimited`，`retry_after == 3.0`
+- `test_rate_limited_without_retry_after`：缺头为 `None`
+- `test_rate_limited_ignores_invalid_retry_after`：`soon`、`-1`、`inf`、`nan` 都为
+  `None`（HTTP-date 走 `ValueError` 分支）
+- `test_executor_maps_rate_limits`：执行器给 `tool_rate_limited`，消息含
+  `retry after 2s`
+- `test_executor_maps_rate_limits_without_retry`：没有秒数时不编造提示
+
+三、实现要点
+
+- `ToolRateLimited` 继承 `ToolGatewayError`，既有宽泛捕获不受影响；`retry_after`
+  是实例属性。
+- `_retry_after` 只接受可解析为有限非负数的头；HTTP-date、负数、`inf`、`nan` 一律
+  忽略。
+- 客户端在 403 之后、5xx 之前处理 429；其他非 200 仍抛 `ToolGatewayError`。
+- 执行器在 `ToolDenied` 之后、`ToolGatewayError` 之前捕获 `ToolRateLimited`，映射为
+  `SandboxToolError("tool_rate_limited")`，已知秒数时用 `:g` 格式化。
+- 契约先更新：429 的错误类型、解析规则与执行器映射；工具级与入口限流的 429 同一处理。
+
+四、门禁
+
+    $ python scripts/check.py --fast
+    [PASS] format / lint / types / layering / specs / test / secrets
+    ALL PASS
+    test 步: 2928 passed, 111 skipped
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 3023 passed, 16 skipped

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import httpx
@@ -15,6 +16,27 @@ class ToolGatewayError(RuntimeError):
 
 class ToolDenied(ToolGatewayError):
     """The gateway refused the call (grant, approval, principal)."""
+
+
+class ToolRateLimited(ToolGatewayError):
+    """The gateway refused the call because a rate limit was hit."""
+
+    def __init__(self, message: str, *, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    raw = response.headers.get("retry-after")
+    if raw is None:
+        return None
+    try:
+        seconds = float(raw)
+    except ValueError:
+        return None
+    if not math.isfinite(seconds) or seconds < 0:
+        return None
+    return seconds
 
 
 class ToolGatewayClient:
@@ -64,6 +86,8 @@ class ToolGatewayClient:
             raise ToolGatewayError("tool gateway is unreachable") from exc
         if response.status_code == 403:
             raise ToolDenied("tool gateway denied the call")
+        if response.status_code == 429:
+            raise ToolRateLimited("tool gateway rate limited", retry_after=_retry_after(response))
         if response.status_code >= 500:
             raise ToolGatewayError("tool gateway failed")
         if response.status_code != 200:
@@ -78,4 +102,4 @@ class ToolGatewayClient:
             raise ToolGatewayError("tool gateway returned an invalid response") from exc
 
 
-__all__ = ["ToolDenied", "ToolGatewayClient", "ToolGatewayError"]
+__all__ = ["ToolDenied", "ToolGatewayClient", "ToolGatewayError", "ToolRateLimited"]
