@@ -1,0 +1,70 @@
+SLICE-359 工具级限流（FR-006）
+
+日期: 2026-12-02
+范围: `docs/contracts/tool_gateway.md`、`src/adk_agent/tools/registry.py`、
+      `src/adk_agent/tools/gateway.py`、`src/adk_agent/tools/service.py`、
+      `src/adk_agent/tools/__init__.py`、`tests/tools/test_tool_rate_limit.py`、
+      `docs/specs/SLICE-359-tool-rate-limit.md`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `ToolSpec` 不认识 `max_calls_per_window`/`rate_window_seconds`，
+`ToolRateLimited` 不存在：新用例文件在切片前基线 `8004541` 上整体收集失败
+（`ImportError: cannot import name 'ToolRateLimited'`），执行器也不限流。实现后 7 条
+用例全部转绿。契约 `docs/contracts/tool_gateway.md` 先于实现更新。
+
+二、用例
+
+    $ python -m pytest tests/tools/test_tool_rate_limit.py -q
+    7 passed
+
+    $ python -m pytest tests/tools tests/test_hitl_gate.py tests/test_risk_level_approval.py \
+          tests/test_tool_data_boundary.py -q
+    92 passed
+
+- `test_tool_rate_limit_allows_up_to_the_limit`：上限内第 N 次仍成功，处理器调用 N 次
+- `test_tool_rate_limit_denies_the_next_call`：第 N+1 次拒绝，`retry_after>0`，处理器
+  不再调用，审计 `denied`/`tool_rate_limited`
+- `test_tool_rate_limit_window_rolls_over`：窗口内第二次拒绝，推进超过窗口后恢复
+- `test_tool_rate_limit_is_per_tenant`：t1 耗尽后 t2 仍可调用
+- `test_tools_without_a_limit_are_unaffected`：未声明上限的工具连续 10 次成功
+- `test_rate_limit_denial_maps_to_429`：HTTP 网关第一次 200、第二次 429
+  `{"error":"tool_rate_limited"}` 且 `Retry-After` ≥ 1
+- `test_tool_spec_rejects_invalid_rate_limits`：上限 0 与窗口 0 在构造期抛 `ValueError`
+
+三、实现要点
+
+- `ToolSpec` 新增 `max_calls_per_window: int | None = None` 与
+  `rate_window_seconds: float = 60.0`；`__post_init__` 要求上限是正整数（拒绝 0、
+  负数、浮点与布尔），窗口是正有限数（拒绝 0、负数、`inf`、`nan`）。
+- `FunctionToolGateway` 为每件声明上限的工具惰性建一个 `FixedWindowLimiter`（复用
+  `ratelimit.FixedWindowLimiter`），按 `principal.tenant` 计数；构造器新增可注入
+  `clock` 供测试推进窗口。
+- 检查位置：数据分类、授权决策、审批检查之后，幂等 claim 之前；拒绝写
+  `error_code=tool_rate_limited` 并抛 `ToolRateLimited`。
+- HTTP 网关映射 429 `tool_rate_limited` 与 `Retry-After`（向上取整、至少 1 秒）。
+- 限制：计数只在进程内，多副本各自计数，未共享窗口（入口限流已有 Redis 选项，可另行
+  接线）；内存随受限工具的活跃租户数增长，没有跨工具共享上限；幂等重放同样计数；
+  连接器与 MCP 暴露的工具不声明上限；L3/L4 插件 `ToolSpec` 保留限流字段，低风险
+  插件经重建会丢弃它们，插件宿主工具不声明上限。
+- 静态共享 token 模式下 principal 由调用方在请求体声明，按租户的桶是协作式的；
+  OIDC 模式下租户来自验签后的 claim。
+- 已知缺口（后续切片）：远程/沙箱路径的 `ToolGatewayClient` 把 429 归入“非 200”
+  并映射为 `tool_gateway_unavailable`，`Retry-After` 被丢弃；限流仍生效，但调用方
+  看到的不是限流语义。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2961 passed, 16 skipped

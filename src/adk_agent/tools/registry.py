@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -20,6 +21,27 @@ class ToolSpec:
     idempotency_required: bool | None = None
     risk_level: RiskLevel | None = None
     delegation: DelegationMode = "service"
+    max_calls_per_window: int | None = None
+    rate_window_seconds: float = 60.0
+
+    def __post_init__(self) -> None:
+        max_calls = self.max_calls_per_window
+        if max_calls is not None and (
+            isinstance(max_calls, bool) or not isinstance(max_calls, int) or max_calls < 1
+        ):
+            raise ValueError("max_calls_per_window must be a positive integer")
+        window = self.rate_window_seconds
+        try:
+            finite = math.isfinite(window)
+        except (TypeError, OverflowError):
+            finite = False
+        if (
+            isinstance(window, bool)
+            or not isinstance(window, int | float)
+            or not finite
+            or window <= 0
+        ):
+            raise ValueError("rate_window_seconds must be a positive finite number")
 
     @property
     def requires_idempotency(self) -> bool:

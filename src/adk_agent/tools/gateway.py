@@ -6,6 +6,7 @@ import inspect
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
@@ -21,6 +22,7 @@ from ..core import (
     ToolRequest,
     ToolResponse,
 )
+from ..ratelimit import FixedWindowLimiter
 from ..sandbox import ToolSandbox
 from .registry import FunctionRegistry, ToolSpec
 
@@ -29,6 +31,14 @@ logger = logging.getLogger(__name__)
 
 class ToolDenied(Exception):
     """The tool call is not allowed."""
+
+
+class ToolRateLimited(Exception):
+    """The caller exceeded the tool's per-tenant call rate."""
+
+    def __init__(self, retry_after: float) -> None:
+        self.retry_after = retry_after
+        super().__init__("tool call rate limit exceeded")
 
 
 class ToolIdempotencyMissing(Exception):
@@ -59,12 +69,15 @@ class FunctionToolGateway:
         sandbox: ToolSandbox | None = None,
         idempotency: ToolIdempotencyStore | None = None,
         idempotency_ttl_seconds: int = 86400,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.registry = registry
         self.audit = audit
         self.sandbox = sandbox
         self.idempotency = idempotency
         self.idempotency_ttl_seconds = idempotency_ttl_seconds
+        self._clock = clock
+        self._limiters: dict[str, FixedWindowLimiter] = {}
 
     async def invoke(
         self, invocation: Invocation, request: ToolRequest, policy: PolicyEngine
@@ -133,6 +146,21 @@ class FunctionToolGateway:
                 args_hash=args_hash,
             )
             raise ToolDenied("approval required")
+
+        limiter = self._limiter_for(spec)
+        if limiter is not None:
+            retry_after = limiter.check(invocation.principal.tenant)
+            if retry_after is not None:
+                await self._audit(
+                    invocation,
+                    request,
+                    spec=spec,
+                    status="denied",
+                    error_code="tool_rate_limited",
+                    started=started,
+                    args_hash=args_hash,
+                )
+                raise ToolRateLimited(retry_after)
 
         record: ToolExecutionRecord | None = None
         store: ToolIdempotencyStore | None = None
@@ -248,6 +276,19 @@ class FunctionToolGateway:
             output=output,
         )
         return response
+
+    def _limiter_for(self, spec: ToolSpec) -> FixedWindowLimiter | None:
+        if spec.max_calls_per_window is None:
+            return None
+        limiter = self._limiters.get(spec.tool_id)
+        if limiter is None:
+            limiter = FixedWindowLimiter(
+                spec.max_calls_per_window,
+                spec.rate_window_seconds,
+                clock=self._clock,
+            )
+            self._limiters[spec.tool_id] = limiter
+        return limiter
 
     async def _audit(
         self,
