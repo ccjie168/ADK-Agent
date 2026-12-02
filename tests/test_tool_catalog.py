@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 
 import pytest
+from pydantic import ValidationError
 
 from adk_agent.core import ConnectorSpec
 from adk_agent.tools import (
     ToolCatalog,
     ToolCatalogError,
+    ToolEntry,
     connector_tool_entries,
     load_tool_catalog,
 )
@@ -159,12 +161,18 @@ def test_catalog_entry_metadata_validation(tmp_path):
         {"timeout_seconds": 0},
         {"timeout_seconds": 3601},
         {"input_schema": ["not", "an", "object"]},
-        {"input_schema": {"blob": "x" * 70000}},
+        {"input_schema": {"blob": "x" * 65526}},
+        {"input_schema": {"maximum": float("inf")}},
     ]
     for overrides in invalid:
         path = _write(tmp_path, {"version": 1, "tools": [_entry(**overrides)]})
         with pytest.raises(ToolCatalogError):
             load_tool_catalog(path)
+
+    with pytest.raises(ValidationError):
+        ToolEntry(tool_id="direct", source="function", input_schema={"bad": object()})
+    with pytest.raises(ValidationError):
+        ToolEntry(tool_id="direct", source="function", timeout_seconds=-1)
 
     boundary = _write(
         tmp_path,
@@ -175,7 +183,7 @@ def test_catalog_entry_metadata_validation(tmp_path):
                     version="v" * 64,
                     owner="o" * 200,
                     timeout_seconds=3600,
-                    input_schema={"root": "x" * 65000},
+                    input_schema={"root": "x" * 65525},
                 )
             ],
         },
@@ -184,7 +192,7 @@ def test_catalog_entry_metadata_validation(tmp_path):
     assert tool.version == "v" * 64
     assert tool.owner == "o" * 200
     assert tool.timeout_seconds == 3600.0
-    assert tool.input_schema == {"root": "x" * 65000}
+    assert tool.input_schema == {"root": "x" * 65525}
 
 
 def test_connector_entry_carries_timeout_and_defaults():
@@ -194,3 +202,8 @@ def test_connector_entry_carries_timeout_and_defaults():
     assert entry.version == "1"
     assert entry.owner == ""
     assert entry.input_schema is None
+
+    [operation] = connector_tool_entries(
+        [_connector(operations=[{"tool_id": "crm.http.list", "path": "/v1/list", "method": "GET"}])]
+    )
+    assert operation.timeout_seconds == 10.0

@@ -29,18 +29,19 @@ SLICE-358 工具目录元数据（FR-006）
 - `test_catalog_entry_metadata_defaults_are_backward_compatible`：旧条目默认
   `version="1"`、`owner=""`、`timeout_seconds=None`、`input_schema=None`
 - `test_catalog_entry_metadata_validation`：非法版本、65 字符版本、201 字符 Owner、
-  超时 0/3601、非对象 schema、超过 64 KiB 的 schema 全部拒绝；64 字符版本、200 字符
-  Owner、3600 秒与 65000 字节 schema 的精确边界被接受
-- `test_connector_entry_carries_timeout_and_defaults`：连接器条目带连接器超时，
-  版本/ Owner / schema 取默认
+  超时 0/3601、非对象 schema、非有限浮点（`Infinity`）、序列化后 65537 字节的 schema
+  全部拒绝；64 字符版本、200 字符 Owner、3600 秒与恰好 65536 字节的 schema 被接受；
+  直接构造时不可序列化对象与负超时也拒绝
+- `test_connector_entry_carries_timeout_and_defaults`：单条目与 operations 两个分支
+  都带连接器超时，版本/ Owner / schema 取默认
 - `test_api_tools_exposes_metadata`：`GET /api/tools` 返回全部治理字段；连接器条目
   的 `timeout_seconds` 来自连接器定义
 
 三、实现要点
 
-- `ToolEntry` 新增 `input_schema`（JSON 对象，序列化后 ≤64 KiB）、`version`
-  （默认 `1`，安全名模式、≤64 字符）、`owner`（≤200 字符）、`timeout_seconds`
-  （0–3600，不含 0，浮点）。
+- `ToolEntry` 新增 `input_schema`（JSON 对象，紧凑序列化后 ≤65536 字节，
+  `allow_nan=False` 拒绝 `NaN`/`Infinity`）、`version`（默认 `1`，安全名模式、
+  ≤64 字符）、`owner`（≤200 字符）、`timeout_seconds`（0–3600，不含 0，浮点）。
 - `connector_tool_entries` 把 `ConnectorSpec.timeout_seconds` 传成浮点；其余新字段
   用默认值。
 - 控制台 `_view` 返回 `risk_level`、`write`、`idempotency_required`、

@@ -52,9 +52,9 @@ class ToolEntry(BaseModel):
         if value is None:
             return None
         try:
-            encoded = json.dumps(value, separators=(",", ":"), sort_keys=True)
+            encoded = json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False)
         except (TypeError, ValueError) as exc:
-            raise ValueError("input_schema must be JSON serializable") from exc
+            raise ValueError("input_schema must be finite, JSON serializable data") from exc
         if len(encoded.encode("utf-8")) > 65536:
             raise ValueError("input_schema exceeds 64 KiB")
         return value

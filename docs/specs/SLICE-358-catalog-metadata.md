@@ -19,8 +19,9 @@ FR-006 要求工具目录给出调用者做治理决策所需的元数据：输�
 
 - [ ] 目录文件接受 `input_schema`/`version`/`owner`/`timeout_seconds` 并原样读回 ->
   `test_catalog_entry_metadata_roundtrips`
-- [ ] 非法值被拒：版本非法或超长、Owner 超长、超时 0 与 3601、schema 非对象或超过
-  64 KiB、精确边界被接受 -> `test_catalog_entry_metadata_validation`
+- [ ] 非法值被拒：版本非法或超长、Owner 超长、超时 0 与 3601、schema 非对象或非有限
+  浮点或序列化后超过 65536 字节、精确边界被接受 ->
+  `test_catalog_entry_metadata_validation`
 - [ ] 旧目录条目（无新字段）继续可读，默认 `version="1"`、`owner=""`、
   `timeout_seconds=None`、`input_schema=None` ->
   `test_catalog_entry_metadata_defaults_are_backward_compatible`
