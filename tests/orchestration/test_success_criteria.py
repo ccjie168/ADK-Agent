@@ -138,6 +138,8 @@ def test_plan_digest_ignores_absent_success_criteria() -> None:
     expected = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
     assert plan_digest(plan) == expected
+    # Digest computed by the pre-slice code at 9e9e993 for this exact plan.
+    assert plan_digest(plan) == "c87c9dc388da186f07781bfa8a1d48bc75190138a95e5dfb13e9236053c455d3"  # fmt: skip  # pragma: allowlist secret
 
     with_criteria = _plan([_step(success_criteria=SuccessCriteria(must_contain=["OK"]))])
     changed = _plan([_step(success_criteria=SuccessCriteria(must_contain=["DONE"]))])

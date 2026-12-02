@@ -18,29 +18,31 @@ FR-003 要求计划产出「步骤 + 成功条件 + 风险分级」。风险分�
 
 ## 完成判据
 
-- [ ] 合法条件被接受；空条件、空白项、重复项、超长项、越界字符数被拒 ->
+- [x] 合法条件被接受；空条件、空白项、重复项、超长项、越界字符数被拒 ->
   `test_success_criteria_reject_invalid_shapes`
-- [ ] 精确边界（200 字符项、10 项、`min_chars` 1 与 100000）被接受 ->
+- [x] 精确边界（200 字符项、10 项、`min_chars` 1 与 100000）被接受 ->
   `test_success_criteria_accept_the_boundary_values`
-- [ ] 校验函数返回第一条不满足的规则码 ->
+- [x] 校验函数返回第一条不满足的规则码 ->
   `test_success_criteria_check_reports_the_failed_rule`
-- [ ] 未声明条件的计划摘要与切片前一致；声明或改动条件会改变摘要 ->
+- [x] 未声明条件的计划摘要与切片前一致；声明或改动条件会改变摘要 ->
   `test_plan_digest_ignores_absent_success_criteria`
-- [ ] 输出满足条件时步骤成功 ->
+- [x] 输出满足条件时步骤成功 ->
   `test_executor_accepts_output_that_meets_its_criteria`
-- [ ] 输出不满足条件时步骤失败并审计 `success_criteria_failed` ->
+- [x] 输出不满足条件时步骤失败并审计 `success_criteria_failed` ->
   `test_executor_rejects_output_that_misses_its_criteria`
-- [ ] 条件失败在 `max_attempts` 内重试，重试后满足则成功 ->
+- [x] 条件失败在 `max_attempts` 内重试，重试后满足则成功 ->
   `test_criteria_failure_is_retried_within_max_attempts`
-- [ ] 路由计划同样执行条件检查 ->
+- [x] 路由计划同样执行条件检查 ->
   `test_routing_plan_enforces_step_criteria`
-- [ ] `--full` 门禁通过
+- [x] `--full` 门禁通过
 
 ## 反例
 
 实现前 `PlanStep` 禁止额外字段，`SuccessCriteria` 不存在：新用例文件在切片前基线
 `9e9e993` 上整体收集失败（导入错误），无法构造带条件的计划；执行器也不校验任何输出
-形状。实现后 8 条用例全部转绿。未声明条件的守护用例在基线上是绿的，作为兼容性回归。
+形状。实现后 8 条用例全部转绿。既有 `tests/orchestration/test_plan.py` 的摘要用例在
+基线上本来就是绿的，但它们不锁定新增字段；摘要兼容由本切片的
+`test_plan_digest_ignores_absent_success_criteria` 用切片前字面哈希锁定。
 
 ## 契约（如涉及对外接口）
 

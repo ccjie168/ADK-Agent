@@ -23,6 +23,8 @@
 | `min_chars` | 去首尾空白后的最少字符数 | 1–100000 |
 
 - 三条规则都区分大小写；至少声明一条，空条件在构造期被拒绝。
+- `orchestration_plan.schema.json` 只表达机器形状；去空白、去重、单项 200 字符与
+  “至少一条规则”由构造期校验器执行，schema 本身更宽。
 - 检查顺序固定：先 `must_contain`，再 `must_not_contain`，最后 `min_chars`；返回第一条
   不满足的规则码 `missing_required_text`、`contains_forbidden_text` 或
   `output_too_short`。
@@ -30,6 +32,9 @@
   `max_attempts` 重试，重试用尽后计划以 `success_criteria_failed` 失败；步骤审计的
   `error_code` 为同一码。已经消耗的模型成本不退还。
 - 所有策略（含 `routing`、`fan_out`、`supervisor`）都经过同一校验点。
+- 失败尝试已产生的模型成本不退还，也不计入 `PlanResult.cost_usd` 与计划级
+  `budget_usd` 检查（与既有异常/超时重试口径一致）；租户级预算跟踪仍按每次真实调用
+  记账。
 - 条件只是输出形状约束，不是安全控制，不能替代工具授权、数据边界与人工审批。
 
 ## 摘要兼容

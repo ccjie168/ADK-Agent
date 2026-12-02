@@ -52,7 +52,10 @@ SLICE-357 计划的成功条件（FR-003）
 - 契约 `docs/contracts/orchestration_plan.md` 记录规则、检查顺序、错误码、重试语义与
   摘要兼容；`orchestration_plan.schema.json` 由导出脚本重生成。
 - 限制：条件只是输出形状检查，不做语义判断，不替代工具授权、数据边界与审批；失败
-  已经产生的模型成本不退还。
+  尝试已经产生的模型成本不退还，也不计入 `PlanResult.cost_usd` 与计划级预算检查
+  （与既有异常/超时重试口径一致）；租户级预算跟踪仍按每次真实调用记账。
+- `orchestration_plan.schema.json` 只表达机器形状；去空白、去重、单项长度与“至少一条
+  规则”是构造期校验，schema 本身更宽。
 
 四、门禁
 
