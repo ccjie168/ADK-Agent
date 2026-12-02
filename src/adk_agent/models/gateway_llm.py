@@ -73,10 +73,12 @@ class GatewayLlm(BaseLlm):
         return self.delegate.capabilities
 
     def _attempts(self) -> list[tuple[str, str]]:
-        if self.model_alias is not None and self.candidates:
+        if self.model_alias is not None:
             # Imported here: routing imports ModelDenied from gateway.
             from .routing import resolve_candidates
 
+            # An alias always resolves at call time: a manifest with a typo or an
+            # inadmissible data class must deny, never fall back to the concrete model.
             resolved = resolve_candidates(self.policy, self.model_alias, list(self.data_classes))
             return [(candidate.provider, candidate.model) for candidate in resolved]
         return [(self.provider, self.model)]
@@ -125,6 +127,22 @@ class GatewayLlm(BaseLlm):
                 try:
                     delegate = self._build(provider, model)
                 except Exception as exc:  # noqa: BLE001  # a candidate that cannot build
+                    await emit_model_audit(
+                        self.audit,
+                        invocation,
+                        provider=provider,
+                        model=model,
+                        args_hash=args_hash,
+                        result_hash=None,
+                        tokens=None,
+                        cost_usd=None,
+                        egress=egress_for(provider),
+                        status="error",
+                        error_code=type(exc).__name__,
+                        started=started,
+                        model_alias=self.model_alias,
+                        fallback_count=index,
+                    )
                     last_error = exc
                     continue
             model_name = model
@@ -196,7 +214,7 @@ class GatewayLlm(BaseLlm):
                     model_alias=self.model_alias,
                     fallback_count=index,
                 )
-                if yielded:
+                if yielded or self.model_alias is None:
                     raise
                 last_error = exc
                 continue

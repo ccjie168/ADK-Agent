@@ -26,6 +26,18 @@ HTTP 模型网关早已支持 alias 候选与降级（ADR-0033），但控制台
   `test_wrap_model_uses_the_manifest_alias`
 - [x] 无 manifest 的文件 Agent 保持单 provider ->
   `test_wrap_model_without_manifest_keeps_single_provider`
+- [x] 候选构建失败也写 error 审计 ->
+  `test_gateway_llm_audits_a_candidate_that_cannot_build`
+- [x] 单 provider 失败保留原异常 ->
+  `test_single_provider_failure_keeps_the_original_error`
+- [x] 控制台用 spec 字符串构建后续候选 ->
+  `test_wrap_model_builds_later_candidates_with_a_spec_string`
+- [x] alias 准入被拒时不回落到具体模型 ->
+  `test_wrap_model_keeps_alias_mode_when_admission_denies`
+- [x] 子 Agent 不继承根 manifest ->
+  `test_wrap_model_does_not_share_the_manifest_with_sub_agents`
+- [x] 无 alias 的 manifest 使用其策略 ->
+  `test_wrap_model_without_alias_uses_the_manifest_policy`
 - [x] `--full` 门禁通过
 
 ## 反例

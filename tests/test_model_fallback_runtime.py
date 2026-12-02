@@ -249,6 +249,111 @@ def _manifest(**overrides) -> AgentManifest:
     return AgentManifest.model_validate(payload)
 
 
+def test_gateway_llm_audits_a_candidate_that_cannot_build():
+    audit = FakeAudit()
+
+    def factory(provider: str, model: str) -> BaseLlm:
+        raise ImportError("provider package missing")
+
+    gateway = GatewayLlm(
+        model="m1",
+        delegate=ErrorDelegate(model="m1"),
+        provider="gemini",
+        policy=_policy(),
+        audit=audit,
+        model_alias="primary",
+        candidates=_policy().model_aliases[0].candidates,
+        delegate_factory=factory,
+    )
+
+    with pytest.raises(RuntimeError):
+        _collect(gateway)
+
+    errors = [event for event in audit.events if event.status == "error"]
+    assert [(event.target, event.fallback_count) for event in errors] == [
+        ("gemini:m1", 0),
+        ("gemini:m2", 1),
+    ]
+
+
+def test_single_provider_failure_keeps_the_original_error():
+    gateway = GatewayLlm(
+        model="m1",
+        delegate=ErrorDelegate(model="m1"),
+        provider="gemini",
+        policy=ModelPolicy(provider_allowlist=["gemini"]),
+    )
+
+    with pytest.raises(RuntimeError) as exc:  # not wrapped in ModelUnavailable
+        _collect(gateway)
+
+    assert type(exc.value) is RuntimeError
+
+
+def test_wrap_model_builds_later_candidates_with_a_spec_string(monkeypatch):
+    built: list[str] = []
+
+    def fake_build(spec):
+        built.append(spec)
+
+        class OkDelegate(BaseLlm):
+            async def generate_content_async(self, llm_request, stream=False):
+                yield FakeResponse("from-fake")
+
+        return OkDelegate(model="m2")
+
+    monkeypatch.setattr("adk_agent.models.build_model", fake_build)
+    agent = LlmAgent(name="probe", model=build_model("gemini:gemini-2.5-pro"), instruction="x")
+
+    _wrap_model(agent, FakeAudit(), _manifest())
+
+    delegate = agent.model._build("gemini", "m2")
+    assert built == ["gemini:m1", "gemini:m2"]
+    assert delegate.model == "m2"
+
+
+def test_wrap_model_keeps_alias_mode_when_admission_denies():
+    candidates = [ModelCandidate(provider="gemini", model="m1", allowed_data_classes=["public"])]
+    manifest = _manifest(model_policy=_policy(candidates), data_scopes=["confidential"])
+    agent = LlmAgent(name="probe", model=build_model("gemini:gemini-2.5-pro"), instruction="x")
+    audit = FakeAudit()
+
+    _wrap_model(agent, audit, manifest)
+
+    with pytest.raises(ModelDenied):
+        _collect(agent.model)
+    [event] = audit.events
+    assert event.status == "denied"
+    assert event.error_code == "alias_not_allowed"
+
+
+def test_wrap_model_does_not_share_the_manifest_with_sub_agents():
+    child = LlmAgent(name="child", model=build_model("gemini:gemini-2.5-pro"), instruction="x")
+    root = LlmAgent(
+        name="root",
+        model=build_model("gemini:gemini-2.5-pro"),
+        instruction="x",
+        sub_agents=[child],
+    )
+
+    _wrap_model(root, FakeAudit(), _manifest())
+
+    assert root.model.model_alias == "primary"
+    assert child.model.model_alias is None
+    assert child.model.policy.provider_allowlist == ["gemini"]
+
+
+def test_wrap_model_without_alias_uses_the_manifest_policy():
+    manifest = _manifest(model_alias=None)
+    agent = LlmAgent(name="probe", model=build_model("gemini:gemini-2.5-pro"), instruction="x")
+
+    _wrap_model(agent, FakeAudit(), manifest)
+
+    assert agent.model.model_alias is None
+    assert agent.model.policy is manifest.model_policy
+    assert agent.model.policy.provider_allowlist == ["gemini", "litellm"]
+
+
 def test_wrap_model_uses_the_manifest_alias():
     agent = LlmAgent(name="probe", model=build_model("gemini:gemini-2.5-pro"), instruction="x")
 

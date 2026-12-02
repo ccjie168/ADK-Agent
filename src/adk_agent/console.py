@@ -2945,7 +2945,6 @@ def _wrap_model(agent: Any, audit: AuditSink, manifest: Any | None = None) -> No
     drive ordered candidate fallback; file-loaded agents keep one provider.
     """
     from .models import build_model
-    from .models.gateway import ModelDenied
 
     model = getattr(agent, "model", None)
     if isinstance(model, BaseLlm):
@@ -2964,12 +2963,14 @@ def _wrap_model(agent: Any, audit: AuditSink, manifest: Any | None = None) -> No
         if alias is not None:
             from .models.routing import resolve_candidates
 
+            # A denied alias stays in alias mode and denies at call time; it must
+            # never silently fall back to the artifact's concrete model.
             try:
                 resolved = resolve_candidates(policy, alias, list(data_classes))
-            except ModelDenied:
+            except Exception:  # noqa: BLE001  # ModelDenied: deny on the call instead
                 resolved = []
+            candidates = tuple(resolved)
             if resolved:
-                candidates = tuple(resolved)
                 first = resolved[0]
                 provider = first.provider
                 if first.provider != provider_for_model(model) or first.model != model.model:
@@ -2983,10 +2984,15 @@ def _wrap_model(agent: Any, audit: AuditSink, manifest: Any | None = None) -> No
             model_alias=alias,
             candidates=candidates,
             data_classes=data_classes,
-            delegate_factory=build_model if candidates else None,
+            delegate_factory=(
+                (lambda provider, model: build_model(f"{provider}:{model}"))
+                if alias is not None
+                else None
+            ),
         )
     for sub in getattr(agent, "sub_agents", None) or ():
-        _wrap_model(sub, audit, manifest)
+        # The manifest describes the published root; sub-agents keep their models.
+        _wrap_model(sub, audit)
 
 
 def build_console_app(
