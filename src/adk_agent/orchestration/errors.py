@@ -78,6 +78,17 @@ class BudgetExceeded(PlanError):
         super().__init__(message)
 
 
+class StepCriteriaFailed(PlanError):
+    """A step output did not meet its declared success criteria (FR-003)."""
+
+    error_code = "success_criteria_failed"
+
+    def __init__(self, step_id: str, rule: str) -> None:
+        self.step_id = step_id
+        self.rule = rule
+        super().__init__(f"step {step_id!r} failed its success criteria ({rule})")
+
+
 class PlanExecutionError(PlanError):
     def __init__(self, step_id: str, error: Exception) -> None:
         self.step_id = step_id

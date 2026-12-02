@@ -28,6 +28,8 @@
 - `registry_service.md`：`serve-registry` 控制面端点、错误码与 HTTP 客户端语义。
 - `oidc_config.schema.json`：`OidcConfig`，OIDC 身份适配器的配置。它是唯一从 `identity` 适配器导出的契约。
 - `quota_config.schema.json`：`QuotaConfig`，按租户配置配额策略。
+- `orchestration_plan.schema.json`：`OrchestrationPlan`，编排计划与步骤；`orchestration_plan.md`
+  说明步骤成功条件、执行期校验与计划摘要兼容规则。
 - `approval_request.schema.json`：`ApprovalRequest`，待人工审批的计划步骤。
 - `approval_decision.schema.json`：`ApprovalDecision`，审批人的决定。
 - `credentials.md`：租户凭据引用，只存元数据；密文用本地 KEK 信封加密，没有密文时引用映射到环境变量。
