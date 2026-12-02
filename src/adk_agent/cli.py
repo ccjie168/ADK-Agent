@@ -1965,6 +1965,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     _add_http_args(p_tools)
     _add_rate_limit_args(p_tools)
+    p_tools.add_argument("--metrics", action="store_true", help="expose Prometheus metrics")
     p_tools.add_argument(
         "--oidc-config",
         default=None,
@@ -3145,6 +3146,9 @@ def main(argv: list[str] | None = None) -> None:
         from .tools.service import build_tool_gateway_app
 
         sink = _audit_sink(args)
+        from .metrics import MetricsRegistry
+
+        metrics = MetricsRegistry() if args.metrics else None
         connector_url = os.environ.get("CONNECTOR_URL")
         connector_source = bool(args.connectors_dir) + bool(connector_url)
         if args.connectors_dir and connector_url:
@@ -3186,6 +3190,7 @@ def main(argv: list[str] | None = None) -> None:
             )
             connector_specs = asyncio.run(connector_store.list(args.connector_tenant))
             inner: Any = PrefixedEnvSecretProvider()
+            key_backend = None
             if credential_store is not None:
                 try:
                     key_backend = load_key_backend()
@@ -3200,7 +3205,20 @@ def main(argv: list[str] | None = None) -> None:
                     inner,
                 )
             scoped_secrets = TenantScopedSecretProvider(inner, args.connector_tenant)
-            base_specs.extend(build_connector_tools(connector_specs, secrets=scoped_secrets))
+            oauth_store = None
+            if credential_store is not None and key_backend is not None:
+                from .registry.oauth_tokens import OAuthTokenStore
+
+                oauth_store = OAuthTokenStore(credential_store, key_backend)
+            base_specs.extend(
+                build_connector_tools(
+                    connector_specs,
+                    secrets=scoped_secrets,
+                    oauth_store=oauth_store,
+                    audit=sink,
+                    metrics=metrics,
+                )
+            )
             for mcp_spec in connector_specs:
                 if mcp_spec.kind != "mcp" or not mcp_spec.enabled:
                     continue
@@ -3251,6 +3269,7 @@ def main(argv: list[str] | None = None) -> None:
                 auth_token=_auth_token(args),
                 allow_unauthenticated=args.allow_unauthenticated,
                 oidc=oidc,
+                metrics=metrics,
                 rate_limit=rate_limit,
                 grant_resolver=None if trust_caller_policy else _tool_grant_resolver(args),
                 tool_grants=None if trust_caller_policy else _tool_grant_store(args),

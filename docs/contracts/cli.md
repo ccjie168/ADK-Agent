@@ -112,7 +112,7 @@
 - 每个启用的连接器生成一个工具，工具 id 是 `connector_id`，参数是 `path`、`method`、`query`、`json_body`。
 - 出站只允许 `methods` 与 `path_prefixes` 覆盖的请求，host/scheme 固定，禁止重定向；超时与响应大小按连接器配置。
 - 凭据用 `secret://a/b` 引用。配置了凭据库时先解析存储里的密文：记录带密文而缺 keyring（`ADK_SECRET_KEKS`/`ADK_SECRET_KEKS_FILE` 都没设）、绑定禁用或解密失败都按 `secret_unavailable` 拒绝，不回退。没有密文时映射到环境变量 `ADK_SECRET_A_B`；凭据库读取失败同样按 `secret_unavailable` 拒绝。
-- 连接器工具的 `tool.call` 审计带 `egress=third_party`；越界错误码是 `egress_denied`、`method_denied`、`path_denied`、`response_too_large`、`secret_unavailable` 或 `connector_unavailable`。声明了 `oauth` 但运行时尚未接线的连接器返回 `oauth_not_wired`（SLICE-353 起失败关闭，SLICE-354 接线后移除）。
+- 连接器工具的 `tool.call` 审计带 `egress=third_party`；越界错误码是 `egress_denied`、`method_denied`、`path_denied`、`response_too_large`、`secret_unavailable` 或 `connector_unavailable`。声明了 `oauth` 的连接器在 `serve-tool-gateway` 配置了凭据库与 keyring 时走运行时刷新（SLICE-354）；否则返回 `oauth_not_wired` 失败关闭。
 
 ## `GET /v1/events`（审计服务的只读查询）
 

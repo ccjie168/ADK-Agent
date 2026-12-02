@@ -65,6 +65,22 @@
 - KEK 由 `ADK_SECRET_KEKS`/Vault 提供；不可用时退出 1。
 - 成功输出 `{"connector", "tenant", "expires_at"}`，不含令牌值；再次运行替换旧束。
 
+### 运行时刷新（SLICE-354 新增，ADR-0055）
+
+配置了凭据库与 keyring 的 `serve-tool-gateway` 会为声明 `oauth` 的连接器接入运行时：
+
+- 调用前取 access token：令牌束未过期直接复用；距过期不足 60 秒（或缺
+  `expires_at`）先刷新。刷新在 `(tenant, connector_id)` 上单飞，每个连接器一个
+  provider、所有 operation 共享一把锁。
+- 刷新成功经 `CredentialStore.replace_wrapped` 写回；失败保留旧束，对外仍是
+  `secret_unavailable`。
+- 连接器返回 401 且方法是 GET/HEAD 时，强制刷新并重试一次；写调用不自动重试。
+- token 交换只发往 `spec.oauth.token_url`，`follow_redirects=False`、
+  `trust_env=False`。
+- 刷新写 `connector.token_refreshed` 审计（连接器 id、结果、scope 哈希，不含令牌）
+  与指标 `adk_connector_token_refresh_total{outcome}`（`ok`/`error`）。
+- 未配置凭据库/keyring 时 OAuth 连接器失败关闭（`oauth_not_wired`）。
+
 ### operations（SLICE-320 新增）
 
 ```json
@@ -194,3 +210,5 @@ adk-agent connector import-openapi --spec FILE --connector-id ID \
 - `tests/tools/test_connector_tools.py::test_path_denied`
 - `tests/test_connector_oauth.py::test_oauth_block_requires_tenant_and_excludes_auth_ref`
 - `tests/test_connector_oauth.py::test_oauth_token_bundle_round_trips_through_the_credential_store`
+- `tests/test_oauth_runtime.py::test_oauth_refresh_caches_a_fresh_token`
+- `tests/test_oauth_runtime.py::test_oauth_handler_retries_a_get_401_once`

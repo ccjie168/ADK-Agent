@@ -7,8 +7,8 @@
 
 ## 本次暂停交接
 
-- 代码在 `master`，`91fe9b3`。SLICE-113 到 352 已合并；ADR-0050 到 ADR-0054 全部交付；全量验收 14/14；ADR-0055（连接器 OAuth 令牌生命周期）已确认 Accepted；SLICE-353（声明与令牌束）正在收尾，之后接线运行时刷新。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: `--full` 9 步全 PASS，2902 passed, 16 skipped（SLICE-353，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
+- 代码在 `master`，`91fe9b3`。SLICE-113 到 352 已合并；ADR-0050 到 ADR-0054 全部交付；全量验收 14/14；ADR-0055（连接器 OAuth 令牌生命周期）已确认 Accepted；SLICE-353 与 SLICE-354 已交付，运行时刷新接线完成。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
+- 最近门禁: `--full` 9 步全 PASS，2912 passed, 16 skipped（SLICE-354，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-12-01 在 `9877cfe`（ADR-0053/0054 与 SLICE-346 之后）跑出 14/14 PASS（`docs/evidence/prove-2026-12-01.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-30.txt`、`prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 - 治理规则已改为切片级自动：spec 到合并不再逐次确认，合并前必须有独立只读验证代理。
@@ -1187,6 +1187,14 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         15 条新用
         例先红后绿；门禁 2902/16，`--full` 9 步 ALL PASS。证据
         `docs/evidence/SLICE-353-connector-oauth.txt`。
+      - SLICE-354 连接器 OAuth 运行时刷新（full，ADR-0055 第 2 刀）：
+        `tools/oauth_provider.py` 提供 `OAuthTokenProvider`（单飞刷新 + 写回 +
+        `trust_env=False`/`follow_redirects=False` 的 token 交换），连接器 handler 按需
+        取 token、GET/HEAD 遇 401 刷新重试一次，写调用不重试；刷新写
+        `connector.token_refreshed` 审计与 `adk_connector_token_refresh_total` 指标；
+        `serve-tool-gateway` 在配置了凭据库与 keyring 时自动接线（`--metrics` 暴露指标），
+        运行期重查回环开关。10 条新用例先红后绿；门禁 2912/16，`--full` 9 步 ALL
+        PASS。证据 `docs/evidence/SLICE-354-oauth-runtime.txt`。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由

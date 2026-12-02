@@ -73,8 +73,33 @@ def _path_allowed(path: str, prefixes: list[str]) -> bool:
     return any(path.startswith(prefix) for prefix in prefixes)
 
 
-def _handler(spec: ConnectorSpec, secrets: SecretProvider, adapter: Any):
+def _handler(spec: ConnectorSpec, secrets: SecretProvider, adapter: Any, oauth: Any = None):
     base = urlsplit(spec.base_url)
+
+    async def _send(
+        adapter: Any,
+        verb: str,
+        url: str,
+        headers: dict[str, str],
+        spec: ConnectorSpec,
+        json_body: Any,
+    ) -> Any:
+        call: dict[str, Any] = {
+            "method": verb,
+            "url": url,
+            "headers": headers,
+            "timeout": spec.timeout_seconds,
+            "max_bytes": spec.max_response_bytes,
+        }
+        if json_body is not None:
+            headers["Content-Type"] = "application/json"
+            call["body"] = json.dumps(json_body).encode("utf-8")
+        try:
+            return await adapter.request(**call)
+        except ConnectorDenied:
+            raise
+        except Exception:  # noqa: BLE001
+            raise ConnectorDenied("connector_unavailable") from None
 
     async def call(
         path: str,
@@ -82,8 +107,8 @@ def _handler(spec: ConnectorSpec, secrets: SecretProvider, adapter: Any):
         query: dict[str, str] | None = None,
         json_body: Any = None,
     ) -> dict[str, Any]:
-        if spec.oauth is not None:
-            # Fail closed: OAuth token exchange is not wired until SLICE-354.
+        if spec.oauth is not None and oauth is None:
+            # No token store wired: never call out with no credentials.
             raise ConnectorDenied("oauth_not_wired")
         verb = str(method).upper()
         if verb not in spec.methods:
@@ -97,29 +122,22 @@ def _handler(spec: ConnectorSpec, secrets: SecretProvider, adapter: Any):
         if target.scheme != base.scheme or target.hostname != base.hostname:
             raise ConnectorDenied("egress_denied")
 
+        async def _authorize(headers: dict[str, str], *, force: bool = False) -> None:
+            if oauth is not None:
+                headers["Authorization"] = f"Bearer {await oauth.access_token(force=force)}"
+            elif spec.auth_ref is not None:
+                try:
+                    token = await secrets.resolve(spec.auth_ref)
+                except SecretNotFound:
+                    raise ConnectorDenied("secret_unavailable") from None
+                headers["Authorization"] = f"Bearer {token}"
+
         headers: dict[str, str] = {}
-        if spec.auth_ref is not None:
-            try:
-                token = await secrets.resolve(spec.auth_ref)
-            except SecretNotFound:
-                raise ConnectorDenied("secret_unavailable") from None
-            headers["Authorization"] = f"Bearer {token}"
-        call: dict[str, Any] = {
-            "method": verb,
-            "url": url,
-            "headers": headers,
-            "timeout": spec.timeout_seconds,
-            "max_bytes": spec.max_response_bytes,
-        }
-        if json_body is not None:
-            headers["Content-Type"] = "application/json"
-            call["body"] = json.dumps(json_body).encode("utf-8")
-        try:
-            response = await adapter.request(**call)
-        except ConnectorDenied:
-            raise
-        except Exception:  # noqa: BLE001
-            raise ConnectorDenied("connector_unavailable") from None
+        await _authorize(headers)
+        response = await _send(adapter, verb, url, headers, spec, json_body)
+        if oauth is not None and response.status == 401 and verb in ("GET", "HEAD"):
+            await _authorize(headers, force=True)
+            response = await _send(adapter, verb, url, headers, spec, json_body)
 
         if 300 <= response.status < 400:
             raise ConnectorDenied("egress_denied")
@@ -153,8 +171,10 @@ def _fill_path(template: str, params: dict[str, Any]) -> str:
     return out
 
 
-def _operation_handler(spec: ConnectorSpec, operation: Any, secrets: SecretProvider, adapter: Any):
-    handler = _handler(spec, secrets, adapter)
+def _operation_handler(
+    spec: ConnectorSpec, operation: Any, secrets: SecretProvider, adapter: Any, oauth: Any = None
+):
+    handler = _handler(spec, secrets, adapter, oauth)
 
     async def call(
         query: dict[str, str] | None = None,
@@ -172,25 +192,41 @@ def build_connector_tools(
     *,
     secrets: SecretProvider,
     adapter: Any = None,
+    oauth_store: Any = None,
+    audit: Any = None,
+    metrics: Any = None,
 ) -> list[ToolSpec]:
     """Turn enabled connectors into third-party tools for the gateway.
 
     A connector with imported ``operations`` contributes one tool per operation,
     named by the operation's tool id; any other connector keeps the single
     connector-level tool.
+
+    ``oauth_store`` enables runtime OAuth refresh for connectors that declare an
+    ``oauth`` block; one provider is built per connector and shared across its
+    operations. Without a store, an ``oauth`` connector stays fail-closed.
     """
+    from .oauth_provider import OAuthTokenProvider
+
     http = adapter if adapter is not None else HttpxAdapter()
     tools: list[ToolSpec] = []
     for spec in specs:
         if not spec.enabled or spec.kind == "mcp":
             continue
+        oauth = None
+        if spec.oauth is not None:
+            if oauth_store is None:
+                # Fail closed until a token store is wired.
+                pass
+            else:
+                oauth = OAuthTokenProvider(spec, oauth_store, secrets, audit=audit, metrics=metrics)
         if spec.operations:
             for operation in spec.operations:
                 risk, classes = spec.operation_governance(operation)
                 tools.append(
                     ToolSpec(
                         tool_id=operation.tool_id,
-                        handler=_operation_handler(spec, operation, secrets, http),
+                        handler=_operation_handler(spec, operation, secrets, http, oauth),
                         data_classes=tuple(classes),
                         requires_approval=risk in ("L3", "L4"),
                         egress="third_party",
@@ -203,7 +239,7 @@ def build_connector_tools(
         tools.append(
             ToolSpec(
                 tool_id=spec.connector_id,
-                handler=_handler(spec, secrets, http),
+                handler=_handler(spec, secrets, http, oauth),
                 data_classes=tuple(spec.data_classes),
                 egress="third_party",
                 risk_level=spec.risk_level,
