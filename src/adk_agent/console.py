@@ -3022,6 +3022,8 @@ def build_console_app(
     connectors: ConnectorStore | None = None,
     connector_requests: ConnectorRequestStore | None = None,
     credentials: CredentialStore | None = None,
+    allow_mcp_stdio: bool = False,
+    mcp_allowed_commands: Iterable[str] | None = None,
     peers: PeerStore | None = None,
     peer_grants: PeerGrantStore | None = None,
     remote_agents: RemoteAgentStore | None = None,
@@ -3068,6 +3070,7 @@ def build_console_app(
     token = resolve_http_auth(host, auth_token, allow_unauthenticated) if oidc is None else None
     metrics = metrics if metrics is not None else MetricsRegistry()
     kill_switch = kill_switch if kill_switch is not None else KillSwitch()
+    allowed_mcp_commands = frozenset(mcp_allowed_commands or ())
     principal = Principal(
         tenant="local", subject=_USER_ID, kind="human", roles=list(roles or ["requester"])
     )
@@ -5327,6 +5330,23 @@ def build_console_app(
         )
         return stored, None
 
+    def _stdio_registration_denial(spec: ConnectorSpec, *, confirmed: bool) -> JSONResponse | None:
+        """The console-side gate for stdio MCP records (ADR-0056).
+
+        Registration never starts the server; the gateway has its own allowlist.
+        """
+        if spec.kind != "mcp" or spec.mcp_transport != "stdio":
+            return None
+        if not allow_mcp_stdio:
+            return JSONResponse({"error": "mcp_stdio_disabled"}, status_code=403)
+        if spec.mcp_command not in allowed_mcp_commands:
+            return JSONResponse({"error": "mcp_command_not_allowed"}, status_code=403)
+        if spec.risk_level not in ("L3", "L4"):
+            return JSONResponse({"error": "mcp_stdio_risk_floor"}, status_code=400)
+        if not confirmed:
+            return JSONResponse({"error": "confirmation_required"}, status_code=400)
+        return None
+
     @app.get("/api/connector-examples")
     async def list_connector_examples(request: Request) -> Any:
         caller = _principal_for(request)
@@ -5410,6 +5430,18 @@ def build_console_app(
         payload["connector"] = stored.model_dump(mode="json")
         return JSONResponse(payload, status_code=201)
 
+    @app.get("/api/connectors/mcp-config")
+    async def mcp_registration_config(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "connectors.manage")
+        if denied is not None:
+            return denied
+        return {
+            "stdio_enabled": allow_mcp_stdio,
+            "allowed_commands": sorted(allowed_mcp_commands),
+            "risk_floor": "L3",
+        }
+
     @app.get("/api/connectors")
     async def list_connectors(request: Request, tenant: str | None = None) -> Any:
         caller = _principal_for(request)
@@ -5442,10 +5474,17 @@ def build_console_app(
             return JSONResponse({"error": "invalid_request"}, status_code=400)
         if not isinstance(body, dict):
             return JSONResponse({"error": "invalid_request"}, status_code=400)
+        raw = dict(body)
+        confirm_stdio = raw.pop("confirm_stdio", False)
+        if not isinstance(confirm_stdio, bool):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
         try:
-            spec = ConnectorSpec.model_validate(body)
+            spec = ConnectorSpec.model_validate(raw)
         except ValidationError:
             return JSONResponse({"error": "invalid_connector"}, status_code=400)
+        stdio_denied = _stdio_registration_denial(spec, confirmed=confirm_stdio)
+        if stdio_denied is not None:
+            return stdio_denied
         if credentials is not None:
             try:
                 bound = await credential_is_bound(credentials, spec)
@@ -5644,6 +5683,9 @@ def build_console_app(
                 return JSONResponse({"error": "connector_request_already_decided"}, status_code=409)
             if connectors is None:
                 return JSONResponse({"error": "connectors_not_configured"}, status_code=404)
+            stdio_denied = _stdio_registration_denial(record.spec, confirmed=True)
+            if stdio_denied is not None:
+                return stdio_denied
             if credentials is not None:
                 try:
                     bound = await credential_is_bound(credentials, record.spec)
@@ -6955,6 +6997,8 @@ def run_console(
     connectors: ConnectorStore | None = None,
     connector_requests: ConnectorRequestStore | None = None,
     credentials: CredentialStore | None = None,
+    allow_mcp_stdio: bool = False,
+    mcp_allowed_commands: Iterable[str] | None = None,
     peers: PeerStore | None = None,
     peer_grants: PeerGrantStore | None = None,
     remote_agents: RemoteAgentStore | None = None,
@@ -7012,6 +7056,8 @@ def run_console(
         connectors=connectors,
         connector_requests=connector_requests,
         credentials=credentials,
+        allow_mcp_stdio=allow_mcp_stdio,
+        mcp_allowed_commands=mcp_allowed_commands,
         peers=peers,
         peer_grants=peer_grants,
         remote_agents=remote_agents,

@@ -12,7 +12,10 @@ from .tools import OpenApiImportError, import_openapi
 
 ExampleKind = Literal["openapi", "mcp"]
 
-_MCP_NOTE = "MCP connectors are registered from the CLI; stdio also needs --mcp-allow-command"
+_MCP_NOTE = (
+    "MCP connectors can be registered from the console form or the CLI; "
+    "stdio also needs --allow-mcp-stdio and --mcp-allow-command"
+)
 
 
 class ConnectorExampleError(Exception):
@@ -36,6 +39,7 @@ class ConnectorExample:
     server: str | None
     transport: str | None
     risk_level: str | None
+    fields: dict[str, Any] | None
 
     def public(self) -> dict[str, Any]:
         return {
@@ -51,6 +55,7 @@ class ConnectorExample:
             "risk_level": self.risk_level,
             "tools": list(self.tools),
             "note": _MCP_NOTE if self.kind == "mcp" else "",
+            "fields": self.fields,
         }
 
 
@@ -107,6 +112,7 @@ def _openapi_example(name: str, payload: dict[str, Any]) -> ConnectorExample:
         server=imported.connector.base_url,
         transport=None,
         risk_level=imported.connector.risk_level,
+        fields=None,
     )
 
 
@@ -127,6 +133,17 @@ def _mcp_example(name: str, payload: dict[str, Any]) -> ConnectorExample:
         server=spec.base_url,
         transport=spec.mcp_transport,
         risk_level=spec.risk_level,
+        fields={
+            "connector_id": spec.connector_id,
+            "tenant": spec.tenant,
+            "mcp_transport": spec.mcp_transport,
+            "base_url": spec.base_url,
+            "mcp_command": spec.mcp_command,
+            "mcp_args": list(spec.mcp_args),
+            "data_classes": list(spec.data_classes),
+            "risk_level": spec.risk_level,
+            "auth_ref": spec.auth_ref,
+        },
     )
 
 

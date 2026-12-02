@@ -35,6 +35,7 @@ MATRIX = [
     ("GET", r"/api/connector-examples", "connectors.read"),
     ("POST", r"/api/connectors/import-openapi", "connectors.manage"),
     ("GET", r"/api/connectors", "connectors.read"),
+    ("GET", r"/api/connectors/mcp-config", "connectors.manage"),
     ("POST", r"/api/connectors", "connectors.manage"),
     ("POST", r"/api/connectors/\{[^}]+\}/check", "connectors.manage"),
     ("POST", r"/api/connectors/\{[^}]+\}/disable", "connectors.manage"),

@@ -14,8 +14,9 @@ interface ConnectorSpec {
   enabled: boolean;
 }
 
-const KINDS = ["http", "openapi", "mcp"];
+const KINDS = ["http", "openapi"];
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"];
+const MCP_RISK_LEVELS = ["L1", "L2", "L3", "L4"];
 
 const auth = useAuthStore();
 const connectors = ref<ConnectorSpec[]>([]);
@@ -42,6 +43,18 @@ interface ExampleTool {
   requires_approval: boolean;
 }
 
+interface ExampleFields {
+  connector_id: string;
+  tenant: string | null;
+  mcp_transport: string | null;
+  base_url: string;
+  mcp_command: string | null;
+  mcp_args: string[];
+  data_classes: string[];
+  risk_level: string | null;
+  auth_ref: string | null;
+}
+
 interface ConnectorExample {
   name: string;
   kind: string;
@@ -55,6 +68,13 @@ interface ConnectorExample {
   risk_level: string | null;
   tools: ExampleTool[];
   note: string;
+  fields: ExampleFields | null;
+}
+
+interface McpConfig {
+  stdio_enabled: boolean;
+  allowed_commands: string[];
+  risk_floor: string;
 }
 
 const examples = ref<ConnectorExample[]>([]);
@@ -62,6 +82,40 @@ const preview = ref<ConnectorExample | null>(null);
 const previewTools = ref<ExampleTool[]>([]);
 const previewing = ref("");
 const exampleMessage = ref("");
+
+const mcpConfig = ref<McpConfig>({
+  stdio_enabled: false,
+  allowed_commands: [],
+  risk_floor: "L3",
+});
+const mcpDraft = ref({
+  connector_id: "",
+  tenant: "",
+  transport: "http",
+  base_url: "",
+  mcp_command: "",
+  mcp_args: "",
+  data_classes: "",
+  risk_level: "L2",
+  auth_ref: "",
+  timeout_seconds: 10,
+});
+const mcpConfirmed = ref(false);
+const mcpMessage = ref("");
+
+const mcpCommandAllowed = computed(() => {
+  const command = mcpDraft.value.mcp_command.trim();
+  return (
+    mcpConfig.value.stdio_enabled &&
+    command !== "" &&
+    mcpConfig.value.allowed_commands.includes(command)
+  );
+});
+
+const mcpSubmitBlocked = computed(
+  () =>
+    mcpDraft.value.transport === "stdio" && (!mcpCommandAllowed.value || !mcpConfirmed.value),
+);
 
 async function loadExamples() {
   try {
@@ -115,6 +169,110 @@ async function importExample() {
   } catch {
     exampleMessage.value = "导入失败: 网络错误";
   }
+}
+
+async function loadMcpConfig() {
+  try {
+    mcpConfig.value = await getJson<McpConfig>("/api/connectors/mcp-config");
+  } catch {
+    mcpConfig.value = { stdio_enabled: false, allowed_commands: [], risk_floor: "L3" };
+  }
+}
+
+function splitList(value: string): string[] {
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function examplePrefillable(example: ConnectorExample): boolean {
+  if (example.fields === null) return false;
+  if (example.fields.mcp_transport === "stdio") {
+    const command = example.fields.mcp_command ?? "";
+    return (
+      mcpConfig.value.stdio_enabled && command !== "" && mcpConfig.value.allowed_commands.includes(command)
+    );
+  }
+  return true;
+}
+
+function useMcpExample(example: ConnectorExample) {
+  if (example.fields === null) return;
+  const fields = example.fields;
+  mcpDraft.value = {
+    connector_id: fields.connector_id,
+    tenant: fields.tenant ?? "",
+    transport: fields.mcp_transport ?? "http",
+    base_url: fields.base_url,
+    mcp_command: fields.mcp_command ?? "",
+    mcp_args: (fields.mcp_args ?? []).join(","),
+    data_classes: (fields.data_classes ?? []).join(","),
+    risk_level: fields.risk_level ?? "L2",
+    auth_ref: fields.auth_ref ?? "",
+    timeout_seconds: 10,
+  };
+  mcpConfirmed.value = false;
+  mcpMessage.value = `已填入示例 ${example.title}`;
+}
+
+async function registerMcp() {
+  mcpMessage.value = "";
+  const transport = mcpDraft.value.transport;
+  if (transport === "stdio") {
+    if (!mcpCommandAllowed.value) {
+      mcpMessage.value =
+        "stdio 命令未放行：控制台需加 --allow-mcp-stdio，并把命令加入 --mcp-allow-command";
+      return;
+    }
+    if (!mcpConfirmed.value) {
+      mcpMessage.value = "请先确认这会在工具网关启动时执行本地代码";
+      return;
+    }
+  }
+  const body: Record<string, unknown> = {
+    connector_id: mcpDraft.value.connector_id.trim(),
+    kind: "mcp",
+    mcp_transport: transport,
+    base_url: mcpDraft.value.base_url.trim(),
+    data_classes: splitList(mcpDraft.value.data_classes),
+    timeout_seconds: Number(mcpDraft.value.timeout_seconds),
+  };
+  if (mcpDraft.value.tenant.trim()) body.tenant = mcpDraft.value.tenant.trim();
+  if (mcpDraft.value.auth_ref.trim()) body.auth_ref = mcpDraft.value.auth_ref.trim();
+  if (transport === "stdio") {
+    body.mcp_command = mcpDraft.value.mcp_command.trim();
+    body.mcp_args = splitList(mcpDraft.value.mcp_args);
+    body.risk_level = "L3";
+    body.confirm_stdio = true;
+  } else {
+    body.risk_level = mcpDraft.value.risk_level;
+  }
+  let response: Response;
+  try {
+    response = await apiFetch("/api/connectors", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  } catch {
+    mcpMessage.value = "注册失败: 网络错误";
+    return;
+  }
+  if (response.ok) {
+    mcpMessage.value = `已注册 ${String(body.connector_id)}`;
+    await reload();
+    return;
+  }
+  const codes: Record<string, string> = {
+    invalid_connector: "连接器定义无效",
+    mcp_stdio_disabled: "控制台未开启 --allow-mcp-stdio",
+    mcp_command_not_allowed: "命令不在 --mcp-allow-command 白名单",
+    mcp_stdio_risk_floor: "stdio 风险必须为 L3",
+    confirmation_required: "缺少 stdio 确认",
+    credential_unbound: "引用的凭据未绑定或已禁用",
+  };
+  const code = await errorCode(response);
+  mcpMessage.value = `注册失败: ${codes[code] ?? response.status}`;
 }
 
 function tenantLabel(connector: ConnectorSpec): string {
@@ -207,6 +365,7 @@ onMounted(async () => {
   if (denied.value) return;
   await reload();
   await loadExamples();
+  if (canManage.value) await loadMcpConfig();
 });
 </script>
 
@@ -255,8 +414,9 @@ onMounted(async () => {
 
       <h2>内置示例</h2>
       <p class="muted">
-        示例来自 examples/connectors；OpenAPI 可预览后导入，MCP 记录请按提示用 CLI 登记。
-        标注“示意，非厂商认证”的文档需按官方规格核对后再用于生产。
+        示例来自 examples/connectors；OpenAPI 可预览后导入，MCP 示例可填入下方表单。
+        无法放行的 MCP 记录请按提示用 CLI 登记。标注“示意，非厂商认证”的文档需按官方
+        规格核对后再用于生产。
       </p>
       <p v-if="exampleMessage" class="login-msg">{{ exampleMessage }}</p>
       <div v-if="examples.length > 0" class="capability-grid">
@@ -276,6 +436,13 @@ onMounted(async () => {
             @click="previewExample(example)"
           >
             预览
+          </button>
+          <button
+            v-if="example.kind === 'mcp' && canManage && examplePrefillable(example)"
+            class="link"
+            @click="useMcpExample(example)"
+          >
+            填入表单
           </button>
         </div>
       </div>
@@ -345,6 +512,87 @@ onMounted(async () => {
         </div>
         <div class="row">
           <button class="primary" @click="register">注册</button>
+        </div>
+
+        <h2>注册 MCP 连接器</h2>
+        <p class="muted">
+          HTTP MCP 直接登记；stdio 等同本地代码执行，控制台需以
+          <code>--allow-mcp-stdio</code> 启动，且命令在
+          <code>--mcp-allow-command</code> 白名单中。登记只写记录，不启动 MCP 服务。
+        </p>
+        <p v-if="mcpMessage" class="login-msg">{{ mcpMessage }}</p>
+        <div class="row">
+          <input v-model="mcpDraft.connector_id" class="grow" placeholder="连接器 ID" />
+          <input v-model="mcpDraft.tenant" class="grow" placeholder="租户（留空为全局）" />
+          <select v-model="mcpDraft.transport">
+            <option value="http">http</option>
+            <option value="stdio">stdio</option>
+          </select>
+        </div>
+        <div class="row">
+          <input
+            v-model="mcpDraft.base_url"
+            class="grow"
+            :placeholder="
+              mcpDraft.transport === 'stdio' ? 'stdio://files' : 'https://mcp.example.com/mcp'
+            "
+          />
+          <input v-model="mcpDraft.data_classes" class="grow" placeholder="数据分级，逗号分隔" />
+        </div>
+        <div class="row">
+          <input v-model="mcpDraft.auth_ref" class="grow" placeholder="secret://tenant/name（可选）" />
+          <input
+            v-model.number="mcpDraft.timeout_seconds"
+            class="grow"
+            type="number"
+            min="1"
+            max="60"
+            placeholder="超时秒"
+          />
+        </div>
+        <template v-if="mcpDraft.transport === 'stdio'">
+          <div class="row">
+            <input
+              v-model="mcpDraft.mcp_command"
+              class="grow"
+              placeholder="可执行文件，例如 npx"
+              :disabled="!mcpConfig.stdio_enabled"
+            />
+          </div>
+          <div class="row">
+            <input
+              v-model="mcpDraft.mcp_args"
+              class="grow"
+              placeholder="参数，逗号分隔"
+              :disabled="!mcpConfig.stdio_enabled"
+            />
+          </div>
+          <p class="muted">将执行 {{ mcpDraft.mcp_command || "(未填写)" }} {{ mcpDraft.mcp_args }}</p>
+          <p class="muted">
+            stdio 固定登记为 L3（需要审批）。
+            <template v-if="!mcpConfig.stdio_enabled">
+              当前控制台未开启 stdio 登记，请用 --allow-mcp-stdio 启动。
+            </template>
+            <template v-else-if="mcpDraft.mcp_command && !mcpCommandAllowed">
+              命令 {{ mcpDraft.mcp_command }} 不在 --mcp-allow-command 白名单（{{
+                mcpConfig.allowed_commands.join(", ") || "空"
+              }}）。
+            </template>
+          </p>
+          <label class="row">
+            <input v-model="mcpConfirmed" type="checkbox" :disabled="!mcpConfig.stdio_enabled" />
+            <span>这会在工具网关启动时执行本地代码</span>
+          </label>
+        </template>
+        <div v-else class="row">
+          <select v-model="mcpDraft.risk_level">
+            <option v-for="level in MCP_RISK_LEVELS" :key="level" :value="level">{{ level }}</option>
+          </select>
+        </div>
+        <div class="row">
+          <button class="primary" :disabled="mcpSubmitBlocked" @click="registerMcp">
+            注册 MCP
+          </button>
         </div>
       </template>
     </template>

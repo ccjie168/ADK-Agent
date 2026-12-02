@@ -287,3 +287,13 @@ def test_register_mcp_connector_with_risk_level(tmp_path, capsys):
     assert payload["mcp_command"] == "npx"
     assert payload["risk_level"] == "L3"
     assert payload["data_classes"] == ["confidential"]
+
+
+def test_console_help_lists_mcp_stdio_flags(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["console", "--help"])
+
+    assert exc.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "--allow-mcp-stdio" in help_text
+    assert "--mcp-allow-command" in help_text

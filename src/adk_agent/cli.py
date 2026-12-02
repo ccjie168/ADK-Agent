@@ -2252,6 +2252,19 @@ def main(argv: list[str] | None = None) -> None:
         help="role for the console principal (repeatable; default: requester)",
     )
     p_console.add_argument(
+        "--allow-mcp-stdio",
+        action="store_true",
+        default=False,
+        help="allow registering stdio MCP connectors from the console (ADR-0056)",
+    )
+    p_console.add_argument(
+        "--mcp-allow-command",
+        action="append",
+        default=[],
+        metavar="COMMAND",
+        help="stdio MCP command the console may register; repeatable, empty allows none",
+    )
+    p_console.add_argument(
         "--registry",
         default=os.environ.get("ADK_REGISTRY_DIR", "registry"),
         help="registry directory (defaults to $ADK_REGISTRY_DIR, then ./registry)",
@@ -3938,6 +3951,8 @@ def main(argv: list[str] | None = None) -> None:
             connectors=console_connectors,
             connector_requests=console_connector_requests,
             credentials=console_credentials,
+            allow_mcp_stdio=args.allow_mcp_stdio,
+            mcp_allowed_commands=args.mcp_allow_command,
             peers=console_peers,
             peer_grants=console_peer_grants,
             remote_agents=console_remote_agents,

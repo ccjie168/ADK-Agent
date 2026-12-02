@@ -199,6 +199,11 @@ adk-agent connector import-openapi --spec FILE --connector-id ID \
   `--mcp-allow-command` 显式列出的命令（缺省为空 = 一个都不启动），未列入的连接器打印
   `skipping mcp connector <id>` 并跳过；控制台的健康检查从不传白名单，因此探测
   `stdio` 连接器只返回 `unconfigured`，不会执行本地代码。
+- 控制台登记 MCP（ADR-0056）：`console` 同样接受 `--allow-mcp-stdio` 与
+  `--mcp-allow-command`，`POST /api/connectors` 对 stdio 连接器要求两者同时满足、
+  风险 L3/L4，并带 `confirm_stdio=true`；连接器申请的批准路径执行同一检查。控制台只写
+  记录，不启动 MCP 服务器；工具仍在 `serve-tool-gateway` 启动时发现。错误码与字段见
+  `console.md`。
 - 每次工具调用新建一个 MCP 会话，调用结束即关闭；`stdio` 子进程只继承 SDK 的默认
   环境变量，`http` 的 `auth_ref` 解析后作为 Bearer 头发送。
 - 调用失败（连接错误、超时、`isError`）分别映射为 `connector_unavailable` 与
