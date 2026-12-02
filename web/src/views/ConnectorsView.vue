@@ -214,9 +214,9 @@ onMounted(async () => {
   <div class="panel">
     <PageHeader title="连接器" description="出站连接器与凭据引用" />
     <p v-if="denied" class="placeholder">无访问权限：需要 connectors.read 能力，向管理员申请。</p>
-    <p v-else-if="error" class="login-msg">{{ error }}</p>
     <template v-else>
       <p v-if="message" class="login-msg">{{ message }}</p>
+      <p v-if="error" class="login-msg">{{ error }}</p>
       <div v-if="connectors.length > 0" class="table-wrap">
   <table class="data-table">
         <thead>
@@ -251,7 +251,7 @@ onMounted(async () => {
                   </tbody>
         </table>
       </div>
-      <EmptyState v-else description="连接器登记外部 API 的访问方式；用下方表单登记，或运行 adk-agent connectors register。">暂无连接器</EmptyState>
+      <EmptyState v-else-if="!error" description="连接器登记外部 API 的访问方式；用下方表单登记，或运行 adk-agent connectors register。">暂无连接器</EmptyState>
 
       <h2>内置示例</h2>
       <p class="muted">
@@ -309,7 +309,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <template v-if="canManage">
+      <template v-if="canManage && !error">
         <h2>注册连接器</h2>
         <div class="row">
           <input v-model="draft.connector_id" class="grow" placeholder="连接器 ID" />

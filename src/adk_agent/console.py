@@ -5357,7 +5357,10 @@ def build_console_app(
         name = body.get("example")
         if not isinstance(name, str) or not name:
             return JSONResponse({"error": "invalid_request"}, status_code=400)
-        dry_run = body.get("dry_run") is True
+        raw_dry_run = body.get("dry_run", False)
+        if not isinstance(raw_dry_run, bool):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        dry_run = raw_dry_run
         target = body.get("tenant")
         if target is not None and not isinstance(target, str):
             return JSONResponse({"error": "invalid_request"}, status_code=400)
@@ -5401,9 +5404,10 @@ def build_console_app(
                 return JSONResponse({"error": "credential_store_unavailable"}, status_code=503)
             if not bound:
                 return JSONResponse({"error": "credential_unbound"}, status_code=400)
-        _stored, failure = await _persist_connector(connectors, imported.connector, caller)
+        stored, failure = await _persist_connector(connectors, imported.connector, caller)
         if failure is not None:
             return failure
+        payload["connector"] = stored.model_dump(mode="json")
         return JSONResponse(payload, status_code=201)
 
     @app.get("/api/connectors")

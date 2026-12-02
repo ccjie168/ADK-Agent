@@ -52,6 +52,8 @@ def test_connectors_view_lists_builtin_examples():
     assert "dry_run" in src
     assert "示意，非厂商认证" in src
     assert "example.importable && canManage" in src
+    assert 'v-else-if="!error"' in src
+    assert "canManage && !error" in src
 
 
 def test_connectors_view_keeps_mcp_examples_read_only():

@@ -23,10 +23,6 @@ class ConnectorExampleNotFound(ConnectorExampleError):
     """The requested example name is not in the built-in catalog."""
 
 
-class ConnectorExampleNotImportable(ConnectorExampleError):
-    """The example kind cannot be imported through the OpenAPI wizard."""
-
-
 @dataclass(frozen=True)
 class ConnectorExample:
     name: str
@@ -136,6 +132,8 @@ def _mcp_example(name: str, payload: dict[str, Any]) -> ConnectorExample:
 
 def load_example_catalog(directory: Path | None = None) -> list[ConnectorExample]:
     root = directory or examples_dir()
+    if not root.is_dir():
+        raise ConnectorExampleError("examples directory is missing")
     try:
         names = sorted(path.name for path in root.glob("*.json") if path.is_file())
     except OSError as exc:
@@ -160,7 +158,6 @@ def find_example(name: str, directory: Path | None = None) -> ConnectorExample:
 __all__ = [
     "ConnectorExample",
     "ConnectorExampleError",
-    "ConnectorExampleNotImportable",
     "ConnectorExampleNotFound",
     "examples_dir",
     "find_example",

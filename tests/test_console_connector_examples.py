@@ -48,6 +48,17 @@ def test_connector_examples_lists_builtin(tmp_path):
     assert mcp["importable"] is False
     assert mcp["tools"] == []
 
+    assert sum(1 for item in entries.values() if item["kind"] == "openapi") == 6
+    assert sum(1 for item in entries.values() if item["kind"] == "mcp") == 2
+
+
+def test_examples_are_listed_without_a_connector_store(tmp_path):
+    with TestClient(_app(tmp_path, connectors=False)) as client:
+        response = client.get("/api/connector-examples", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json()
+
 
 def test_connector_examples_requires_connectors_read(tmp_path):
     with TestClient(_app(tmp_path, roles=["requester"])) as client:
@@ -127,12 +138,19 @@ def test_import_rejects_unknown_and_mcp_examples(tmp_path):
             json={"example": "mcp-http.json"},
             headers=AUTH,
         )
+        bad_dry_run = client.post(
+            "/api/connectors/import-openapi",
+            json={"example": "sap-purchase-orders.json", "dry_run": "true"},
+            headers=AUTH,
+        )
 
     assert unknown.status_code == 404
     assert unknown.json() == {"error": "example_not_found"}
     assert unsafe.status_code == 404
     assert mcp.status_code == 400
     assert mcp.json() == {"error": "example_not_importable"}
+    assert bad_dry_run.status_code == 400
+    assert bad_dry_run.json() == {"error": "invalid_request"}
 
 
 def test_import_conflict_is_reported(tmp_path):
@@ -160,6 +178,25 @@ def test_import_conflict_is_reported(tmp_path):
     assert same.status_code == 201
     assert different.status_code == 409
     assert different.json() == {"error": "connector_conflict"}
+
+
+def test_reimport_reports_the_stored_record(tmp_path):
+    with TestClient(_app(tmp_path)) as client:
+        first = client.post(
+            "/api/connectors/import-openapi",
+            json={"example": "sap-purchase-orders.json"},
+            headers=AUTH,
+        )
+        client.post("/api/connectors/sap/disable", headers=AUTH)
+        second = client.post(
+            "/api/connectors/import-openapi",
+            json={"example": "sap-purchase-orders.json"},
+            headers=AUTH,
+        )
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert second.json()["connector"]["enabled"] is False
 
 
 def test_import_base_url_override_is_used(tmp_path):

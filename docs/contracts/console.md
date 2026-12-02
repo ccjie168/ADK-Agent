@@ -727,12 +727,12 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 | `example` | 是 | 内置示例文件名，例如 `sap-purchase-orders.json` |
 | `tenant` | 否 | 缺省为调用方租户；非 admin 指定其他租户 403 `tenant_forbidden` |
 | `base_url` | 否 | 覆盖示例的 `servers[0].url` |
-| `dry_run` | 否 | 为真只返回预览，不写存储、不写审计 |
+| `dry_run` | 否 | 布尔；为真只返回预览，不写存储、不写审计；非布尔 400 `invalid_request` |
 
 - 未知示例 404 `example_not_found`；示例名按目录精确匹配，不接受路径。
 - MCP 示例 400 `example_not_importable`；示例无法导入 400 `invalid_connector`。
 - 响应 `{connector, tools, skipped, dry_run}`；成功导入 201 并写 `connector.register`
-  审计。
+  审计，`connector` 是存储中的记录（同定义重发时包含原有的启用状态）。
 - 同 id 同定义重发 201（幂等），不同定义 409 `connector_conflict`，工具 id 与其他
   连接器冲突 409 `tool_id_conflict`。
 - 配置了凭据存储时沿用 `credential_unbound` 检查；内置示例本身没有 `auth_ref`。

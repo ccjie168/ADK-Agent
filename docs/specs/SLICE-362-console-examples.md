@@ -25,16 +25,22 @@ MCP 的 UI 表单（transport/command/args）不在本切片：stdio 等于本�
 - [ ] 示例目录列出六份 OpenAPI 与两份 MCP 记录，含工具与示意标记 ->
   `test_connector_examples_lists_builtin`
 - [ ] 目录需要 `connectors.read` -> `test_connector_examples_requires_connectors_read`
+- [ ] 未配置连接器存储时目录仍可读 ->
+  `test_examples_are_listed_without_a_connector_store`
 - [ ] 导入需要 `connectors.manage` -> `test_import_requires_connectors_manage`
 - [ ] dry-run 不写存储 -> `test_connector_example_preview_does_not_store`
 - [ ] 正式导入写连接器与审计 -> `test_import_connector_example_adds_it`
-- [ ] 未知、路径式与 MCP 示例被拒 -> `test_import_rejects_unknown_and_mcp_examples`
+- [ ] 未知、路径式、MCP 示例与非布尔 `dry_run` 被拒 ->
+  `test_import_rejects_unknown_and_mcp_examples`
 - [ ] 同 id 不同定义返回 409 -> `test_import_conflict_is_reported`
+- [ ] 重新导入返回存储中的记录（含启用状态） ->
+  `test_reimport_reports_the_stored_record`
 - [ ] `base_url` 覆盖生效 -> `test_import_base_url_override_is_used`
 - [ ] 连接器页接入示例目录与导入接口 -> `test_connectors_view_lists_builtin_examples`
 - [ ] 连接器页对 MCP 示例只展示提示 ->
   `test_connectors_view_keeps_mcp_examples_read_only`
 - [ ] 示例随 wheel 分发 -> `test_connector_examples_are_packaged`
+- [ ] 示例目录缺失时报错 -> `test_missing_example_directory_is_an_error`
 - [ ] `--full` 门禁通过
 
 ## 反例
@@ -55,9 +61,9 @@ MCP 的 UI 表单（transport/command/args）不在本切片：stdio 等于本�
 3. **信任边界**：示例是固定文件，导入接口只接受内置文件名，不接受上传或路径；
    dry-run 不写存储、不写审计。导入会写一条连接器记录与 `connector.register` 审计，
    与现有注册路径一致。MCP 的 stdio 执行不在 UI 开放。
-4. **恶意输入最坏结果**：路径式示例名按精确匹配被拒；错误示例由导入器校验；导入的
-   示例指向 `*.example.internal` 占位地址，不会自动产生真实出站流量。非 admin 不能
-   把导入写进其他租户。
+4. **恶意输入最坏结果**：路径式示例名按精确匹配被拒；错误示例由导入器校验。SAP、
+   Manhattan、MES 与 MCP 示例指向占位地址，GitHub/Jira/Slack 指向公开 API；导入本身
+   不出站，只有后续工具调用才会发起请求。非 admin 不能把导入写进其他租户。
 5. **失败是否泄露信息**：错误码固定；目录不含密钥；导入响应不含凭据。
 
 ## 证据

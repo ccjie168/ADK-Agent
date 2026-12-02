@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from adk_agent.connector_examples import ConnectorExampleError, load_example_catalog
 from adk_agent.core import ConnectorSpec
 from adk_agent.tools import import_openapi
 
@@ -188,3 +189,8 @@ def test_connector_examples_are_packaged():
     assert '"examples/connectors" = "adk_agent/connector_examples"' in pyproject.read_text(
         encoding="utf-8"
     )
+
+
+def test_missing_example_directory_is_an_error(tmp_path):
+    with pytest.raises(ConnectorExampleError):
+        load_example_catalog(tmp_path / "missing")
