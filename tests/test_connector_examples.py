@@ -100,8 +100,9 @@ def test_sap_example_marks_purchase_orders_confidential():
 
     imported = import_openapi(document, "sap")
 
-    create = next(tool for tool in imported.tools if tool.tool_id == "sap.createPurchaseOrder")
-    assert create.data_classes == ["internal", "confidential"]
+    for tool_id in ("sap.createPurchaseOrder", "sap.updatePurchaseOrder"):
+        tool = next(item for item in imported.tools if item.tool_id == tool_id)
+        assert tool.data_classes == ["internal", "confidential"]
 
 
 @pytest.mark.parametrize("stem", ILLUSTRATIVE)

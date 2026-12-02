@@ -182,7 +182,7 @@
 
 - `--connectors-dir DIR` 用文件存储；`--registry-url URL` 用控制面服务。二选一，必须提供一个。
 - `connectors list --tenant TENANT` 输出 JSON 数组，含全局与租户连接器。
-- `connectors register` 接受 `--id`、`--kind`（http/openapi/mcp）、`--base-url`、`--auth-ref`、`--methods`（逗号分隔）、`--path-prefixes`（逗号分隔）、`--data-classes`（逗号分隔）、可选 `--risk-level`（`L1`–`L4`，缺省按 L2 的治理下限）、`--timeout-seconds`、`--max-response-bytes`、可选 `--tenant`。输出已存记录的 JSON；同 id 不同定义退出 1。
+- `connectors register` 接受 `--id`、`--kind`（http/openapi/mcp）、`--base-url`、`--auth-ref`、`--methods`（逗号分隔）、`--path-prefixes`（逗号分隔）、`--data-classes`（逗号分隔）、可选 `--risk-level`（`L1`–`L4`，缺省按 L2 的治理下限）、`--timeout-seconds`、`--max-response-bytes`、可选 `--tenant`；MCP 连接器另接受 `--mcp-transport`（`stdio`/`http`）、`--mcp-command` 与 `--mcp-args`（逗号分隔）。输出已存记录的 JSON；同 id 不同定义退出 1。
 - 同时给了 `--credentials-dir` 或 `--credential-db` 时，两段租户引用必须有同租户的启用绑定，否则退出 1；全局连接器不得使用两段租户引用。
 - `connectors disable --id ID` 输出停用后的 JSON。未知 id 退出 1。
 - `connectors check --id ID` 输出 `ConnectorHealth` JSON，从 CLI 进程探测第一个路径前缀，不带凭据、不跟随重定向、超时不超过 5 秒。未知 id 退出 1；探测失败也输出结果并退出 0，因为结果本身就是检查结论。

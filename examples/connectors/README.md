@@ -33,7 +33,7 @@ MCP 走自己的开放标准，不使用 OpenAPI 文档。`mcp-http.json` 与 `m
 # HTTP MCP：base_url 是服务器地址，auth_ref 作为 Bearer 头发送
 adk-agent connectors register --kind mcp --id mcp-support \
   --base-url https://mcp.example.internal/mcp \
-  --mcp-transport http --data-classes internal \
+  --mcp-transport http --data-classes internal --risk-level L2 \
   --auth-ref secret://local/mcp-support-token \
   --connectors-dir data/connectors
 
