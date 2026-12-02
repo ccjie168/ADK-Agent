@@ -1,0 +1,58 @@
+SLICE-356 工具执行的数据分类边界（FR-004）
+
+日期: 2026-12-02
+范围: `docs/contracts/tool_gateway.md`、`src/adk_agent/tools/gateway.py`、
+      `tests/test_tool_data_boundary.py`、`docs/specs/SLICE-356-data-boundary.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `FunctionToolGateway.invoke` 不读 `data_classes` 属性：超范围工具照常执行，
+2 条用例（超范围拒绝、大小写严格）红；另 3 条（范围内允许、缺省兼容、无分类允许）
+守护既有行为。实现后 5 条全部转绿。契约先于实现更新。
+
+二、用例
+
+    $ python -m pytest tests/test_tool_data_boundary.py -q
+    5 passed
+
+    $ python -m pytest tests/test_tool_data_boundary.py tests/tools -q
+    73 passed
+
+- `test_tool_within_the_data_scope_is_allowed`：范围声明覆盖工具分类时允许
+- `test_tool_above_the_data_scope_is_denied`：超范围拒绝，处理器不被调用，审计
+  `data_class_denied`
+- `test_missing_scope_keeps_current_behaviour`：没有 `data_classes` 属性时行为不变
+- `test_tool_without_classes_is_allowed`：工具未声明分类时始终允许
+- `test_scope_attribute_is_parsed_strictly`：空白与重复项被规范化；大小写不匹配视为
+  不在范围内（分类名区分大小写）
+
+三、实现要点
+
+- `_caller_data_scope(invocation)`：从 `principal.attributes["data_classes"]` 读取
+  逗号分隔范围，去空白、去重；缺省返回 `None`（不限制）。
+- 在授权决策前检查：工具 `ToolSpec.data_classes` 必须是范围的子集，否则写
+  `error_code=data_class_denied` 的拒绝审计并抛 `ToolDenied`。
+- 范围只来自已认证 principal，不读请求体；旧 token 与本地文件 Agent 不受影响。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2930 passed, 16 skipped
+
+五、限制
+
+- 范围是调用方自声明（来自 token claims）；未声明的调用方不受限，迁移期这是兼容
+  取舍，后续可加"强制模式"开关。
+- 只检查工具声明与调用方范围；数据正文的实际分类仍依赖工具实现自报。

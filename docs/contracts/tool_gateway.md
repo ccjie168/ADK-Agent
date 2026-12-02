@@ -24,6 +24,17 @@ l4_default_deny`），同一 `tool_id` 取最高风险等级；拒绝仍映射�
 `async (manifest, tool_id, args, invocation) -> Mapping`：没有 `invocation` 时抛
 `SandboxToolError("tool_principal_unavailable")`；非映射输出包装成 `{"output": ...}`。
 
+## 数据分类边界（SLICE-356）
+
+`FunctionToolGateway.invoke` 在授权决策前检查数据分类：
+
+- 调用方在 `principal.attributes["data_classes"]` 用逗号分隔声明自己的数据范围，
+  允许空白与重复项（去空白、去重）。
+- 工具 `ToolSpec.data_classes` 必须全部落在该范围内，否则拒绝：HTTP 403
+  `tool_denied`，审计 `error_code=data_class_denied`，工具处理器不会被调用。
+- 没有 `data_classes` 属性的调用方不做限制（兼容旧 token 与本地文件 Agent）。
+- 工具没有声明分类时始终允许。
+
 ## 守护用例
 
 - `tests/test_hitl_gate.py::test_l3_tool_requires_approval`
