@@ -1258,6 +1258,11 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     401 仅对 GET/HEAD 重试；浏览器授权码与按用户令牌不在 v1。用户同时接受三项风险：
     平台首次持有 refresh token、OAuth 连接器先单副本、`token_url` 由管理员指定且无
     现成 egress allowlist 兜底。实现由 SLICE-353（声明与令牌束）起。
+20. ADR-0056（控制台登记 MCP 连接器，含 stdio 白名单）2026-12-02 提出 Proposed
+    （`docs/decisions/ADR-0056-mcp-ui-registration.md`）：控制台新增 MCP 表单；HTTP
+    MCP 与 CLI 同级；stdio 需要控制台启动参数 `--allow-mcp-stdio` 与
+    `--mcp-allow-command` 双重放行，表单固定 L3 并要求显式确认；只登记不执行，工具
+    仍在工具网关启动时发现。等待用户确认后才能进入实现。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
