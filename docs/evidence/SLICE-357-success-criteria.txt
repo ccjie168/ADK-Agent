@@ -1,0 +1,74 @@
+SLICE-357 计划的成功条件（FR-003）
+
+日期: 2026-12-02
+范围: `docs/contracts/orchestration_plan.md`、`docs/contracts/README.md`、
+      `docs/contracts/orchestration_plan.schema.json`、`src/adk_agent/core/orchestration.py`、
+      `src/adk_agent/core/__init__.py`、`src/adk_agent/__init__.py`、
+      `src/adk_agent/orchestration/errors.py`、`src/adk_agent/orchestration/executor.py`、
+      `src/adk_agent/orchestration/__init__.py`、
+      `tests/orchestration/test_success_criteria.py`、`docs/specs/SLICE-357-success-criteria.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `PlanStep` 禁止额外字段且没有 `SuccessCriteria`：新用例文件在切片前基线
+`9e9e993` 上整体收集失败（`ImportError: cannot import name 'SuccessCriteria'`），
+无法构造带条件的计划，执行器也不校验输出。实现后 8 条用例（14 个参数化实例）
+全部转绿。契约 `docs/contracts/orchestration_plan.md` 先于实现写入。
+
+二、用例
+
+    $ python -m pytest tests/orchestration/test_success_criteria.py -q
+    14 passed
+
+    $ python -m pytest tests/orchestration tests/core/test_contracts.py -q
+    98 passed, 2 skipped
+
+- `test_success_criteria_reject_invalid_shapes`：空条件、空白项、去空白后重复、超长项、
+  超过 10 项、`min_chars` 为 0 与超过 100000 全部拒绝
+- `test_success_criteria_accept_the_boundary_values`：200 字符项、10 项、`min_chars`
+  为 1 与 100000 的精确边界被接受
+- `test_success_criteria_check_reports_the_failed_rule`：按固定顺序返回
+  `missing_required_text`/`contains_forbidden_text`/`output_too_short`，满足时返回 `None`
+- `test_plan_digest_ignores_absent_success_criteria`：无条件的计划摘要等于剔除
+  `success_criteria` 后的规范 JSON 哈希；声明或改动条件会改变摘要
+- `test_executor_accepts_output_that_meets_its_criteria`：满足条件的输出写进结果并审计 ok
+- `test_executor_rejects_output_that_misses_its_criteria`：不满足时抛
+  `PlanExecutionError`，步骤审计 `error_code=success_criteria_failed`
+- `test_criteria_failure_is_retried_within_max_attempts`：第一次失败、第二次满足，
+  `max_attempts=2` 下步骤成功，重试审计记录同一错误码
+- `test_routing_plan_enforces_step_criteria`：路由计划同样在返回后校验
+
+三、实现要点
+
+- `SuccessCriteria`（`core/orchestration.py`）：`must_contain` 与 `must_not_contain`
+  最多 10 项、去空白后 1–200 字符且不得重复；`min_chars` 1–100000；三条规则至少一条，
+  构造期校验。`check(text)` 先必须包含、再禁止包含、最后最少字符数。
+- `PlanStep.success_criteria` 可选，默认 `None`；`plan_digest` 在规范化时剔除为 `None`
+  的 `success_criteria`，存量计划摘要与旧检查点不变。
+- 执行器在步骤调用返回后、写输出前求值；失败抛 `StepCriteriaFailed`
+  （`error_code=success_criteria_failed`），走既有的 `max_attempts` 重试与
+  `PlanExecutionError` 包装。所有策略共用 `_run_step`。
+- 契约 `docs/contracts/orchestration_plan.md` 记录规则、检查顺序、错误码、重试语义与
+  摘要兼容；`orchestration_plan.schema.json` 由导出脚本重生成。
+- 限制：条件只是输出形状检查，不做语义判断，不替代工具授权、数据边界与审批；失败
+  尝试已经产生的模型成本不退还，也不计入 `PlanResult.cost_usd` 与计划级预算检查
+  （与既有异常/超时重试口径一致）；租户级预算跟踪仍按每次真实调用记账。
+- `orchestration_plan.schema.json` 只表达机器形状；去空白、去重、单项长度与“至少一条
+  规则”是构造期校验，schema 本身更宽。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2949 passed, 16 skipped

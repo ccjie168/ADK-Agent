@@ -56,6 +56,7 @@ from .errors import (
     PlanDenied,
     PlanExecutionError,
     PlanTimeout,
+    StepCriteriaFailed,
     StepTimeout,
     SupervisorLimit,
     SupervisorProtocolError,
@@ -909,6 +910,13 @@ class PlanExecutor:
             attempt_started = time.perf_counter()
             try:
                 result = await self._call_with_controls(call, child, step.id, timeout, cancel)
+                failure = (
+                    step.success_criteria.check(result.text)
+                    if step.success_criteria is not None
+                    else None
+                )
+                if failure is not None:
+                    raise StepCriteriaFailed(step.id, failure)
             except PlanCancelled:
                 await self._audit_step(
                     child, step, input_text, None, "error", "cancelled", step_started

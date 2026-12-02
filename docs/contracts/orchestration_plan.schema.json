@@ -139,6 +139,17 @@
           ],
           "default": null
         },
+        "success_criteria": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SuccessCriteria"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "timeout_seconds": {
           "anyOf": [
             {
@@ -202,6 +213,44 @@
         }
       },
       "title": "RouteWhen",
+      "type": "object"
+    },
+    "SuccessCriteria": {
+      "additionalProperties": false,
+      "description": "Shape checks a step output must pass before it is accepted (FR-003).",
+      "properties": {
+        "min_chars": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Chars"
+        },
+        "must_contain": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Must Contain",
+          "type": "array"
+        },
+        "must_not_contain": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Must Not Contain",
+          "type": "array"
+        }
+      },
+      "title": "SuccessCriteria",
       "type": "object"
     }
   },

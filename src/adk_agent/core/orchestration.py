@@ -57,6 +57,47 @@ class SupervisorDecision(BaseModel):
         return self
 
 
+class SuccessCriteria(BaseModel):
+    """Shape checks a step output must pass before it is accepted (FR-003)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    must_contain: list[str] = Field(default_factory=list, max_length=10)
+    must_not_contain: list[str] = Field(default_factory=list, max_length=10)
+    min_chars: int | None = Field(default=None, gt=0, le=100000)
+
+    @field_validator("must_contain", "must_not_contain")
+    @classmethod
+    def _valid_terms(cls, value: list[str]) -> list[str]:
+        terms = [term.strip() for term in value]
+        if len(set(terms)) != len(terms):
+            raise ValueError("duplicate success criterion term")
+        for term in terms:
+            if not term:
+                raise ValueError("success criterion term must be non-empty")
+            if len(term) > 200:
+                raise ValueError("success criterion term is too long")
+        return terms
+
+    @model_validator(mode="after")
+    def _has_a_rule(self) -> SuccessCriteria:
+        if not self.must_contain and not self.must_not_contain and self.min_chars is None:
+            raise ValueError("success criteria need at least one rule")
+        return self
+
+    def check(self, text: str) -> str | None:
+        """Return the first failed rule code, or None when the output passes."""
+        for term in self.must_contain:
+            if term not in text:
+                return "missing_required_text"
+        for term in self.must_not_contain:
+            if term in text:
+                return "contains_forbidden_text"
+        if self.min_chars is not None and len(text.strip()) < self.min_chars:
+            return "output_too_short"
+        return None
+
+
 class PlanStep(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -73,6 +114,7 @@ class PlanStep(BaseModel):
     requires_approval: bool = False
     approval_reason: str = ""
     risk_level: RiskLevel | None = None
+    success_criteria: SuccessCriteria | None = None
 
     @property
     def needs_approval(self) -> bool:
@@ -243,8 +285,15 @@ class TraceNode(BaseModel):
 
 
 def plan_digest(plan: OrchestrationPlan) -> str:
-    """Hash the plan's canonical JSON. The digest is not part of the plan."""
+    """Hash the plan's canonical JSON. The digest is not part of the plan.
+
+    Fields added after a plan was published are dropped while absent, so an
+    unchanged plan keeps its digest (FR-003 success_criteria).
+    """
     payload = plan.model_dump(mode="json")
+    for step in payload.get("steps", []):
+        if step.get("success_criteria") is None:
+            step.pop("success_criteria", None)
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
