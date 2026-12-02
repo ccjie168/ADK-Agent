@@ -28,12 +28,16 @@ MCP 与 OpenAPI 不同：
    `connector_id`、`tenant`、`mcp_transport`（`http`/`stdio`）、`base_url`
    （http 为服务器地址，stdio 为 `stdio://<name>` 占位）、`data_classes`、
    `risk_level`、可选 `auth_ref`；stdio 另需 `mcp_command` 与 `mcp_args`（逗号分隔）。
-2. **HTTP MCP 与现有连接器同级。** 管理员可直接登记；`auth_ref` 只接受
-   `secret://<tenant>/<name>` 引用，表单不收集任何令牌值。带 `auth_ref` 时 `tenant`
-   必须显式、非空，且引用必须属于该租户；全局连接器不允许携带 `auth_ref`（与
-   `docs/contracts/credentials.md` 一致）。现有 `mcp-http.json` 与 README 的 HTTP
-   命令是“全局 + 两段引用”，按此规则会被 `credential_unbound` 拒绝，实现切片必须
-   同步改成 `tenant=local` 或改用单段全局引用。登记只写连接器记录，不发起连接。
+2. **HTTP MCP 与现有连接器同级。** 管理员可直接登记；`auth_ref` 只接受引用，表单不
+   收集任何令牌值。引用规则沿用 `docs/contracts/credentials.md`：
+   - 两段引用 `secret://<tenant>/<name>` 要求连接器 `tenant` 显式、非空且等于引用
+     租户；配置了凭据存储时，没有同租户启用绑定会被 `credential_unbound` 拒绝。
+   - 全局连接器（`tenant` 为空）不得使用两段引用；单段 `secret://<name>`（环境变量
+     映射）不受影响。
+
+   现有 `mcp-http.json` 与 README 的 HTTP 命令是“全局 + 两段引用”，配置凭据存储时
+   会被拒；实现切片必须同步改成 `tenant=local` 或改用单段全局引用。登记只写连接器
+   记录，不发起连接。
 3. **stdio MCP 默认关闭，双重放行才可登记。** 控制台进程必须同时满足：
    - 启动参数 `--allow-mcp-stdio`（默认关闭）；
    - `mcp_command` 出现在控制台启动参数 `--mcp-allow-command`（可重复，默认空）。
@@ -42,9 +46,10 @@ MCP 与 OpenAPI 不同：
    本地代码”）。不满足任一条件时表单只读并给出启动参数提示。
 4. **stdio 的风险下限是 L3。** 表单固定写 `risk_level="L3"`（需要审批）并强制
    幂等；管理员不能在表单里把 stdio 降到 L1/L2。HTTP MCP 保持调用方选择，缺省 L2。
-5. **审计与不回显。** 登记沿用现有 `connector.register` 审计：`target` 是连接器 id，
-   `args_hash` 覆盖整份 spec（含命令与参数），不单独记录明文命令、参数或密钥。若
-   确认后需要明文命令审计，实现时再扩展审计字段。
+5. **审计与不回显。** 登记沿用现有 `connector.register` 审计：`target` 是
+   `<tenant>/<id>`（全局连接器为 `global/<id>`），`args_hash` 覆盖整份 spec（含命令
+   与参数），不单独记录明文命令、参数或密钥。若确认后需要明文命令审计，实现时再扩展
+   审计字段。
 6. **只登记，不执行。** 控制台的登记路径不启动 MCP 服务器、不调用 `list_tools`；
    现有健康检查仍会探测 HTTP MCP（见背景）。工具在 `serve-tool-gateway` 启动时出现。表单提交成功后的提示写明这一点。
 7. **不开放 MCP 记录上传。** 导入接口仍只接受内置 OpenAPI 示例；MCP 只能通过表单
