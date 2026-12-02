@@ -197,6 +197,49 @@ def test_connector_grants_from_registry(tmp_path):
     assert entry["granted_agents"] == [{"id": "bot", "version": "1.0.0"}]
 
 
+def test_api_tools_exposes_metadata(tmp_path):
+    schema = {"type": "object"}
+    catalog = ToolCatalog(
+        version=1,
+        tools=[
+            ToolEntry(
+                tool_id="crm.read",
+                description="read",
+                source="function",
+                data_classes=["internal"],
+                risk_level="L2",
+                write=True,
+                idempotency_required=True,
+                delegation="controlled-service",
+                input_schema=schema,
+                version="2.1.0",
+                owner="integration-team",
+                timeout_seconds=12.5,
+            )
+        ],
+    )
+    store = _connector_store(tmp_path, _connector("crm.http"))
+    with TestClient(_app(tmp_path, catalog=catalog, connectors=store)) as client:
+        entries = _tools(client).json()
+
+    static = next(entry for entry in entries if entry["tool_id"] == "crm.read")
+    assert static["risk_level"] == "L2"
+    assert static["write"] is True
+    assert static["idempotency_required"] is True
+    assert static["requires_idempotency"] is True
+    assert static["delegation"] == "controlled-service"
+    assert static["input_schema"] == schema
+    assert static["version"] == "2.1.0"
+    assert static["owner"] == "integration-team"
+    assert static["timeout_seconds"] == 12.5
+
+    connector = next(entry for entry in entries if entry["tool_id"] == "crm.http")
+    assert connector["timeout_seconds"] == 10.0
+    assert connector["version"] == "1"
+    assert connector["owner"] == ""
+    assert connector["input_schema"] is None
+
+
 def _agents_file(tmp_path) -> str:
     path = tmp_path / "agents.py"
     path.write_text(

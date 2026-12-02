@@ -1,0 +1,69 @@
+SLICE-358 工具目录元数据（FR-006）
+
+日期: 2026-12-02
+范围: `docs/contracts/cli.md`、`docs/contracts/console.md`、`src/adk_agent/tools/catalog.py`、
+      `src/adk_agent/console.py`、`tests/test_tool_catalog.py`、
+      `tests/test_console_tools.py`、`docs/specs/SLICE-358-catalog-metadata.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `ToolEntry` 禁止额外字段：带新字段的目录文件在切片前基线 `2693f36` 上校验失败
+（`ToolCatalogError`/`ValidationError`），连接器条目没有 `timeout_seconds`，
+`/api/tools` 缺风险、写、幂等、委派、schema、版本、Owner 与超时键。新增 5 条用例在
+基线上全部红；实现后与既有用例一起 28 passed。契约 `docs/contracts/cli.md` 与
+`docs/contracts/console.md` 先于实现更新。
+
+二、用例
+
+    $ python -m pytest tests/test_tool_catalog.py tests/test_console_tools.py -q
+    28 passed
+
+    $ python -m pytest tests/test_tool_catalog.py tests/test_console_tools.py \
+          tests/test_openapi_import.py tests/test_connector_oauth.py \
+          tests/core/test_contracts.py -q
+    89 passed
+
+- `test_catalog_entry_metadata_roundtrips`：目录文件读回 `input_schema`、`version`、
+  `owner`、`timeout_seconds` 以及风险/写/幂等/委派
+- `test_catalog_entry_metadata_defaults_are_backward_compatible`：旧条目默认
+  `version="1"`、`owner=""`、`timeout_seconds=None`、`input_schema=None`
+- `test_catalog_entry_metadata_validation`：非法版本、65 字符版本、201 字符 Owner、
+  超时 0/3601、非对象 schema、非有限浮点（`Infinity`）、序列化后 65537 字节的 schema
+  全部拒绝；64 字符版本、200 字符 Owner、3600 秒与恰好 65536 字节的 schema 被接受；
+  直接构造时不可序列化对象与负超时也拒绝
+- `test_connector_entry_carries_timeout_and_defaults`：单条目与 operations 两个分支
+  都带连接器超时，版本/ Owner / schema 取默认
+- `test_api_tools_exposes_metadata`：`GET /api/tools` 返回全部治理字段；连接器条目
+  的 `timeout_seconds` 来自连接器定义
+
+三、实现要点
+
+- `ToolEntry` 新增 `input_schema`（JSON 对象，紧凑序列化后 ≤65536 字节，
+  `allow_nan=False` 拒绝 `NaN`/`Infinity`）、`version`（默认 `1`，安全名模式、
+  ≤64 字符）、`owner`（≤200 字符）、`timeout_seconds`（0–3600，不含 0，浮点）。
+- `connector_tool_entries` 把 `ConnectorSpec.timeout_seconds` 传成浮点；其余新字段
+  用默认值。
+- 控制台 `_view` 返回 `risk_level`、`write`、`idempotency_required`、
+  `requires_idempotency`、`delegation`、`input_schema`、`version`、`owner`、
+  `timeout_seconds`。
+- 这些字段只用于展示：超时不约束执行，`input_schema` 不做运行时参数校验；执行边界
+  仍由工具授权、数据分类与审批负责。
+- 限制：运行时 `ToolSpec` 不携带 Owner/版本/schema；这些字段只存在于目录与连接器
+  条目。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2954 passed, 16 skipped

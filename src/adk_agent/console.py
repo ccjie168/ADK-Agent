@@ -5217,6 +5217,15 @@ def build_console_app(
                 "source": tool.source,
                 "data_classes": list(tool.data_classes),
                 "requires_approval": tool.requires_approval,
+                "risk_level": tool.risk_level,
+                "write": tool.write,
+                "idempotency_required": tool.idempotency_required,
+                "requires_idempotency": tool.requires_idempotency,
+                "delegation": tool.delegation,
+                "input_schema": tool.input_schema,
+                "version": tool.version,
+                "owner": tool.owner,
+                "timeout_seconds": tool.timeout_seconds,
                 "tenant": tool.tenant,
                 "granted_agents": [
                     {"id": agent_id, "version": version} for agent_id, version in granted

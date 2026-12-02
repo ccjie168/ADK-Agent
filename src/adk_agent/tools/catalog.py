@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from ..core import ConnectorSpec, DelegationMode, RiskLevel
 
@@ -41,6 +41,23 @@ class ToolEntry(BaseModel):
     write: bool = False
     idempotency_required: bool | None = None
     delegation: DelegationMode = "service"
+    input_schema: dict[str, Any] | None = None
+    version: str = Field(default="1", min_length=1, max_length=64, pattern=_SAFE_NAME)
+    owner: str = Field(default="", max_length=200)
+    timeout_seconds: float | None = Field(default=None, gt=0, le=3600)
+
+    @field_validator("input_schema")
+    @classmethod
+    def _schema_size(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        try:
+            encoded = json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("input_schema must be finite, JSON serializable data") from exc
+        if len(encoded.encode("utf-8")) > 65536:
+            raise ValueError("input_schema exceeds 64 KiB")
+        return value
 
     @property
     def requires_idempotency(self) -> bool:
@@ -98,6 +115,7 @@ def connector_tool_entries(specs: Iterable[ConnectorSpec]) -> list[ToolEntry]:
                         risk_level=risk,
                         write=operation.write,
                         delegation=spec.delegation,
+                        timeout_seconds=float(spec.timeout_seconds),
                     )
                 )
             continue
@@ -111,6 +129,7 @@ def connector_tool_entries(specs: Iterable[ConnectorSpec]) -> list[ToolEntry]:
                 tenant=spec.tenant,
                 risk_level=spec.risk_level,
                 delegation=spec.delegation,
+                timeout_seconds=float(spec.timeout_seconds),
             )
         )
     return entries
