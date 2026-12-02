@@ -11,15 +11,16 @@ SLICE-355 运行路径模型降级（FR-010）
 `_wrap_model` 不接收 manifest：5 条用例因 `TypeError`/断言失败而红；1 条“部分输出后
 不降级”在基线即通过（守护既有行为）。验证轮补的 6 条（构建失败审计、单 provider
 原异常、spec 字符串构建、alias 拒绝不回落、子 Agent 隔离、无 alias 策略）在修复前
-也红。实现后 12 条全部转绿。契约先于实现更新。
+也红（其中 1 条守护既有行为）。第二次验证轮再补 1 条“首个候选延迟构建”用例，修复前
+也红。实现后 13 条全部转绿。契约先于实现更新。
 
 二、用例
 
     $ python -m pytest tests/test_model_fallback_runtime.py -q
-    12 passed
+    13 passed
 
     $ python -m pytest tests/test_model_fallback_runtime.py tests/models tests/test_console.py -q
-    111 passed
+    112 passed
 
 - `test_gateway_llm_falls_back_to_the_next_candidate`：首个候选输出前失败，切到下一个
   并成功；错误审计 `fallback_count=0`，成功审计 `fallback_count=1` 且 `model_alias`
@@ -42,6 +43,8 @@ SLICE-355 运行路径模型降级（FR-010）
   manifest
 - `test_wrap_model_without_alias_uses_the_manifest_policy`：无 alias 的 manifest 使用
   其策略
+- `test_wrap_model_defers_the_first_candidate_build`：首个候选延迟构建，构建失败写
+  error 审计并降级到下一个候选
 
 三、实现要点
 
@@ -72,7 +75,7 @@ SLICE-355 运行路径模型降级（FR-010）
     [PASS] secrets
     ALL PASS
 
-    test 步: 2924 passed, 16 skipped
+    test 步: 2925 passed, 16 skipped
 
 五、限制
 

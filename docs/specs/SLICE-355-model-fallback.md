@@ -38,6 +38,8 @@ HTTP 模型网关早已支持 alias 候选与降级（ADR-0033），但控制台
   `test_wrap_model_does_not_share_the_manifest_with_sub_agents`
 - [x] 无 alias 的 manifest 使用其策略 ->
   `test_wrap_model_without_alias_uses_the_manifest_policy`
+- [x] 首个候选也延迟构建，构建失败可降级 ->
+  `test_wrap_model_defers_the_first_candidate_build`
 - [x] `--full` 门禁通过
 
 ## 反例

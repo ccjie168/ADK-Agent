@@ -308,8 +308,38 @@ def test_wrap_model_builds_later_candidates_with_a_spec_string(monkeypatch):
     _wrap_model(agent, FakeAudit(), _manifest())
 
     delegate = agent.model._build("gemini", "m2")
-    assert built == ["gemini:m1", "gemini:m2"]
+    assert built == ["gemini:m2"]
     assert delegate.model == "m2"
+
+
+def test_wrap_model_defers_the_first_candidate_build(monkeypatch):
+    attempted: list[str] = []
+
+    def fake_build(spec):
+        attempted.append(spec)
+        if spec == "gemini:m1":
+            raise ImportError("provider package missing")
+
+        class OkDelegate(BaseLlm):
+            async def generate_content_async(self, llm_request, stream=False):
+                yield FakeResponse("from-m2")
+
+        return OkDelegate(model="m2")
+
+    monkeypatch.setattr("adk_agent.models.build_model", fake_build)
+    agent = LlmAgent(name="probe", model=build_model("gemini:gemini-2.5-pro"), instruction="x")
+    audit = FakeAudit()
+
+    _wrap_model(agent, audit, _manifest())  # must not raise when m1 cannot build
+
+    responses = _collect(agent.model)
+
+    assert attempted == ["gemini:m1", "gemini:m2"]
+    assert responses[0].content.parts[0].text == "from-m2"
+    assert [(event.status, event.fallback_count) for event in audit.events] == [
+        ("error", 0),
+        ("ok", 1),
+    ]
 
 
 def test_wrap_model_keeps_alias_mode_when_admission_denies():

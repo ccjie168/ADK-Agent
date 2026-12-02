@@ -136,7 +136,7 @@ class GatewayLlm(BaseLlm):
                         result_hash=None,
                         tokens=None,
                         cost_usd=None,
-                        egress=egress_for(provider),
+                        egress="none",  # nothing was sent: the delegate failed to build
                         status="error",
                         error_code=type(exc).__name__,
                         started=started,

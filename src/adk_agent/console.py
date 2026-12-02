@@ -2959,25 +2959,21 @@ def _wrap_model(agent: Any, audit: AuditSink, manifest: Any | None = None) -> No
             tuple(getattr(manifest, "data_scopes", ()) or ()) if manifest is not None else ()
         )
         candidates: tuple[Any, ...] = ()
-        delegate = model
         if alias is not None:
             from .models.routing import resolve_candidates
 
             # A denied alias stays in alias mode and denies at call time; it must
-            # never silently fall back to the artifact's concrete model.
+            # never silently fall back to the artifact's concrete model. Candidates
+            # (including the first) are built lazily at call time so a build failure
+            # is audited and falls through to the next candidate.
             try:
                 resolved = resolve_candidates(policy, alias, list(data_classes))
             except Exception:  # noqa: BLE001  # ModelDenied: deny on the call instead
                 resolved = []
             candidates = tuple(resolved)
-            if resolved:
-                first = resolved[0]
-                provider = first.provider
-                if first.provider != provider_for_model(model) or first.model != model.model:
-                    delegate = build_model(f"{first.provider}:{first.model}")
         agent.model = GatewayLlm(
-            model=getattr(delegate, "model", model.model),
-            delegate=delegate,
+            model=model.model,
+            delegate=model,
             provider=provider,
             policy=policy,
             audit=audit,
