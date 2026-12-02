@@ -42,7 +42,27 @@ l4_default_deny`），同一 `tool_id` 取最高风险等级；拒绝仍映射�
 - 覆盖范围：检查只在 `FunctionToolGateway.invoke`；ADK 进程内工具（`ToolGuard`）
   尚未执行该检查，`ToolGrant.data_classes` 也尚未作为服务端限制生效。
 
+## 工具级限流（SLICE-359）
+
+`ToolSpec` 可声明每租户的调用频次上限：
+
+- `max_calls_per_window`：窗口内允许的调用次数，正整数；缺省为 `None`（不限）。
+- `rate_window_seconds`：固定窗口长度，正数，默认 `60`。
+
+`FunctionToolGateway.invoke` 在数据分类、授权决策与审批检查通过后、幂等 claim 之前
+按 `(principal.tenant, tool_id)` 计数；每个工具一份进程内固定窗口计数。
+
+- 超过上限：拒绝并抛 `ToolRateLimited`，审计 `error_code=tool_rate_limited`，处理器
+  不执行；HTTP 网关返回 429 `{"error":"tool_rate_limited"}`，并带 `Retry-After`
+  秒数（向上取整、至少 1）。
+- 窗口滚动后恢复；拒绝本身不延长窗口。
+- 计数按租户隔离；幂等重放同样计数（限流先于幂等 claim）。
+- 计数只在进程内：多副本各自计数，未共享窗口。需要跨副本一致时按既有入口限流的
+  Redis 方案另做切片。
+- 未声明 `max_calls_per_window` 的工具完全不受影响。
+
 ## 守护用例
 
 - `tests/test_hitl_gate.py::test_l3_tool_requires_approval`
 - `tests/tools/test_tool_gateway.py::test_allowed_tool_is_audited`
+- `tests/tools/test_tool_rate_limit.py::test_tool_rate_limit_denies_the_next_call`

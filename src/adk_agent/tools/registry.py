@@ -20,6 +20,14 @@ class ToolSpec:
     idempotency_required: bool | None = None
     risk_level: RiskLevel | None = None
     delegation: DelegationMode = "service"
+    max_calls_per_window: int | None = None
+    rate_window_seconds: float = 60.0
+
+    def __post_init__(self) -> None:
+        if self.max_calls_per_window is not None and self.max_calls_per_window < 1:
+            raise ValueError("max_calls_per_window must be at least 1")
+        if self.rate_window_seconds <= 0:
+            raise ValueError("rate_window_seconds must be greater than 0")
 
     @property
     def requires_idempotency(self) -> bool:

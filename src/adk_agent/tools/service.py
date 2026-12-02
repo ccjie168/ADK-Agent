@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -25,6 +26,7 @@ from .gateway import (
     ToolDenied,
     ToolIdempotencyInProgress,
     ToolIdempotencyMissing,
+    ToolRateLimited,
     ToolResultUnknown,
 )
 from .policy import GrantPolicyEngine
@@ -111,6 +113,13 @@ def build_tool_gateway_app(
         except ToolResultUnknown:
             _record_tool_call(metrics, tool_id, "error", started)
             return JSONResponse({"error": "tool_result_unknown"}, status_code=502)
+        except ToolRateLimited as exc:
+            _record_tool_call(metrics, tool_id, "denied", started)
+            return JSONResponse(
+                {"error": "tool_rate_limited"},
+                status_code=429,
+                headers={"Retry-After": str(max(1, math.ceil(exc.retry_after)))},
+            )
         except ToolDenied:
             _record_tool_call(metrics, tool_id, "denied", started)
             return JSONResponse({"error": "tool_denied"}, status_code=403)

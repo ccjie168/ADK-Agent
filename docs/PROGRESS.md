@@ -1,14 +1,14 @@
 # 项目进度登记
 
 更新日期: 2026-12-02
-分支: feat/slice-358-catalog-metadata（master 已含 SLICE-357）
-最新提交: `2693f36` feat: enforce plan step success criteria (SLICE-357) (#451)
+分支: feat/slice-359-tool-rate-limit（master 已含 SLICE-358）
+最新提交: `8004541` feat: add tool catalog governance metadata (SLICE-358) (#452)
 状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）。
 
 ## 本次暂停交接
 
-- 代码在 `master`，`2693f36`。SLICE-113 到 357 已合并；ADR-0050 到 ADR-0055 全部交付；全量验收 14/14；SLICE-358（工具目录元数据，FR-006）正在收尾。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: `--full` 9 步全 PASS，2954 passed, 16 skipped（SLICE-358，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
+- 代码在 `master`，`8004541`。SLICE-113 到 358 已合并；ADR-0050 到 ADR-0055 全部交付；全量验收 14/14；SLICE-359（工具级限流，FR-006）正在收尾。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
+- 最近门禁: `--full` 9 步全 PASS，2961 passed, 16 skipped（SLICE-359，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-12-01 在 `9877cfe`（ADR-0053/0054 与 SLICE-346 之后）跑出 14/14 PASS（`docs/evidence/prove-2026-12-01.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-30.txt`、`prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 - 治理规则已改为切片级自动：spec 到合并不再逐次确认，合并前必须有独立只读验证代理。
@@ -1216,7 +1216,11 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         schema。8 条新用例先红后绿。合并 `2693f36`（#451）。
       - SLICE-358 工具目录元数据（full，FR-006）：`ToolEntry` 新增输入 schema、版本、
         Owner 与超时；连接器条目带连接器超时；`GET /api/tools` 返回风险、写、幂等、
-        委派、schema、版本、Owner 与超时。5 条新用例先红后绿。
+        委派、schema、版本、Owner 与超时。5 条新用例先红后绿。合并 `8004541`（#452）。
+      - SLICE-359 工具级限流（full，FR-006）：`ToolSpec` 声明
+        `max_calls_per_window`/`rate_window_seconds`，`FunctionToolGateway` 在授权与
+        审批后、幂等 claim 前按租户计数，超限审计 `tool_rate_limited`，HTTP 429 带
+        `Retry-After`；未声明上限的工具行为不变。7 条新用例先红后绿。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由

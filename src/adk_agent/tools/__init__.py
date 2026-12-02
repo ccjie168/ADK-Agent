@@ -14,7 +14,7 @@ from .catalog import (
 )
 from .connectors import ConnectorDenied, ConnectorResponse, build_connector_tools
 from .enforcement import declared_tool_ids, install_declared_guards
-from .gateway import FunctionToolGateway, ToolDenied
+from .gateway import FunctionToolGateway, ToolDenied, ToolRateLimited
 from .guard import ToolGuard, install_tool_guard
 from .http_gateway import HttpToolGateway, ToolGatewayError
 from .idempotency import FileToolIdempotencyStore
@@ -49,6 +49,7 @@ __all__ = [
     "ToolEntry",
     "ToolGatewayError",
     "ToolGuard",
+    "ToolRateLimited",
     "ToolSpec",
     "build_tool_gateway_app",
     "declared_tool_ids",
