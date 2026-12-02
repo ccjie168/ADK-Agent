@@ -2938,20 +2938,55 @@ class ProgressBuffer:
         return item
 
 
-def _wrap_model(agent: Any, audit: AuditSink) -> None:
-    """Route an agent's ADK model through the policy gateway."""
+def _wrap_model(agent: Any, audit: AuditSink, manifest: Any | None = None) -> None:
+    """Route an agent's ADK model through the policy gateway.
+
+    With a registry manifest, the manifest's model policy, alias and data scopes
+    drive ordered candidate fallback; file-loaded agents keep one provider.
+    """
+    from .models import build_model
+    from .models.gateway import ModelDenied
+
     model = getattr(agent, "model", None)
     if isinstance(model, BaseLlm):
         provider = provider_for_model(model)
+        policy = (
+            manifest.model_policy
+            if manifest is not None
+            else ModelPolicy(provider_allowlist=[provider])
+        )
+        alias = getattr(manifest, "model_alias", None) if manifest is not None else None
+        data_classes = (
+            tuple(getattr(manifest, "data_scopes", ()) or ()) if manifest is not None else ()
+        )
+        candidates: tuple[Any, ...] = ()
+        delegate = model
+        if alias is not None:
+            from .models.routing import resolve_candidates
+
+            try:
+                resolved = resolve_candidates(policy, alias, list(data_classes))
+            except ModelDenied:
+                resolved = []
+            if resolved:
+                candidates = tuple(resolved)
+                first = resolved[0]
+                provider = first.provider
+                if first.provider != provider_for_model(model) or first.model != model.model:
+                    delegate = build_model(f"{first.provider}:{first.model}")
         agent.model = GatewayLlm(
-            model=model.model,
-            delegate=model,
+            model=getattr(delegate, "model", model.model),
+            delegate=delegate,
             provider=provider,
-            policy=ModelPolicy(provider_allowlist=[provider]),
+            policy=policy,
             audit=audit,
+            model_alias=alias,
+            candidates=candidates,
+            data_classes=data_classes,
+            delegate_factory=build_model if candidates else None,
         )
     for sub in getattr(agent, "sub_agents", None) or ():
-        _wrap_model(sub, audit)
+        _wrap_model(sub, audit, manifest)
 
 
 def build_console_app(
@@ -3210,7 +3245,7 @@ def build_console_app(
 
     def _register(name: str, agent: Any, manifest: AgentManifest | None = None) -> None:
         if not isinstance(agent, SandboxAgent):
-            _wrap_model(agent, audit)
+            _wrap_model(agent, audit, manifest)
             install_tool_sandbox(agent, ToolSandbox(sandbox_policy))
             install_declared_guards(agent, audit, overlay=tool_grants)
         runner = make_runner(app_name=name, agent=agent, session_service=service)
