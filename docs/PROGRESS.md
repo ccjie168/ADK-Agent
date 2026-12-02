@@ -1279,10 +1279,13 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     仍在工具网关启动时发现。实现由 SLICE-363 交付；批准路径同样执行白名单检查。
 21. ADR-0057（配置版本与关联发布，FR-014）2026-12-03 提出 Proposed
     （`docs/decisions/ADR-0057-config-release.md`）：新增签名 `ConfigRelease` 记录，
-    把 agent 版本与工件、模型策略摘要、工具钉和策略快照钉在一起；文件/Postgres
-    release store；`releases publish/list/show/verify`；`--release-ref` 加载并拒绝
-    策略或工具漂移；v1 不单独建模 prompt、不做 HTTP `/v1/releases` 与控制台面板。
-    等待用户确认后才能进入实现。
+    钉住 agent 工件、实际默认模型、按 `tool_grants` 解析的工具钉、连接器脱敏钉与
+    策略快照；文件/Postgres release store 用 create-if-absent；`releases
+    publish/list/show/verify`；`--release-ref` 按消费端校验矩阵加载，控制台锁住
+    `PUT /api/policy`，`serve*` 用 `--policy` 只做校验；v1 明确是 opt-in，未用
+    release 的部署不受 FR-014 保护，后续 SLICE-369 提供 `--require-release` 与迁移
+    手册。v1 不单独建模 prompt、不做 HTTP `/v1/releases` 与控制台面板。等待用户
+    确认后才能进入实现。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
