@@ -1,5 +1,6 @@
 {
   "openapi": "3.0.3",
+  "x-connector-id": "manhattan",
   "info": {
     "title": "Manhattan WMS inventory (illustrative)",
     "version": "1.0.0",

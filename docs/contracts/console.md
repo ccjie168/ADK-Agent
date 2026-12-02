@@ -681,6 +681,62 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 - `granted_agents` 来自该租户注册表记录中 `manifest.tool_grants` 的同名工具，按 `(id, version)` 排序。没有注册表时为空列表；注册表损坏返回 500 `registry_corrupt`。
 - 结果按 `tool_id` 排序。
 
+## `GET /api/connector-examples` -> `[ConnectorExample]`
+
+内置连接器示例目录。需要 `connectors.read` 能力；不要求配置连接器存储。
+
+```json
+{
+  "name": "sap-purchase-orders.json",
+  "kind": "openapi",
+  "connector_id": "sap",
+  "title": "SAP Purchase Orders (illustrative)",
+  "description": "…",
+  "illustrative": true,
+  "importable": true,
+  "server": "https://sap.example.internal/…",
+  "transport": null,
+  "risk_level": "L2",
+  "tools": [
+    {
+      "tool_id": "sap.listPurchaseOrders",
+      "risk_level": "L2",
+      "data_classes": ["internal"],
+      "write": false,
+      "requires_approval": false
+    }
+  ],
+  "note": ""
+}
+```
+
+- 示例来自仓库 `examples/connectors/`；安装包里是 `adk_agent/connector_examples/`。OpenAPI
+  文档的 `x-connector-id` 决定 `connector_id`。
+- `illustrative` 为真表示该文档描述里含 `not a vendor-certified`；MCP 记录恒为真。
+- `importable` 只对 OpenAPI 为真；MCP 条目只展示 `transport`/`risk_level` 与 CLI 提示。
+- 目录不可读返回 500 `examples_unavailable`。
+
+## `POST /api/connectors/import-openapi`
+
+需要 `connectors.manage`；未配置连接器存储返回 404 `connectors_not_configured`。
+
+请求体：
+
+| 字段 | 必需 | 说明 |
+| --- | --- | --- |
+| `example` | 是 | 内置示例文件名，例如 `sap-purchase-orders.json` |
+| `tenant` | 否 | 缺省为调用方租户；非 admin 指定其他租户 403 `tenant_forbidden` |
+| `base_url` | 否 | 覆盖示例的 `servers[0].url` |
+| `dry_run` | 否 | 布尔；为真只返回预览，不写存储、不写审计；非布尔 400 `invalid_request` |
+
+- 未知示例 404 `example_not_found`；示例名按目录精确匹配，不接受路径。
+- MCP 示例 400 `example_not_importable`；示例无法导入 400 `invalid_connector`。
+- 响应 `{connector, tools, skipped, dry_run}`；成功导入 201 并写 `connector.register`
+  审计，`connector` 是存储中的记录（同定义重发时包含原有的启用状态）。
+- 同 id 同定义重发 201（幂等），不同定义 409 `connector_conflict`，工具 id 与其他
+  连接器冲突 409 `tool_id_conflict`。
+- 配置了凭据存储时沿用 `credential_unbound` 检查；内置示例本身没有 `auth_ref`。
+
 ## `GET /api/connectors?tenant=<name>` -> `[ConnectorSpec]`
 
 只读连接器列表，按 `connector_id` 排序。全局连接器（`tenant` 为 `null`）对所有租户可见。
@@ -999,3 +1055,5 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 
 - `tests/test_console.py::test_api_requires_token`
 - `tests/security/test_authz_matrix.py::test_every_api_route_is_classified`
+- `tests/test_console_connector_examples.py::test_connector_examples_lists_builtin`
+- `tests/test_console_connector_examples.py::test_import_connector_example_adds_it`

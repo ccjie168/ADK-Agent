@@ -42,3 +42,22 @@ def test_credentials_view_never_sends_secret_material():
         # server-side concerns and must never be collected here.
         for forbidden in ("wrapped_secret", "secret_key_id", "secret_version", 'type="password"'):
             assert forbidden not in src
+
+
+def test_connectors_view_lists_builtin_examples():
+    src = _read("src", "views", "ConnectorsView.vue")
+
+    assert "/api/connector-examples" in src
+    assert "/api/connectors/import-openapi" in src
+    assert "dry_run" in src
+    assert "示意，非厂商认证" in src
+    assert "example.importable && canManage" in src
+    assert 'v-else-if="!error"' in src
+    assert "canManage && !error" in src
+
+
+def test_connectors_view_keeps_mcp_examples_read_only():
+    src = _read("src", "views", "ConnectorsView.vue")
+
+    assert "example.kind === 'mcp'" in src
+    assert "MCP 记录请按提示用 CLI 登记" in src

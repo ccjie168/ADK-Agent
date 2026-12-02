@@ -38,6 +38,12 @@ from .compose import (
     compose_and_publish,
     list_templates,
 )
+from .connector_examples import (
+    ConnectorExampleError,
+    ConnectorExampleNotFound,
+    find_example,
+    load_example_catalog,
+)
 from .core import (
     CAPABILITIES_ALL,
     CAPABILITIES_BASE,
@@ -159,7 +165,14 @@ from .semantics import (
     ConceptSchemeStoreUnavailable,
     route_request,
 )
-from .tools import ToolCatalog, ToolEntry, connector_tool_entries, install_declared_guards
+from .tools import (
+    OpenApiImportError,
+    ToolCatalog,
+    ToolEntry,
+    connector_tool_entries,
+    import_openapi,
+    install_declared_guards,
+)
 from .tracing import resolve_trace_id
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -5278,6 +5291,125 @@ def build_console_app(
                 row["temporary"] += 1
         return sorted(counts.values(), key=lambda row: row["tool_id"])
 
+    async def _persist_connector(
+        store: ConnectorStore, spec: ConnectorSpec, caller: Principal
+    ) -> tuple[Any, JSONResponse | None]:
+        try:
+            stored = await store.add(spec)
+        except ConnectorToolIdConflict:
+            return None, JSONResponse({"error": "tool_id_conflict"}, status_code=409)
+        except ConnectorConflict:
+            return None, JSONResponse({"error": "connector_conflict"}, status_code=409)
+        except ConnectorStoreUnavailable:
+            logger.exception("connector register failed: id=%s", spec.connector_id)
+            return None, JSONResponse({"error": "connector_store_unavailable"}, status_code=503)
+        except ConnectorStoreError:
+            logger.exception("connector register failed: id=%s", spec.connector_id)
+            return None, JSONResponse({"error": "connector_store_unavailable"}, status_code=503)
+        await audit.emit(
+            AuditEvent(
+                event_id=uuid.uuid4().hex,
+                run_id=uuid.uuid4().hex,
+                trace_id=uuid.uuid4().hex,
+                tenant=caller.tenant,
+                principal=caller,
+                agent_ref=AgentRef(
+                    id=spec.connector_id,
+                    version="connector",
+                    digest=f"sha256:{hash_text(spec.model_dump_json())}",
+                ),
+                action="connector.register",
+                target=f"{spec.tenant or 'global'}/{spec.connector_id}",
+                args_hash=hash_text(stored.model_dump_json()),
+                status="ok",
+                timestamp=datetime.now(timezone.utc),
+            )
+        )
+        return stored, None
+
+    @app.get("/api/connector-examples")
+    async def list_connector_examples(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "connectors.read")
+        if denied is not None:
+            return denied
+        try:
+            examples = load_example_catalog()
+        except ConnectorExampleError:
+            logger.exception("connector example catalog failed")
+            return JSONResponse({"error": "examples_unavailable"}, status_code=500)
+        return [example.public() for example in examples]
+
+    @app.post("/api/connectors/import-openapi")
+    async def import_connector_example(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "connectors.manage")
+        if denied is not None:
+            return denied
+        if connectors is None:
+            return JSONResponse({"error": "connectors_not_configured"}, status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        name = body.get("example")
+        if not isinstance(name, str) or not name:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        raw_dry_run = body.get("dry_run", False)
+        if not isinstance(raw_dry_run, bool):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        dry_run = raw_dry_run
+        target = body.get("tenant")
+        if target is not None and not isinstance(target, str):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        tenant = target or caller.tenant
+        if tenant != caller.tenant and "admin" not in caller.roles:
+            return JSONResponse({"error": "tenant_forbidden"}, status_code=403)
+        base_url = body.get("base_url")
+        if base_url is not None and not isinstance(base_url, str):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        try:
+            example = find_example(name)
+        except ConnectorExampleNotFound:
+            return JSONResponse({"error": "example_not_found"}, status_code=404)
+        except ConnectorExampleError:
+            logger.exception("connector example catalog failed")
+            return JSONResponse({"error": "examples_unavailable"}, status_code=500)
+        if example.kind != "openapi":
+            return JSONResponse({"error": "example_not_importable"}, status_code=400)
+        try:
+            imported = import_openapi(
+                example.document,
+                example.connector_id,
+                tenant=tenant,
+                base_url=base_url or None,
+            )
+        except OpenApiImportError:
+            return JSONResponse({"error": "invalid_connector"}, status_code=400)
+        payload = {
+            "connector": imported.connector.model_dump(mode="json"),
+            "tools": [tool.model_dump(mode="json") for tool in imported.tools],
+            "skipped": imported.skipped,
+            "dry_run": dry_run,
+        }
+        if dry_run:
+            return JSONResponse(payload, status_code=200)
+        if credentials is not None:
+            try:
+                bound = await credential_is_bound(credentials, imported.connector)
+            except CredentialStoreError:
+                logger.exception("credential list failed: tenant=%s", imported.connector.tenant)
+                return JSONResponse({"error": "credential_store_unavailable"}, status_code=503)
+            if not bound:
+                return JSONResponse({"error": "credential_unbound"}, status_code=400)
+        stored, failure = await _persist_connector(connectors, imported.connector, caller)
+        if failure is not None:
+            return failure
+        payload["connector"] = stored.model_dump(mode="json")
+        return JSONResponse(payload, status_code=201)
+
     @app.get("/api/connectors")
     async def list_connectors(request: Request, tenant: str | None = None) -> Any:
         caller = _principal_for(request)
@@ -5322,37 +5454,9 @@ def build_console_app(
                 return JSONResponse({"error": "credential_store_unavailable"}, status_code=503)
             if not bound:
                 return JSONResponse({"error": "credential_unbound"}, status_code=400)
-        try:
-            stored = await connectors.add(spec)
-        except ConnectorToolIdConflict:
-            return JSONResponse({"error": "tool_id_conflict"}, status_code=409)
-        except ConnectorConflict:
-            return JSONResponse({"error": "connector_conflict"}, status_code=409)
-        except ConnectorStoreUnavailable:
-            logger.exception("connector register failed: id=%s", spec.connector_id)
-            return JSONResponse({"error": "connector_store_unavailable"}, status_code=503)
-        except ConnectorStoreError:
-            logger.exception("connector register failed: id=%s", spec.connector_id)
-            return JSONResponse({"error": "connector_store_unavailable"}, status_code=503)
-        await audit.emit(
-            AuditEvent(
-                event_id=uuid.uuid4().hex,
-                run_id=uuid.uuid4().hex,
-                trace_id=uuid.uuid4().hex,
-                tenant=caller.tenant,
-                principal=caller,
-                agent_ref=AgentRef(
-                    id=spec.connector_id,
-                    version="connector",
-                    digest=f"sha256:{hash_text(spec.model_dump_json())}",
-                ),
-                action="connector.register",
-                target=f"{spec.tenant or 'global'}/{spec.connector_id}",
-                args_hash=hash_text(stored.model_dump_json()),
-                status="ok",
-                timestamp=datetime.now(timezone.utc),
-            )
-        )
+        stored, failure = await _persist_connector(connectors, spec, caller)
+        if failure is not None:
+            return failure
         return JSONResponse(stored.model_dump(mode="json"), status_code=201)
 
     @app.post("/api/connectors/{connector_id}/disable")

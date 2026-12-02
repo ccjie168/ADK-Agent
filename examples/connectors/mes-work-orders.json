@@ -1,5 +1,6 @@
 {
   "openapi": "3.0.3",
+  "x-connector-id": "mes",
   "info": {
     "title": "MES work orders (illustrative)",
     "version": "1.0.0",
