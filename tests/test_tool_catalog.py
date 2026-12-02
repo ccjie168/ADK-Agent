@@ -105,3 +105,92 @@ def test_connector_entry_skips_disabled():
     ]
 
     assert [entry.tool_id for entry in connector_tool_entries(specs)] == ["crm.on"]
+
+
+def test_catalog_entry_metadata_roundtrips(tmp_path):
+    schema = {"type": "object", "properties": {"id": {"type": "string"}}}
+    path = _write(
+        tmp_path,
+        {
+            "version": 1,
+            "tools": [
+                _entry(
+                    risk_level="L2",
+                    write=True,
+                    idempotency_required=True,
+                    delegation="controlled-service",
+                    input_schema=schema,
+                    version="2.1.0",
+                    owner="integration-team",
+                    timeout_seconds=12.5,
+                )
+            ],
+        },
+    )
+
+    [tool] = load_tool_catalog(path).tools
+
+    assert tool.input_schema == schema
+    assert tool.version == "2.1.0"
+    assert tool.owner == "integration-team"
+    assert tool.timeout_seconds == 12.5
+    assert tool.risk_level == "L2"
+    assert tool.write is True
+    assert tool.requires_idempotency is True
+
+
+def test_catalog_entry_metadata_defaults_are_backward_compatible(tmp_path):
+    path = _write(tmp_path, {"version": 1, "tools": [_entry()]})
+
+    [tool] = load_tool_catalog(path).tools
+
+    assert tool.input_schema is None
+    assert tool.version == "1"
+    assert tool.owner == ""
+    assert tool.timeout_seconds is None
+    assert tool.requires_idempotency is False
+
+
+def test_catalog_entry_metadata_validation(tmp_path):
+    invalid = [
+        {"version": "../bad"},
+        {"version": "v" * 65},
+        {"owner": "o" * 201},
+        {"timeout_seconds": 0},
+        {"timeout_seconds": 3601},
+        {"input_schema": ["not", "an", "object"]},
+        {"input_schema": {"blob": "x" * 70000}},
+    ]
+    for overrides in invalid:
+        path = _write(tmp_path, {"version": 1, "tools": [_entry(**overrides)]})
+        with pytest.raises(ToolCatalogError):
+            load_tool_catalog(path)
+
+    boundary = _write(
+        tmp_path,
+        {
+            "version": 1,
+            "tools": [
+                _entry(
+                    version="v" * 64,
+                    owner="o" * 200,
+                    timeout_seconds=3600,
+                    input_schema={"root": "x" * 65000},
+                )
+            ],
+        },
+    )
+    [tool] = load_tool_catalog(boundary).tools
+    assert tool.version == "v" * 64
+    assert tool.owner == "o" * 200
+    assert tool.timeout_seconds == 3600.0
+    assert tool.input_schema == {"root": "x" * 65000}
+
+
+def test_connector_entry_carries_timeout_and_defaults():
+    [entry] = connector_tool_entries([_connector(timeout_seconds=25)])
+
+    assert entry.timeout_seconds == 25.0
+    assert entry.version == "1"
+    assert entry.owner == ""
+    assert entry.input_schema is None

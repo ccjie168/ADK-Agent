@@ -653,11 +653,24 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
   "source": "function",
   "data_classes": ["internal"],
   "requires_approval": false,
+  "risk_level": "L1",
+  "write": false,
+  "idempotency_required": null,
+  "requires_idempotency": false,
+  "delegation": "service",
+  "input_schema": {"type": "object", "properties": {"id": {"type": "string"}}},
+  "version": "1",
+  "owner": "integration-team",
+  "timeout_seconds": 10.0,
   "tenant": null,
   "granted_agents": [{"id": "support-bot", "version": "1.0.0"}]
 }
 ```
 
+- 治理字段：`risk_level`、`write`、`idempotency_required`（原始声明）、
+  `requires_idempotency`（有效值，L3/L4 或写工具为真）、`delegation`、`input_schema`、
+  `version`、`owner`、`timeout_seconds`。连接器条目的 `timeout_seconds` 取连接器定义，
+  `version`/`owner`/`input_schema` 取默认值。这些字段只用于展示，不改变执行语义。
 - 目录由 `console --tool-catalog FILE` 和已配置的连接器存储共同提供。两者都未配置返回 404 `tool_catalog_not_configured`。
 - `tenant` 为 `null` 的条目对所有租户可见；其他条目只在同名租户出现。
 - `tenant` 缺失时用当前 principal 的租户。非 `admin` 身份请求其他租户返回 403 `tenant_forbidden`。
