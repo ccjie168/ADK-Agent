@@ -41,6 +41,7 @@ curl -s <issuer>/.well-known/openid-configuration
 | `tenant_claim` | 否 | 默认 `tenant` |
 | `roles_claim` | 否 | 默认 `roles` |
 | `kind_claim` | 否 | 默认 `kind`，缺失按 `human` |
+| `data_classes_claim` | 否 | 默认 `data_classes`；字符串或字符串数组，映射为 principal 的数据范围属性（SLICE-356） |
 | `browser` | 否 | 控制台浏览器 PKCE 登录，见下文 |
 
 `--oidc-config` 的可见范围：

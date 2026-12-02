@@ -45,11 +45,15 @@ token 与本地文件 Agent）。
 ## 5 问威胁建模
 
 1. **数据**：principal 属性中的范围声明与工具分类；不涉及正文。
-2. **调用方**：已认证 principal；属性由 OIDC claims 或本地 principal 提供。
-3. **信任边界**：范围只从 principal（服务端认证结果）读取，不读请求体；未声明的
-   调用方维持旧行为，避免破坏既有部署。
-4. **恶意输入最坏结果**：伪造范围要能控制 token claims，等价于已有身份伪造风险；
-   错误声明只会缩小自己的可用工具。
+2. **调用方**：OIDC 模式下属性来自服务端验签后的 claims（`data_classes_claim`）；
+   静态共享 token 模式下 principal 由调用方在请求体声明，边界是协作式的。
+3. **信任边界**：只有 OIDC 验签后的 principal 是服务端权威；静态共享 token 的信任锚
+   是 token 本身，请求体里的属性可被调用方自授范围，因此该模式下的边界不防恶意
+   调用方。未声明范围的调用方维持旧行为，避免破坏既有部署。检查只在
+   `FunctionToolGateway.invoke`；ADK 进程内工具（`ToolGuard`）与
+   `ToolGrant.data_classes` 尚未执行该边界。
+4. **恶意输入最坏结果**：OIDC 下伪造范围需控制 token claims（等价于已有身份伪造
+   风险）；静态 token 下调用方可自授范围，只影响自己的工具可用性，不扩大平台权限。
 5. **失败是否泄露信息**：拒绝给固定错误码；审计只记 tool id 与 `data_class_denied`。
 
 ## 证据

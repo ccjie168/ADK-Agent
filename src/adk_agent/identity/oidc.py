@@ -145,7 +145,7 @@ def _to_principal(config: OidcConfig, claims: dict[str, Any]) -> Principal:
         if isinstance(raw_classes, str):
             values = [part.strip() for part in raw_classes.split(",") if part.strip()]
         elif isinstance(raw_classes, list) and all(_is_text(item) for item in raw_classes):
-            values = [item for item in raw_classes if item]
+            values = [item.strip() for item in raw_classes if item.strip()]
         else:
             raise InvalidIdentity(INVALID_CLAIMS)
         attributes["data_classes"] = ",".join(dict.fromkeys(values))

@@ -1,17 +1,20 @@
 SLICE-356 工具执行的数据分类边界（FR-004）
 
 日期: 2026-12-02
-范围: `docs/contracts/tool_gateway.md`、`src/adk_agent/tools/gateway.py`、
-      `tests/test_tool_data_boundary.py`、`docs/specs/SLICE-356-data-boundary.md`、
+范围: `docs/contracts/tool_gateway.md`、`docs/contracts/oidc_config.schema.json`、
+      `docs/guides/ad-oidc.md`、`src/adk_agent/tools/gateway.py`、
+      `src/adk_agent/identity/oidc.py`、`tests/test_tool_data_boundary.py`、
+      `tests/identity/test_oidc_provider.py`、`docs/specs/SLICE-356-data-boundary.md`、
       `docs/PROGRESS.md`。
 
 一、红绿说明
 
 实现前 `FunctionToolGateway.invoke` 不读 `data_classes` 属性：超范围工具照常执行，
 2 条用例（超范围拒绝、大小写严格）红；另 3 条（范围内允许、缺省兼容、无分类允许）
-守护既有行为。验证轮补的 5 条（顺序、HTTP 403、OIDC claim 两条、畸形 claim）在修复前
-也红——此前 OIDC 把 attributes 固定为空、静态 token 模式又直接信任请求体，边界没有
-可信生产者。实现后 10 条全部转绿。契约先于实现更新。
+守护既有行为。验证轮补的 5 条（顺序、HTTP 403、OIDC claim 两条、畸形 claim）相对
+切片前基线 `0ee75f8` 也红——此前 OIDC 把 attributes 固定为空、静态 token 模式又
+直接信任请求体，边界没有可信生产者；相对 `387faac`，只有 3 条 OIDC 用例红（顺序与
+HTTP 403 在 `387faac` 已随实现转绿）。实现后 10 条全部转绿。契约先于实现更新。
 
 二、用例
 
@@ -68,6 +71,9 @@ SLICE-356 工具执行的数据分类边界（FR-004）
 
 五、限制
 
-- 范围是调用方自声明（来自 token claims）；未声明的调用方不受限，迁移期这是兼容
-  取舍，后续可加"强制模式"开关。
+- OIDC 模式下范围来自服务端验签后的 `data_classes_claim`；静态共享 token 模式下
+  principal 由调用方在请求体中声明，边界是协作式的（共享 token 即信任锚）。
+- 未声明的调用方不受限，迁移期这是兼容取舍，后续可加"强制模式"开关。
+- 检查只在 `FunctionToolGateway.invoke`：ADK 进程内工具（`ToolGuard`）与
+  `ToolGrant.data_classes` 尚未执行该边界。
 - 只检查工具声明与调用方范围；数据正文的实际分类仍依赖工具实现自报。

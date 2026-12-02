@@ -13,6 +13,8 @@ from adk_agent.core import (
     Invocation,
     PolicyDecision,
     Principal,
+    ToolExecutionRecord,
+    ToolExecutionStatus,
     ToolRequest,
 )
 from adk_agent.tools import FunctionRegistry, FunctionToolGateway, ToolDenied, ToolSpec
@@ -113,14 +115,30 @@ class _RecordingStore:
     def __init__(self) -> None:
         self.claims = 0
 
-    async def claim(self, record):
+    async def claim(self, record: ToolExecutionRecord) -> ToolExecutionRecord:
         self.claims += 1
         raise AssertionError("idempotency claim must not run after a data-class denial")
 
-    async def release(self, tenant, tool_id, key):
+    async def get(
+        self, tenant: str, tool_id: str, idempotency_key: str
+    ) -> ToolExecutionRecord | None:
+        return None
+
+    async def release(self, tenant: str, tool_id: str, idempotency_key: str) -> None:
         raise AssertionError("unexpected release")
 
-    async def finish(self, *args, **kwargs):
+    async def finish(
+        self,
+        tenant: str,
+        tool_id: str,
+        idempotency_key: str,
+        *,
+        status: ToolExecutionStatus,
+        output: object = None,
+        data_classes: list[DataClass] | None = None,
+        error_code: str | None = None,
+        finished_at: object = None,
+    ) -> ToolExecutionRecord:
         raise AssertionError("unexpected finish")
 
 
@@ -128,6 +146,7 @@ def test_data_class_denial_runs_before_policy_and_idempotency():
     def handler(**kwargs):
         raise AssertionError("handler must not run")
 
+    store = _RecordingStore()
     gateway = FunctionToolGateway(
         FunctionRegistry(
             [
@@ -140,7 +159,7 @@ def test_data_class_denial_runs_before_policy_and_idempotency():
                 )
             ]
         ),
-        idempotency=_RecordingStore(),
+        idempotency=store,
     )
     policy = _RecordingPolicy()
 
@@ -154,7 +173,7 @@ def test_data_class_denial_runs_before_policy_and_idempotency():
         )
 
     assert policy.calls == 0
-    assert gateway.idempotency.claims == 0
+    assert store.claims == 0
 
 
 def test_gateway_service_maps_a_data_class_denial_to_403():
