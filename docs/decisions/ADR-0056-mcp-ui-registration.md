@@ -15,7 +15,9 @@ MCP 与 OpenAPI 不同：
 - stdio MCP 由网关启动本地子进程（`mcp_command` + `mcp_args`），等同本地代码执行；
   当前只有 `serve-tool-gateway --mcp-allow-command` 显式放行的命令才会启动，控制台
   从不放行，因此控制台里的 stdio 连接器只是惰性记录。
-- 工具在网关启动时通过 `list_tools` 发现，控制台本身不执行 MCP 调用。
+- 工具在网关启动时通过 `list_tools` 发现；控制台的登记路径不执行 MCP 调用，但现有的
+  连接器健康检查（`POST /api/connectors/{id}/check`）会对 HTTP MCP 发起 `list_tools`，
+  stdio 因控制台白名单为空返回 `unconfigured`。
 
 在 UI 里开放 stdio 登记，等于把“决定哪些本地命令可以执行”的权限从启动参数挪到了
 管理员的表单，属于新的安全面，先在 ADR 里定下来。
@@ -23,12 +25,15 @@ MCP 与 OpenAPI 不同：
 ## 决定
 
 1. **控制台新增 MCP 登记表单。** 连接器页在 `connectors.manage` 下提供 MCP 表单：
-   `connector_id`、`tenant`（可选）、`mcp_transport`（`http`/`stdio`）、`base_url`
+   `connector_id`、`tenant`、`mcp_transport`（`http`/`stdio`）、`base_url`
    （http 为服务器地址，stdio 为 `stdio://<name>` 占位）、`data_classes`、
-   `risk_level`、可选 `auth_ref`。
+   `risk_level`、可选 `auth_ref`；stdio 另需 `mcp_command` 与 `mcp_args`（逗号分隔）。
 2. **HTTP MCP 与现有连接器同级。** 管理员可直接登记；`auth_ref` 只接受
-   `secret://<tenant>/<name>` 引用，表单不收集任何令牌值。登记只写连接器记录，不
-   发起连接。
+   `secret://<tenant>/<name>` 引用，表单不收集任何令牌值。带 `auth_ref` 时 `tenant`
+   必须显式、非空，且引用必须属于该租户；全局连接器不允许携带 `auth_ref`（与
+   `docs/contracts/credentials.md` 一致）。现有 `mcp-http.json` 与 README 的 HTTP
+   命令是“全局 + 两段引用”，按此规则会被 `credential_unbound` 拒绝，实现切片必须
+   同步改成 `tenant=local` 或改用单段全局引用。登记只写连接器记录，不发起连接。
 3. **stdio MCP 默认关闭，双重放行才可登记。** 控制台进程必须同时满足：
    - 启动参数 `--allow-mcp-stdio`（默认关闭）；
    - `mcp_command` 出现在控制台启动参数 `--mcp-allow-command`（可重复，默认空）。
@@ -37,11 +42,11 @@ MCP 与 OpenAPI 不同：
    本地代码”）。不满足任一条件时表单只读并给出启动参数提示。
 4. **stdio 的风险下限是 L3。** 表单固定写 `risk_level="L3"`（需要审批）并强制
    幂等；管理员不能在表单里把 stdio 降到 L1/L2。HTTP MCP 保持调用方选择，缺省 L2。
-5. **审计与不回显。** 登记写 `connector.register`：连接器 id、传输方式、命令与
-   参数（命令可审计，参数只写哈希）、风险、数据分级；不写任何密钥。审计沿用现有
-   连接器注册路径。
-6. **只登记，不执行。** 控制台不启动 MCP 服务器、不调用 `list_tools`；工具在
-   `serve-tool-gateway` 启动时出现。表单提交成功后的提示写明这一点。
+5. **审计与不回显。** 登记沿用现有 `connector.register` 审计：`target` 是连接器 id，
+   `args_hash` 覆盖整份 spec（含命令与参数），不单独记录明文命令、参数或密钥。若
+   确认后需要明文命令审计，实现时再扩展审计字段。
+6. **只登记，不执行。** 控制台的登记路径不启动 MCP 服务器、不调用 `list_tools`；
+   现有健康检查仍会探测 HTTP MCP（见背景）。工具在 `serve-tool-gateway` 启动时出现。表单提交成功后的提示写明这一点。
 7. **不开放 MCP 记录上传。** 导入接口仍只接受内置 OpenAPI 示例；MCP 只能通过表单
    或 CLI 登记，避免任意 JSON 直接变成连接器。
 8. **示例卡片联动。** `GET /api/connector-examples` 的 MCP 条目保持只读；当控制台
@@ -50,8 +55,8 @@ MCP 与 OpenAPI 不同：
 ## 备选
 
 - **保持 CLI-only（现状）**：安全面最小，但管理员需要命令行与文件权限，引导体验差。
-- **只开放 HTTP MCP 表单，stdio 永远只走 CLI**：安全面更小，但 stdio 是最常见的
-  本地 MCP 接入方式，用户明确要求引导配置。
+- **只开放 HTTP MCP 表单，stdio 永远只走 CLI**：安全面更小，但 stdio 是常见的本地
+  MCP 接入方式，用户明确要求引导配置。
 - **表单接受任意命令，不做白名单**：拒绝，等同把 shell 执行权交给任何
   `connectors.manage` 持有者，且多副本行为不一致。
 - **把 stdio 放进容器隔离**：更好，但属于新的执行后端，需要单独 ADR；本 ADR 先用
