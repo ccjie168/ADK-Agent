@@ -176,7 +176,16 @@ def test_rate_limit_denial_maps_to_429() -> None:
 
 
 def test_tool_spec_rejects_invalid_rate_limits() -> None:
+    handler = lambda **kwargs: "ok"  # noqa: E731
     with pytest.raises(ValueError):
-        ToolSpec("echo", lambda **kwargs: "ok", max_calls_per_window=0)
+        ToolSpec("echo", handler, max_calls_per_window=0)
     with pytest.raises(ValueError):
-        ToolSpec("echo", lambda **kwargs: "ok", rate_window_seconds=0)
+        ToolSpec("echo", handler, max_calls_per_window=1.5)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        ToolSpec("echo", handler, max_calls_per_window=True)
+    with pytest.raises(ValueError):
+        ToolSpec("echo", handler, rate_window_seconds=0)
+    with pytest.raises(ValueError):
+        ToolSpec("echo", handler, rate_window_seconds=float("inf"))
+    with pytest.raises(ValueError):
+        ToolSpec("echo", handler, rate_window_seconds=float("nan"))

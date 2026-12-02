@@ -35,7 +35,8 @@ SLICE-359 工具级限流（FR-006）
 三、实现要点
 
 - `ToolSpec` 新增 `max_calls_per_window: int | None = None` 与
-  `rate_window_seconds: float = 60.0`，`__post_init__` 校验正数。
+  `rate_window_seconds: float = 60.0`；`__post_init__` 要求上限是正整数（拒绝 0、
+  负数、浮点与布尔），窗口是正有限数（拒绝 0、负数、`inf`、`nan`）。
 - `FunctionToolGateway` 为每件声明上限的工具惰性建一个 `FixedWindowLimiter`（复用
   `ratelimit.FixedWindowLimiter`），按 `principal.tenant` 计数；构造器新增可注入
   `clock` 供测试推进窗口。
@@ -43,8 +44,13 @@ SLICE-359 工具级限流（FR-006）
   `error_code=tool_rate_limited` 并抛 `ToolRateLimited`。
 - HTTP 网关映射 429 `tool_rate_limited` 与 `Retry-After`（向上取整、至少 1 秒）。
 - 限制：计数只在进程内，多副本各自计数，未共享窗口（入口限流已有 Redis 选项，可另行
-  接线）；幂等重放同样计数；只有函数工具的 `ToolSpec` 能声明上限，连接器/MCP/插件
-  暴露的工具暂不声明。
+  接线）；内存随受限工具的活跃租户数增长，没有跨工具共享上限；幂等重放同样计数；
+  连接器与 MCP 暴露的工具不声明上限，插件工具沿用插件自己的 `ToolSpec` 字段。
+- 静态共享 token 模式下 principal 由调用方在请求体声明，按租户的桶是协作式的；
+  OIDC 模式下租户来自验签后的 claim。
+- 已知缺口（后续切片）：远程/沙箱路径的 `ToolGatewayClient` 把 429 归入“非 200”
+  并映射为 `tool_gateway_unavailable`，`Retry-After` 被丢弃；限流仍生效，但调用方
+  看到的不是限流语义。
 
 四、门禁
 

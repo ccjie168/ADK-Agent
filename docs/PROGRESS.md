@@ -1220,7 +1220,9 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
       - SLICE-359 工具级限流（full，FR-006）：`ToolSpec` 声明
         `max_calls_per_window`/`rate_window_seconds`，`FunctionToolGateway` 在授权与
         审批后、幂等 claim 前按租户计数，超限审计 `tool_rate_limited`，HTTP 429 带
-        `Retry-After`；未声明上限的工具行为不变。7 条新用例先红后绿。
+        `Retry-After`；未声明上限的工具行为不变。构造期拒绝非正整数上限与非有限
+        窗口。7 条新用例先红后绿。后续缺口：`ToolGatewayClient` 对 429 的专门映射
+        （当前按网关不可用处理，丢弃 `Retry-After`）。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由
