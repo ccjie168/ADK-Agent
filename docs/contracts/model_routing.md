@@ -27,8 +27,9 @@
 ## 运行接线
 
 - 控制台 `_wrap_model` 在根 Agent 有 manifest 时使用 manifest 的 `model_policy`、
-  `model_alias` 与 `data_scopes`；首个准入候选作为初始 delegate（通过
-  `build_model("<provider>:<model>")` 构建），后续候选同样按 spec 字符串构建。
+  `model_alias` 与 `data_scopes`。初始 delegate 始终是 artifact 自带的模型；所有
+  候选（含第一个）在调用时按 `build_model("<provider>:<model>")` 惰性构建，构建
+  失败照常写 error 审计并降级。
 - manifest 有 `model_policy` 但没有 `model_alias` 时使用该策略（provider 必须在
   allowlist 内），不再退回单 provider 策略。
 - manifest 只作用于发布的根 Agent；子 Agent 保持自己的模型与单 provider 策略。

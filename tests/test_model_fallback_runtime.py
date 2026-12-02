@@ -340,6 +340,7 @@ def test_wrap_model_defers_the_first_candidate_build(monkeypatch):
         ("error", 0),
         ("ok", 1),
     ]
+    assert audit.events[0].egress == "none"  # the failed build sent nothing
 
 
 def test_wrap_model_keeps_alias_mode_when_admission_denies():

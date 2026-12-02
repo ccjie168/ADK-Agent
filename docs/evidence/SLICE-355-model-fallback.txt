@@ -58,8 +58,8 @@ SLICE-355 运行路径模型降级（FR-010）
   成功 `status=ok` + 实际候选 + `fallback_count`；策略拒绝不降级。
 - 候选不能构建时视为该候选失败，继续下一个；全部失败抛 `ModelUnavailable`。
 - 控制台 `_wrap_model(agent, audit, manifest)`：有 manifest 时使用其策略、alias 与
-  `data_scopes`，首个准入候选作为初始 delegate；无 manifest 时保持
-  `provider_allowlist=[provider]`。
+  `data_scopes`，初始 delegate 是 artifact 自带模型，所有候选（含首个）调用时惰性
+  构建；无 manifest 时保持 `provider_allowlist=[provider]`。
 
 四、门禁
 
