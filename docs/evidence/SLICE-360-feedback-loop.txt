@@ -1,0 +1,77 @@
+SLICE-360 反馈闭环（FR-015）
+
+日期: 2026-12-02
+范围: `docs/contracts/task_api.md`、`src/adk_agent/core/feedback.py`、
+      `src/adk_agent/core/__init__.py`、`src/adk_agent/registry/feedback.py`、
+      `src/adk_agent/registry/__init__.py`、`src/adk_agent/registry/tasks.py`、
+      `src/adk_agent/tasks_service.py`、`src/adk_agent/cli.py`、
+      `tests/test_feedback_loop.py`、`docs/specs/SLICE-360-feedback-loop.md`、
+      `docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前没有反馈模型、存储与端点：新用例文件在切片前基线 `1fa2dac` 上整体收集失败
+（`ImportError: cannot import name 'FeedbackRecord'`），任务 API 也没有反馈路由。
+实现后 9 条用例全部转绿。契约 `docs/contracts/task_api.md` 先于实现更新。
+`registry/tasks.py` 的原子写辅助函数从 `_atomic_write` 改名为 `atomic_write`，
+供任务与反馈两个文件存储共用，行为不变。
+
+二、用例
+
+    $ python -m pytest tests/test_feedback_loop.py -q
+    9 passed
+
+    $ python -m pytest tests/test_tasks_service.py tests/test_task_store.py \
+          tests/test_feedback_loop.py tests/test_result_validation.py -q
+    29 passed
+
+- `test_feedback_requires_an_associated_task`：不存在的任务与跨租户任务都返回
+  404 `task_not_found`
+- `test_feedback_rejects_a_task_without_a_result`：`RUNNING` 任务返回
+  409 `task_not_completed`
+- `test_feedback_is_stored_and_listed_for_the_agent`：已完成任务 201 落库，按 agent
+  导出同一条记录；其他租户与其他 agent 看到空列表
+- `test_feedback_validates_score_and_comment`：分数 0/6、2001 字符评论、缺分数都
+  400；分数 1/5 与 2000 字符评论的精确边界被接受
+- `test_feedback_requires_a_configured_store`：未配置反馈存储时 POST 与 GET 都
+  404 `feedback_not_configured`
+- `test_feedback_list_limit_is_bounded`：`limit` 0/1001/非整数 400，1 与 1000 通过
+- `test_feedback_audit_does_not_record_the_comment`：审计 `feedback.recorded` 的
+  `target` 是任务 id，评论原文不出现在事件 JSON 里
+- `test_file_feedback_store_round_trips_and_scopes_tenants`：文件存储按租户隔离、
+  按 `created_at` 倒序、按 agent 过滤、`limit` 截断
+- `test_serve_tasks_wires_the_feedback_store`：`serve-tasks --feedback-dir` 构造
+  `FileFeedbackStore` 并传给任务服务
+
+三、实现要点
+
+- `core/feedback.py`：`FeedbackRequest`（`score` 1–5、`comment` ≤2000）、
+  `FeedbackRecord`、`FeedbackError` 与 `FeedbackStore` 协议。
+- `registry/feedback.py`：`FileFeedbackStore` 按
+  `<root>/<tenant>/<feedback_id>.json` 存一条记录，复用 `safe_join` 与原子写；
+  `list` 过滤 agent、按 `(created_at, feedback_id)` 倒序取前 `limit` 条。
+- `tasks_service.py`：`build_task_app(..., feedback=...)` 新增
+  `POST /v1/tasks/{task_id}/feedback`（仅 `COMPLETED` 任务，201 返回记录，写
+  `feedback.recorded` 审计且不记评论原文）与 `GET /v1/feedback?agent=&limit=`
+  （租户内导出，`limit` 1..1000 默认 100）。反馈存储未配置时两个端点都返回
+  404 `feedback_not_configured`。
+- `cli.py`：`serve-tasks --feedback-dir DIR` 构造并接入 `FileFeedbackStore`。
+- 限制：反馈只有文件存储，没有 Postgres 实现；同一任务可提交多条反馈，没有幂等键；
+  评论原样存储在租户目录，部署方负责目录权限与保留策略；导出按 agent 名称过滤，
+  自动写入评测套件不在本切片。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2970 passed, 16 skipped

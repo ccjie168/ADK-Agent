@@ -1981,6 +1981,9 @@ def main(argv: list[str] | None = None) -> None:
     p_tasks.add_argument("--name", default=None, help="agent name exposed by the task API")
     p_tasks.add_argument("--tasks-dir", required=True, help="directory for task records")
     p_tasks.add_argument(
+        "--feedback-dir", default=None, help="directory for task feedback (enables feedback)"
+    )
+    p_tasks.add_argument(
         "--role",
         action="append",
         dest="roles",
@@ -3317,7 +3320,7 @@ def main(argv: list[str] | None = None) -> None:
         from .core import Invocation
         from .mcp.http import resolve_port
         from .metrics import MetricsRegistry
-        from .registry import FileTaskStore
+        from .registry import FileFeedbackStore, FileTaskStore
         from .runtime import dev_agent_ref
         from .runtime.execution import AgentRuntime
         from .runtime.sessions import configured_session_service
@@ -3360,6 +3363,7 @@ def main(argv: list[str] | None = None) -> None:
             audit=audit,
             metrics=MetricsRegistry() if args.metrics else None,
             rate_limit=_rate_limit(args),
+            feedback=FileFeedbackStore(args.feedback_dir) if args.feedback_dir else None,
         )
 
         import uvicorn
