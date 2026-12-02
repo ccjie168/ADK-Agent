@@ -2370,6 +2370,7 @@ def main(argv: list[str] | None = None) -> None:
     p_cl_register.add_argument("--methods", default="GET")
     p_cl_register.add_argument("--path-prefixes", default="/")
     p_cl_register.add_argument("--data-classes", default="")
+    p_cl_register.add_argument("--risk-level", choices=["L1", "L2", "L3", "L4"], default=None)
     p_cl_register.add_argument("--timeout-seconds", type=int, default=10)
     p_cl_register.add_argument("--max-response-bytes", type=int, default=1024 * 1024)
     p_cl_register.add_argument("--mcp-transport", choices=["stdio", "http"], default=None)
@@ -4526,6 +4527,7 @@ def main(argv: list[str] | None = None) -> None:
                     ),
                     path_prefixes=_split(args.path_prefixes),
                     data_classes=cast("list[DataClass]", _split(args.data_classes)),
+                    risk_level=args.risk_level,
                     timeout_seconds=args.timeout_seconds,
                     max_response_bytes=args.max_response_bytes,
                     mcp_transport=args.mcp_transport,

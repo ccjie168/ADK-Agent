@@ -1,0 +1,58 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Manhattan WMS inventory (illustrative)",
+    "version": "1.0.0",
+    "description": "Illustrative REST subset, not a vendor-certified Manhattan specification. Confirm paths, fields and risk levels against the Manhattan customer portal before production use."
+  },
+  "servers": [
+    {
+      "url": "https://wms.example.internal/api/v1"
+    }
+  ],
+  "paths": {
+    "/inventory": {
+      "get": {
+        "operationId": "listInventory",
+        "summary": "List inventory positions",
+        "x-risk-level": "L2",
+        "x-data-classes": ["internal"],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/shipments/{shipmentId}": {
+      "get": {
+        "operationId": "getShipment",
+        "summary": "Read one shipment",
+        "x-risk-level": "L2",
+        "x-data-classes": ["internal"],
+        "parameters": [
+          {
+            "name": "shipmentId",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string"}
+          }
+        ],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/shipments/{shipmentId}/confirm": {
+      "post": {
+        "operationId": "confirmShipment",
+        "summary": "Confirm a shipment",
+        "x-risk-level": "L3",
+        "x-data-classes": ["internal"],
+        "parameters": [
+          {
+            "name": "shipmentId",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string"}
+          }
+        ],
+        "responses": {"200": {"description": "OK"}}
+      }
+    }
+  }
+}

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from adk_agent.core import ConnectorSpec
 from adk_agent.tools import import_openapi
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "connectors"
@@ -37,6 +38,38 @@ CASES = {
             "slack.inviteToChannel": ("L2", True),
         },
     ),
+    "sap-purchase-orders": (
+        "sap",
+        {
+            "sap.listPurchaseOrders": ("L2", False),
+            "sap.getPurchaseOrder": ("L2", False),
+            "sap.createPurchaseOrder": ("L3", True),
+            "sap.updatePurchaseOrder": ("L3", True),
+        },
+    ),
+    "manhattan-inventory": (
+        "manhattan",
+        {
+            "manhattan.listInventory": ("L2", False),
+            "manhattan.getShipment": ("L2", False),
+            "manhattan.confirmShipment": ("L3", True),
+        },
+    ),
+    "mes-work-orders": (
+        "mes",
+        {
+            "mes.listWorkOrders": ("L2", False),
+            "mes.getWorkOrder": ("L2", False),
+            "mes.reportProduction": ("L3", True),
+        },
+    ),
+}
+
+ILLUSTRATIVE = ("sap-purchase-orders", "manhattan-inventory", "mes-work-orders")
+
+MCP_EXAMPLES = {
+    "mcp-http": ("http", "mcp-support", "L2"),
+    "mcp-stdio": ("stdio", "mcp-files", "L3"),
 }
 
 
@@ -60,6 +93,57 @@ def test_connector_examples_carry_no_secrets(stem):
     assert "Bearer " not in text
     assert "ghp_" not in text
     assert "xoxb-" not in text
+
+
+def test_sap_example_marks_purchase_orders_confidential():
+    document = json.loads((EXAMPLES / "sap-purchase-orders.json").read_text(encoding="utf-8"))
+
+    imported = import_openapi(document, "sap")
+
+    for tool_id in ("sap.createPurchaseOrder", "sap.updatePurchaseOrder"):
+        tool = next(item for item in imported.tools if item.tool_id == tool_id)
+        assert tool.data_classes == ["internal", "confidential"]
+
+
+@pytest.mark.parametrize("stem", ILLUSTRATIVE)
+def test_illustrative_examples_are_labeled(stem):
+    document = json.loads((EXAMPLES / f"{stem}.json").read_text(encoding="utf-8"))
+
+    assert "not a vendor-certified" in document["info"]["description"]
+
+
+@pytest.mark.parametrize("stem", sorted(MCP_EXAMPLES))
+def test_mcp_example_records_validate(stem):
+    transport, connector_id, risk = MCP_EXAMPLES[stem]
+    payload = json.loads((EXAMPLES / f"{stem}.json").read_text(encoding="utf-8"))
+
+    spec = ConnectorSpec.model_validate(payload)
+
+    assert spec.kind == "mcp"
+    assert spec.mcp_transport == transport
+    assert spec.connector_id == connector_id
+    assert spec.risk_level == risk
+    assert spec.operations == []
+
+
+def test_mcp_stdio_example_names_the_allowlisted_command():
+    payload = json.loads((EXAMPLES / "mcp-stdio.json").read_text(encoding="utf-8"))
+
+    spec = ConnectorSpec.model_validate(payload)
+
+    assert spec.mcp_command == "npx"
+    assert spec.mcp_args[:1] == ["-y"]
+    assert spec.risk_level == "L3"
+    assert spec.data_classes == ["confidential"]
+
+
+def test_mcp_examples_carry_no_real_secrets():
+    for stem in MCP_EXAMPLES:
+        text = (EXAMPLES / f"{stem}.json").read_text(encoding="utf-8")
+
+        assert "Bearer " not in text
+        assert "ghp_" not in text
+        assert "sk-" not in text
 
 
 def test_jira_example_uses_the_live_search_endpoint():

@@ -1,0 +1,70 @@
+SLICE-361 企业系统连接器示例（FR-006 生态）
+
+日期: 2026-12-02
+范围: `examples/connectors/README.md`、`examples/connectors/sap-purchase-orders.json`、
+      `examples/connectors/manhattan-inventory.json`、`examples/connectors/mes-work-orders.json`、
+      `examples/connectors/mcp-http.json`、`examples/connectors/mcp-stdio.json`、
+      `tests/test_connector_examples.py`、`tests/test_cli_connectors.py`、
+      `src/adk_agent/cli.py`、`docs/contracts/cli.md`、
+      `docs/specs/SLICE-361-enterprise-examples.md`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前五份示例 JSON 不存在：新增示例用例在切片前基线 `01bcc45` 上红 14 条（3 条导入、
+3 条密钥扫描、3 条标注、1 条 SAP 分级、2 条 MCP 记录、1 条 MCP stdio、1 条 MCP 密钥），
+红态已用移走文件的方式复现。`connectors register` 在基线上不认识 `--risk-level`，
+CLI 用例另红 1 条。补齐后示例 22 条与 CLI 用例全部转绿。
+
+二、用例
+
+    $ python -m pytest tests/test_connector_examples.py -q
+    22 passed
+
+    $ python -m pytest tests/test_cli_connectors.py -q
+    9 passed
+
+- `test_connector_example_imports`：六份 OpenAPI 示例（原有三份 + SAP / Manhattan / MES）
+  导入后的风险与写标记符合预期
+- `test_connector_examples_carry_no_secrets`：示例不含密钥形态
+- `test_sap_example_marks_purchase_orders_confidential`：SAP 创建采购订单在工具层同时
+  带 `internal` 与 `confidential`
+- `test_illustrative_examples_are_labeled`：三份示意文档描述里都有
+  `not a vendor-certified`
+- `test_mcp_example_records_validate`：HTTP 与 stdio 两份 MCP 记录通过 `ConnectorSpec`
+  校验，传输、连接器 id 与风险正确
+- `test_mcp_stdio_example_names_the_allowlisted_command`：stdio 示例的 `npx` 命令、
+  L3 风险与 `confidential` 分级
+- `test_mcp_examples_carry_no_real_secrets`：MCP 示例不含 Bearer、`ghp_`、`sk-`
+- `test_register_mcp_connector_with_risk_level`：`connectors register --risk-level L3`
+  登记 MCP 连接器并输出该等级
+
+三、实现要点
+
+- 三份企业系统示意 OpenAPI：SAP 采购订单（OData 风格）、Manhattan WMS 库存与发货
+  （REST 风格）、MES 工单与报工（ISA-95 风格）。读操作 L2，写操作 L3（审批 + 幂等），
+  SAP 写操作额外带 `confidential`；服务器地址全部是 `*.example.internal`。
+- 两份 MCP 记录参考：`mcp-http.json`（`auth_ref` 只写引用，Bearer 由部署注入）与
+  `mcp-stdio.json`（`npx` 本地子进程、L3、`confidential`）。MCP 工具在网关启动时
+  通过 `list_tools` 发现，名字为 `<connector-id>.<tool>`，一律按写操作处理。
+- `examples/connectors/README.md` 增加 MCP 一节：`connectors register` 的等价命令、
+  stdio 需要 `--mcp-allow-command npx`、HTTP 的 `auth_ref` 行为与工具发现时机。
+- `connectors register` 新增可选 `--risk-level`（`L1`–`L4`），使 CLI 能登记 L3 的
+  stdio MCP 示例；缺省仍按治理下限 L2。
+- 限制：企业系统文档是示意规格，路径、字段与域名不是厂商认证值；SAP ECC 的
+  BAPI/IDoc/RFC 与 MES 常见的 OPC UA/B2MML 不是 OpenAPI，需要另做连接器适配器。
+
+四、门禁
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 2985 passed, 16 skipped
