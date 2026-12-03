@@ -36,6 +36,10 @@ class ReleaseStoreError(ReleaseError):
     """The release store cannot serve the request."""
 
 
+class ReleaseTenantError(ReleaseStoreError):
+    """A stored release's tenant does not match its store location."""
+
+
 class ReleaseStoreUnavailable(ReleaseStoreError):
     """The release store backend is missing, unreachable or not initialized."""
 

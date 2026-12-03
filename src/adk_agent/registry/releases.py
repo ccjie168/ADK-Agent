@@ -17,6 +17,7 @@ from ..core import (
     ReleaseIntegrityError,
     ReleaseStoreError,
     ReleaseStoreUnavailable,
+    ReleaseTenantError,
     release_digest,
 )
 from ..pg import LazyPool, normalize_dsn
@@ -41,7 +42,7 @@ def _parse(raw: str) -> ConfigRelease:
 
 def _tenant_checked(record: ConfigRelease, tenant: str) -> ConfigRelease:
     if record.tenant != tenant:
-        raise ReleaseStoreError("release tenant does not match its store location")
+        raise ReleaseTenantError("release tenant does not match its store location")
     return record
 
 
@@ -190,7 +191,7 @@ class PostgresReleaseStore:
             ) from exc
         if raw is None:
             raise ReleaseStoreUnavailable("release disappeared during write")
-        existing = _parse(raw)
+        existing = _tenant_checked(_parse(raw), stored.tenant)
         if existing.digest != stored.digest:
             raise ReleaseConflict(
                 f"release {stored.tenant}/{stored.release_id}@{stored.version} "

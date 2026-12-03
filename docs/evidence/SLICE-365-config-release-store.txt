@@ -12,8 +12,9 @@ SLICE-365 配置发布记录与 release store（FR-014）
 一、红绿说明
 
 实现前 `ConfigRelease`、`canonical_digest`、`FileReleaseStore` 与
-`PostgresReleaseStore` 不存在，新增用例在收集阶段导入失败。实现后新增 27 条用例
-（14 条模型、10 条文件 store、3 条 Postgres live）全部转绿；契约 schema 与模型同步。
+`PostgresReleaseStore` 不存在，新增用例在收集阶段导入失败。实现后新增 28 条用例
+（14 条模型、14 条 store，其中 10 条文件、3 条 Postgres live、1 条 DSN 拒绝）
+全部转绿；契约 schema 与模型同步。
 
     $ python -m pytest tests/test_config_release.py tests/test_release_store.py -q
     ERROR tests/test_config_release.py
@@ -26,8 +27,9 @@ SLICE-365 配置发布记录与 release store（FR-014）
     14 passed
 
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> \
-          python -m pytest tests/test_release_store.py tests/core/test_contracts.py -q
-    42 passed
+          python -m pytest tests/test_config_release.py tests/test_release_store.py \
+          tests/core/test_contracts.py -q
+    43 passed
 
 - `test_canonical_digest_is_stable_and_hex`：键序无关、64 位小写十六进制
 - `test_release_digest_ignores_volatile_fields`：`signature`/`created_at`/
@@ -49,7 +51,10 @@ SLICE-365 配置发布记录与 release store（FR-014）
   `_rejects_unsafe_paths`：租户过滤、排序与 `safe_join`
 - `test_file_release_store_rejects_malformed_record`：不可解析记录抛
   `ReleaseStoreError`（映射 `release_store_unavailable`）
-- `test_file_release_store_rejects_mismatched_tenant`：记录租户与路径不符拒绝
+- `test_file_release_store_rejects_mismatched_tenant`：记录租户与路径不符抛
+  `ReleaseTenantError`（映射 `release_invalid`）
+- `test_postgres_release_store_rejects_non_postgres_dsn`：非 Postgres DSN 抛
+  `ReleaseStoreUnavailable`
 - `test_release_rejects_naive_created_at`/`_rejects_unknown_field`/
   `test_connector_pins_must_be_unique`：时间戳、未知字段与连接器钉唯一性
 - `test_postgres_release_store_round_trips`/`_is_idempotent`/`_conflicts`：
@@ -79,7 +84,7 @@ SLICE-365 配置发布记录与 release store（FR-014）
     $ python scripts/check.py --fast
     [PASS] format / lint / types / layering / specs / test / secrets
     ALL PASS
-    test 步: 2952 passed, 114 skipped
+    test 步: 2953 passed, 114 skipped
 
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
     [PASS] format
@@ -93,4 +98,4 @@ SLICE-365 配置发布记录与 release store（FR-014）
     [PASS] secrets
     ALL PASS
 
-    test 步: 3050 passed, 16 skipped
+    test 步: 3051 passed, 16 skipped

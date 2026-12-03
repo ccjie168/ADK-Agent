@@ -108,14 +108,16 @@ CREATE TABLE IF NOT EXISTS adk_releases (
 - `ReleaseError`：基类。
 - `ReleaseConflict`：同 id/version 不同内容，映射 `release_conflict`。
 - `ReleaseIntegrityError`：存储记录与摘要不符，映射 `release_untrusted`。
-- `ReleaseStoreError`：记录不可解析或租户与存储位置不符；CLI/控制台按
-  `release_store_unavailable` 处理。
+- `ReleaseStoreError`：记录不可解析；CLI/控制台按 `release_store_unavailable`
+  处理。
+- `ReleaseTenantError`：`ReleaseStoreError` 的子类；记录租户与存储位置/查询租户
+  不符，映射 `release_invalid`。
 - `ReleaseStoreUnavailable`：`ReleaseStoreError` 的子类；驱动缺失、连接失败或
-  schema 初始化失败，同样映射 `release_store_unavailable`。
+  schema 初始化失败，映射 `release_store_unavailable`。
 
-CLI/控制台读取时捕获 `ReleaseStoreError`（含子类）映射为
-`release_store_unavailable`，捕获 `ReleaseIntegrityError` 映射为
-`release_untrusted`；两者都不回显策略内容。
+CLI/控制台读取时先捕获 `ReleaseTenantError` 映射为 `release_invalid`，再捕获
+`ReleaseStoreError` 映射为 `release_store_unavailable`，捕获
+`ReleaseIntegrityError` 映射为 `release_untrusted`；都不回显策略内容。
 
 ## 守护用例
 

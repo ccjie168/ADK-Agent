@@ -16,6 +16,8 @@ from adk_agent.core import (
     ReleaseConflict,
     ReleaseIntegrityError,
     ReleaseStoreError,
+    ReleaseStoreUnavailable,
+    ReleaseTenantError,
     canonical_digest,
 )
 from adk_agent.registry import FileReleaseStore, PostgresReleaseStore
@@ -146,8 +148,13 @@ def test_file_release_store_rejects_mismatched_tenant(tmp_path):
     path.parent.mkdir(parents=True)
     path.write_text(_record(tenant="other").model_dump_json(), encoding="utf-8")
 
-    with pytest.raises(ReleaseStoreError):
+    with pytest.raises(ReleaseTenantError):
         asyncio.run(store.get("local", "billing", "1"))
+
+
+def test_postgres_release_store_rejects_non_postgres_dsn():
+    with pytest.raises(ReleaseStoreUnavailable):
+        PostgresReleaseStore("sqlite:///tmp/releases.db")
 
 
 def test_file_release_store_rejects_unsafe_paths(tmp_path):
