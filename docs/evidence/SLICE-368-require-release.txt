@@ -1,0 +1,66 @@
+SLICE-368 控制台 `--require-release` 与迁移手册（FR-014）
+
+日期: 2026-12-03
+范围: `docs/specs/SLICE-368-require-release.md`、`docs/contracts/cli.md`、
+      `docs/guides/release-migration.md`、`src/adk_agent/cli.py`、
+      `tests/test_console_release.py`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `console` 不接受 `--require-release`，迁移手册不存在。在 `72bff5b` 的
+临时 worktree 里放入新增用例后，4 条新用例全部失败：
+
+    $ PYTHONPATH=<worktree>/src python -m pytest tests/test_console_release.py \
+          -q -k "require_release or migration_guide"
+    FAILED tests/test_console_release.py::test_console_require_release_needs_a_ref
+    FAILED tests/test_console_release.py::test_console_require_release_rejects_other_sources
+    FAILED tests/test_console_release.py::test_console_require_release_starts_from_a_release
+    FAILED tests/test_console_release.py::test_release_migration_guide
+    4 failed, 21 deselected in 4.41s
+
+实现后同一文件 25 条全部转绿：
+
+    $ python -m pytest tests/test_console_release.py -q
+    25 passed in 3.87s
+
+二、用例
+
+- `test_console_require_release_needs_a_ref`：只给开关不给 `--release-ref` ->
+  退出 1 `release_invalid`
+- `test_console_require_release_rejects_other_sources`：开关与
+  `--agents`/`--oidc-config` 同给 -> `release_invalid`
+- `test_console_require_release_starts_from_a_release`：开关 + release ref 正常
+  启动，绑定传给 `run_console`
+- `test_release_migration_guide`：手册存在且覆盖发布、校验、`--release-ref`、
+  `--require-release` 与回滚
+
+三、实现要点
+
+- `console` 新增 `--require-release`（默认关闭）。打开时：没有 `--release-ref`，
+  或同时给了 `--agents`/`--agent-ref`/`--oidc-config`，打印
+  `release_invalid: ...` 退出 1；否则沿用 SLICE-367 的启动校验。
+- 不给开关时所有路径不变。
+- `docs/guides/release-migration.md` 覆盖前置条件、`releases publish`/`verify`、
+  观察期启动、`--require-release`、回滚、多副本与 v1 已知边界。
+- 契约 `docs/contracts/cli.md` 记录开关与错误码。
+
+四、门禁
+
+    $ python scripts/check.py --fast
+    [PASS] format / lint / types / layering / specs / test / secrets
+    ALL PASS
+    test 步: 3011 passed, 114 skipped
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 3109 passed, 16 skipped

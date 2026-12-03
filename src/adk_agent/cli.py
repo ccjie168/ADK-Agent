@@ -2885,6 +2885,11 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="signed release reference TENANT/RELEASE_ID@VERSION (repeatable)",
     )
+    p_console.add_argument(
+        "--require-release",
+        action="store_true",
+        help="refuse to start unless --release-ref is given and nothing else loads agents",
+    )
     p_console.add_argument("--releases-dir", default=None, help="release store directory")
     p_console.add_argument(
         "--release-db",
@@ -4662,6 +4667,14 @@ def main(argv: list[str] | None = None) -> None:
             compose_builder_key_id = args.compose_builder_key_id
         release_refs = getattr(args, "release_ref", None)
         prepared_releases: list[Any] | None = None
+        if getattr(args, "require_release", False) and (
+            not release_refs or args.agents or args.agent_ref or args.oidc_config
+        ):
+            print(
+                "release_invalid: --require-release needs --release-ref and no other agent source",
+                file=sys.stderr,
+            )
+            raise SystemExit(1)
         if release_refs:
             if args.agents or args.agent_ref:
                 print(
