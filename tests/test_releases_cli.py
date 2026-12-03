@@ -34,11 +34,7 @@ def _keypair(tmp_path: Path, name: str):
     )
     private_path = tmp_path / f"{name}.pem"
     private_path.write_bytes(pem)
-    keys_path = tmp_path / f"{name}-keys.json"
-    keys_path.write_text(
-        json.dumps({name: key.public_key().public_bytes_raw().hex()}), encoding="utf-8"
-    )
-    return key, private_path, keys_path
+    return key, private_path
 
 
 def _manifest(*, tenant="acme", agent_id="billing", grants=None) -> AgentManifest:
@@ -83,8 +79,9 @@ def _publish_agent(tmp_path: Path, manifest: AgentManifest, *, trusted=True):
     """Write a signed registry record and artifact bytes, without the CLI."""
     from adk_agent.core import PublishedAgent
 
-    publisher, publisher_path, publisher_keys = _keypair(tmp_path, "artifact")
-    builder, builder_path, builder_keys = _keypair(tmp_path, "builder")
+    publisher, publisher_path = _keypair(tmp_path, "artifact")
+    builder, _ = _keypair(tmp_path, "builder")
+    release, release_path = _keypair(tmp_path, "release")
     artifact = _artifact(tmp_path, manifest, publisher, builder)
     record = PublishedAgent(
         manifest=manifest,
@@ -96,13 +93,21 @@ def _publish_agent(tmp_path: Path, manifest: AgentManifest, *, trusted=True):
     path = tmp_path / "registry" / manifest.tenant / manifest.id / f"{manifest.version}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(record.model_dump_json(), encoding="utf-8")
+    trust_path = _trust_file(
+        tmp_path,
+        "trusted-keys.json",
+        {"artifact": publisher, "builder": builder, "release": release},
+    )
     return {
         "record": record,
         "artifact_path": publisher_path,
-        "artifact_keys": publisher_keys,
-        "builder_keys": builder_keys,
+        "release_path": release_path,
+        "trust_path": trust_path,
+        "artifact_keys": trust_path,
+        "builder_keys": trust_path,
         "publisher": publisher,
         "builder": builder,
+        "release": release,
     }
 
 
@@ -133,18 +138,18 @@ def _catalog(tmp_path: Path, entries) -> str:
     return str(path)
 
 
-def _release_key(tmp_path: Path, setup) -> tuple[str, str]:
-    """Create a release signing key and merge its public half into the trust file."""
-    _, private_path, keys_path = _keypair(tmp_path, "release")
-    keys_file = Path(setup["artifact_keys"])
-    trusted = json.loads(keys_file.read_text(encoding="utf-8"))
-    trusted.update(json.loads(keys_path.read_text(encoding="utf-8")))
-    keys_file.write_text(json.dumps(trusted), encoding="utf-8")
-    return str(private_path), "release"
+def _trust_file(tmp_path: Path, name: str, keys: dict) -> Path:
+    path = tmp_path / name
+    path.write_text(
+        json.dumps(
+            {label: key.public_key().public_bytes_raw().hex() for label, key in keys.items()}
+        ),
+        encoding="utf-8",
+    )
+    return path
 
 
 def _base_args(tmp_path: Path, setup) -> list[str]:
-    private_path, key_id = _release_key(tmp_path, setup)
     return [
         "releases",
         "publish",
@@ -167,9 +172,9 @@ def _base_args(tmp_path: Path, setup) -> list[str]:
         "--releases-dir",
         str(tmp_path / "releases"),
         "--key",
-        private_path,
+        str(setup["release_path"]),
         "--key-id",
-        key_id,
+        "release",
         "--no-policy",
         "--no-model-pin",
         "--created-by",
@@ -222,11 +227,7 @@ def test_releases_publish_writes_signed_record(tmp_path, capsys):
     assert record.created_by == "tester"
     assert record.key_id == "release"
     assert record.digest == release_digest(record)
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
-    trusted = json.loads(Path(setup["artifact_keys"]).read_text(encoding="utf-8"))
-    release_public = Ed25519PublicKey.from_public_bytes(bytes.fromhex(trusted["release"]))
-    assert verify_digest(record.digest, record.signature, release_public)
+    assert verify_digest(record.digest, record.signature, setup["release"].public_key())
 
 
 def test_releases_publish_rejects_tenant_mismatch(tmp_path, capsys):
@@ -275,16 +276,18 @@ def test_releases_publish_requires_artifact(tmp_path, capsys):
     path = tmp_path / "registry" / "acme" / "billing" / "1.0.0.json"
     (tmp_path / "registry" / "acme" / "billing").mkdir(parents=True, exist_ok=True)
     path.write_text(record.model_dump_json(), encoding="utf-8")
-    publisher, artifact_path, artifact_keys = _keypair(tmp_path, "artifact")
-    _, _, builder_keys = _keypair(tmp_path, "builder")
+    publisher, publisher_path = _keypair(tmp_path, "artifact")
+    builder, _ = _keypair(tmp_path, "builder")
+    trust = _trust_file(tmp_path, "trusted-keys.json", {"artifact": publisher, "builder": builder})
 
     _run_error(
         _base_args(
             tmp_path,
             {
-                "artifact_keys": artifact_keys,
-                "builder_keys": builder_keys,
-                "artifact_path": artifact_path,
+                "artifact_keys": trust,
+                "builder_keys": trust,
+                "artifact_path": publisher_path,
+                "release_path": publisher_path,
             },
         ),
         "release_invalid",
@@ -295,7 +298,8 @@ def test_releases_publish_requires_artifact(tmp_path, capsys):
 
 def test_releases_publish_rejects_untrusted_artifact(tmp_path, capsys):
     setup = _publish_agent(tmp_path, _manifest())
-    _, _, other_keys = _keypair(tmp_path, "other")
+    other, _ = _keypair(tmp_path, "other")
+    other_keys = _trust_file(tmp_path, "other-keys.json", {"other": other})
     args = _base_args(tmp_path, setup)
     args[args.index("--artifact-keys") + 1] = str(other_keys)
 
@@ -504,6 +508,38 @@ def test_releases_show_missing(tmp_path, capsys):
     assert "release_not_found" in capsys.readouterr().err
 
 
+def test_releases_show_rejects_unsafe_tenant(tmp_path, capsys):
+    _run_error(
+        [
+            "releases",
+            "show",
+            "--tenant",
+            "../evil",
+            "--id",
+            "rel",
+            "--version",
+            "1",
+            "--releases-dir",
+            str(tmp_path / "releases"),
+        ],
+        "release_invalid",
+    )
+
+    assert "release_invalid" in capsys.readouterr().err
+
+
+def test_releases_publish_rejects_a_bad_tool_catalog(tmp_path, capsys):
+    setup = _publish_agent(tmp_path, _manifest(grants=[{"tool_id": "crm"}]))
+    catalog = tmp_path / "tools.json"
+    catalog.write_text("{not json", encoding="utf-8")
+
+    _run_error(
+        _base_args(tmp_path, setup) + ["--tool-catalog", str(catalog)],
+        "release_tools_unavailable",
+    )
+    assert "release_tools_unavailable" in capsys.readouterr().err
+
+
 def test_releases_verify_reports_drift(tmp_path, capsys):
     _write_connector(tmp_path, connector_id="crm")
     manifest = _manifest(grants=[{"tool_id": "crm"}])
@@ -527,12 +563,12 @@ def test_releases_verify_rejects_an_untrusted_signature(tmp_path, capsys):
     cli.main(publish)
     capsys.readouterr()
 
-    keys_file = Path(setup["artifact_keys"])
-    trusted = json.loads(keys_file.read_text(encoding="utf-8"))
-    del trusted["release"]
-    keys_file.write_text(json.dumps(trusted), encoding="utf-8")
+    other, _ = _keypair(tmp_path, "other")
+    other_keys = _trust_file(tmp_path, "other-keys.json", {"other": other})
+    verify = _without_signature(publish)
+    verify[verify.index("--artifact-keys") + 1] = str(other_keys)
 
-    _run_error(_without_signature(publish), "release_untrusted")
+    _run_error(verify, "release_untrusted")
     assert "release_untrusted" in capsys.readouterr().err
 
 
@@ -554,6 +590,134 @@ def test_releases_verify_requires_policy_flag(tmp_path, capsys):
 
     _run_error(verify, "release_policy_mismatch")
     assert "release_policy_mismatch" in capsys.readouterr().err
+
+
+def test_releases_verify_requires_a_policy_choice(tmp_path, capsys):
+    setup = _publish_agent(tmp_path, _manifest())
+    publish = _base_args(tmp_path, setup)
+    cli.main(publish)
+    capsys.readouterr()
+
+    verify = _without_signature(publish)
+    index = verify.index("--no-policy")
+    del verify[index]
+
+    _run_error(verify, "release_policy_mismatch")
+    assert "release_policy_mismatch" in capsys.readouterr().err
+
+
+def test_releases_show_rejects_a_tampered_record(tmp_path, capsys):
+    setup = _publish_agent(tmp_path, _manifest())
+    cli.main(_base_args(tmp_path, setup))
+    capsys.readouterr()
+    path = tmp_path / "releases" / "acme" / "billing-release" / "1.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["key_id"] = "mallory"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    _run_error(
+        [
+            "releases",
+            "show",
+            "--tenant",
+            "acme",
+            "--id",
+            "billing-release",
+            "--version",
+            "1",
+            "--releases-dir",
+            str(tmp_path / "releases"),
+        ],
+        "release_untrusted",
+    )
+    assert "release_untrusted" in capsys.readouterr().err
+
+
+def test_releases_verify_reports_a_disabled_connector_as_mismatch(tmp_path, capsys):
+    _write_connector(tmp_path, connector_id="crm")
+    setup = _publish_agent(tmp_path, _manifest(grants=[{"tool_id": "crm"}]))
+    publish = _base_args(tmp_path, setup) + ["--connectors-dir", str(tmp_path / "connectors")]
+    cli.main(publish)
+    capsys.readouterr()
+
+    _write_connector(tmp_path, connector_id="crm", enabled=False)
+    _run_error(_without_signature(publish), "release_tools_mismatch")
+    assert "release_tools_mismatch" in capsys.readouterr().err
+
+
+def test_releases_publish_rejects_unreadable_artifact_keys(tmp_path, capsys):
+    setup = _publish_agent(tmp_path, _manifest())
+    bad_keys = tmp_path / "bad-keys.json"
+    bad_keys.write_text("{not json", encoding="utf-8")
+    args = _base_args(tmp_path, setup)
+    args[args.index("--artifact-keys") + 1] = str(bad_keys)
+
+    _run_error(args, "release_untrusted")
+    assert "release_untrusted" in capsys.readouterr().err
+
+
+def test_releases_verify_audits_a_failure(tmp_path, capsys):
+    _write_connector(tmp_path, connector_id="crm")
+    setup = _publish_agent(tmp_path, _manifest(grants=[{"tool_id": "crm"}]))
+    publish = _base_args(tmp_path, setup) + ["--connectors-dir", str(tmp_path / "connectors")]
+    cli.main(publish)
+    capsys.readouterr()
+    _write_connector(tmp_path, connector_id="crm", risk_level="L3")
+    audit = tmp_path / "audit.jsonl"
+
+    _run_error(_without_signature(publish) + ["--audit-file", str(audit)], "release_tools_mismatch")
+
+    events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+    verified = [event for event in events if event["action"] == "release.verify"]
+    assert len(verified) == 1
+    assert verified[0]["status"] == "error"
+    assert verified[0]["error_code"] == "release_tools_mismatch"
+
+
+def test_derive_pins_respects_tenant_visibility_and_enabled():
+    from adk_agent.core import ConnectorSpec
+    from adk_agent.releases import ReleaseCommandError, derive_pins
+
+    hidden = ToolEntry(tool_id="hidden.tool", source="function", tenant="other")
+    global_entry = ToolEntry(tool_id="global.tool", source="function", tenant=None)
+    grant = type("Grant", (), {"tool_id": "global.tool"})
+    pins, connectors = derive_pins(
+        tenant="acme", grants=[grant], entries=[hidden, global_entry], connectors=[]
+    )
+    assert [pin.tool_id for pin in pins] == ["global.tool"]
+    assert connectors == []
+
+    with pytest.raises(ReleaseCommandError) as exc:
+        derive_pins(
+            tenant="acme",
+            grants=[type("Grant", (), {"tool_id": "hidden.tool"})],
+            entries=[hidden],
+            connectors=[],
+        )
+    assert exc.value.code == "release_tools_unavailable"
+
+    plain = ConnectorSpec(
+        connector_id="sap",
+        kind="http",
+        base_url="https://sap.example.com",
+        methods=["GET"],
+    )
+    with pytest.raises(ReleaseCommandError):
+        derive_pins(
+            tenant="acme",
+            grants=[type("Grant", (), {"tool_id": "sap.query"})],
+            entries=[],
+            connectors=[plain],
+        )
+
+    disabled = plain.model_copy(update={"connector_id": "crm", "enabled": False})
+    with pytest.raises(ReleaseCommandError):
+        derive_pins(
+            tenant="acme",
+            grants=[type("Grant", (), {"tool_id": "crm"})],
+            entries=[],
+            connectors=[disabled],
+        )
 
 
 def test_releases_publish_audits(tmp_path):

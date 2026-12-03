@@ -170,6 +170,7 @@ v1 只支持**单租户控制台**：静态 token 或 `--allow-unauthenticated` 
    [--model-config-dir DIR | --model-config-db URL] [--no-model-pin]
    [--releases-dir DIR | --release-db URL]
    [--registry DIR | --registry-url URL]
+   [--artifact-dir DIR | $ARTIFACT_URL]
    [--artifact-keys FILE | $ADK_ARTIFACT_KEYS]
    [--builder-keys FILE | $ADK_BUILDER_KEYS]
    [--audit-file PATH | --audit-url URL | --audit-db URL]

@@ -18,10 +18,10 @@ worktree 里放入新增用例后，收集阶段即失败：
     ERROR tests/test_releases_cli.py
     1 error in 4.26s
 
-实现后新增 21 条用例全部转绿：
+实现后新增 29 条用例全部转绿：
 
     $ python -m pytest tests/test_releases_cli.py -q
-    21 passed in 4.66s
+    29 passed in 5.24s
 
 二、用例
 
@@ -38,6 +38,9 @@ worktree 里放入新增用例后，收集阶段即失败：
   `release_tools_unavailable`
 - `test_releases_publish_rejects_incompatible_tool_source`：静态条目 source 与
   连接器 kind 不兼容 -> `release_tools_unavailable`，不回落到前缀匹配
+- `test_releases_publish_rejects_a_bad_tool_catalog`：目录文件不可解析 ->
+  `release_tools_unavailable`
+- `test_releases_show_rejects_unsafe_tenant`：不安全租户路径 -> `release_invalid`
 - `test_releases_publish_is_idempotent`/`test_releases_publish_conflicts`：同内容
   幂等、不同内容 `release_conflict`
 - `test_releases_publish_pins_tools_and_connectors`：函数钉用 `entry_digest`，
@@ -57,6 +60,18 @@ worktree 里放入新增用例后，收集阶段即失败：
 - `test_releases_verify_rejects_an_untrusted_signature`：信任文件缺 release
   `key_id` -> `release_untrusted`
 - `test_releases_publish_audits`：写 `release.publish`，`target` 与 `args_hash` 正确
+- `test_releases_show_rejects_a_tampered_record`：改 `key_id` 保留旧摘要读取报
+  完整性错误 -> `release_untrusted`
+- `test_releases_verify_reports_a_disabled_connector_as_mismatch`：连接器被停用
+  后 verify -> `release_tools_mismatch`（不是 `release_tools_unavailable`）
+- `test_releases_publish_rejects_unreadable_artifact_keys`：信任键文件不可解析 ->
+  `release_untrusted`
+- `test_releases_verify_requires_a_policy_choice`：verify 未给策略 flag ->
+  `release_policy_mismatch`
+- `test_releases_verify_audits_a_failure`：verify 漂移时写 `release.verify`
+  `status="error"` 与 `error_code`
+- `test_derive_pins_respects_tenant_visibility_and_enabled`：静态条目租户可见性、
+  普通 `sap` 连接器不匹配 `sap.query`、停用连接器被排除
 - `test_connector_projection_excludes_secrets_and_address`：投影对 `base_url`、
   `auth_ref` 变化不敏感，对风险变化敏感，输出不含地址与 `secret://`
 
@@ -81,14 +96,31 @@ worktree 里放入新增用例后，收集阶段即失败：
   输出固定码并退出 1。`TrustStore.verify_signature` 是为此新增的公共方法。
 - 审计：`release.publish` 与 `release.verify`，`target` 为
   `<tenant>/<release_id>@<version>`，`args_hash` 覆盖整份记录；不记策略内容或密钥。
-- `list`/`show` 只读 store；Postgres store 在命令结束时 `aclose`。
+- `list`/`show` 只读 store；Postgres store 在命令结束时 `aclose`，包括读取失败、
+  验签失败等早退路径；模型 store、连接器 store 与工件 store 同样在 `finally` 关闭。
+- 无审计 flag 时用进程内 `ListAuditSink` 记录 `release.publish`/`release.verify`
+  （ADR 的“只写进程内 sink”）；publish 在写 store 之前构建审计 sink，避免写成功
+  后才因审计配置失败；verify 的验签、取 agent、来源收集失败也写 `error` 审计。
 
-四、门禁
+四、验证修订
+
+第一轮独立验证在 `14a6071` 给出 REJECT，指出：读取 store 时 `ReleaseIntegrityError`
+未映射 `release_untrusted`；verify 把停用连接器报成 `release_tools_unavailable`
+而不是 ADR 要求的 `release_tools_mismatch`；信任键文件不可解析与坏工具目录未走固定
+码；审计在无 sink 时缺写、verify 早退不写审计；verify 的策略 flag 缺失码与契约不符；
+若干 store 未关闭。已修正并补 `test_releases_show_rejects_a_tampered_record`、
+`test_releases_verify_reports_a_disabled_connector_as_mismatch`、
+`test_releases_publish_rejects_unreadable_artifact_keys`、
+`test_releases_verify_requires_a_policy_choice`、
+`test_releases_verify_audits_a_failure`、
+`test_derive_pins_respects_tenant_visibility_and_enabled` 等用例。
+
+五、门禁
 
     $ python scripts/check.py --fast
     [PASS] format / lint / types / layering / specs / test / secrets
     ALL PASS
-    test 步: 2975 passed, 114 skipped
+    test 步: 2983 passed, 114 skipped
 
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
     [PASS] format
@@ -102,4 +134,4 @@ worktree 里放入新增用例后，收集阶段即失败：
     [PASS] secrets
     ALL PASS
 
-    test 步: 3073 passed, 16 skipped
+    test 步: 3081 passed, 16 skipped

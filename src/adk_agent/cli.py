@@ -1670,7 +1670,14 @@ async def _release_effective_model(args: argparse.Namespace) -> str:
     from .models import effective_default_model, set_default_model
     from .models.config_store import ModelConfigStoreUnavailable
 
-    store = _model_config_store(args)
+    try:
+        store = _model_config_store(args)
+    except SystemExit:
+        raise
+    except Exception as exc:  # noqa: BLE001 - invalid store configuration
+        raise ReleaseCommandError(
+            "release_model_unavailable", "model store is unavailable"
+        ) from exc
     if store is None:
         return effective_default_model()
     try:
@@ -1683,6 +1690,9 @@ async def _release_effective_model(args: argparse.Namespace) -> str:
         return effective_default_model()
     finally:
         set_default_model(None)
+        closer = getattr(store, "aclose", None)
+        if closer is not None:
+            await closer()
 
 
 async def _release_model_pin(args: argparse.Namespace) -> Any:
@@ -1697,12 +1707,14 @@ async def _release_model_pin(args: argparse.Namespace) -> Any:
     return model_pin_for(await _release_effective_model(args))
 
 
-def _release_policy(args: argparse.Namespace) -> Any:
+def _release_policy(args: argparse.Namespace, *, missing_code: str = "release_invalid") -> Any:
     from .core import AccessPolicy
 
     path = getattr(args, "policy", None)
     no_policy = getattr(args, "no_policy", False)
-    if bool(path) == bool(no_policy):
+    if not path and not no_policy:
+        raise ReleaseCommandError(missing_code, "give exactly one of --policy or --no-policy")
+    if path and no_policy:
         raise ReleaseCommandError("release_invalid", "give exactly one of --policy or --no-policy")
     if no_policy:
         return None
@@ -1750,13 +1762,24 @@ async def _release_agent(args: argparse.Namespace, registry: Any) -> Any:
         raise ReleaseCommandError("release_not_found", "agent version is retired")
     if record.artifact is None:
         raise ReleaseCommandError("release_invalid", "agent version has no artifact")
-    trust = _artifact_trust(args)
+    try:
+        trust = _artifact_trust(args)
+    except SystemExit as exc:
+        raise ReleaseCommandError(
+            "release_untrusted", "artifact trust keys are not usable"
+        ) from exc
     if trust is None:
         raise ReleaseCommandError("release_untrusted", "artifact trust keys are required")
+    store = None
     try:
         trust.verify(record.artifact)
         if record.manifest.execution_tier != "sandboxed":
-            builder = _builder_trust(args)
+            try:
+                builder = _builder_trust(args)
+            except SystemExit as exc:
+                raise ReleaseCommandError(
+                    "release_untrusted", "builder trust keys are not usable"
+                ) from exc
             if builder is None:
                 raise ReleaseCommandError("release_untrusted", "builder trust keys are required")
             builder.verify_builder(record.artifact)
@@ -1770,25 +1793,42 @@ async def _release_agent(args: argparse.Namespace, registry: Any) -> Any:
         raise
     except (ArtifactTrustError, ArtifactLoadError, ArtifactStoreError, PublishUnavailable) as exc:
         raise ReleaseCommandError("release_untrusted", str(exc)) from exc
+    finally:
+        closer = getattr(store, "aclose", None)
+        if closer is not None:
+            await closer()
     return record
 
 
-async def _release_collect(args: argparse.Namespace, agent: Any) -> tuple[Any, Any, Any, Any]:
+async def _release_collect(
+    args: argparse.Namespace, agent: Any, *, policy_missing_code: str = "release_invalid"
+) -> tuple[Any, Any, Any, Any]:
     """Collect policy, model and tool/connector pins for publish and verify."""
     from .releases import derive_pins, policy_snapshot
+    from .tools import ToolCatalogError, load_tool_catalog
 
-    policy, policy_digest = policy_snapshot(_release_policy(args))
-    catalog = _tool_catalog(args)
-    entries = catalog.tools if catalog is not None else []
+    policy, policy_digest = policy_snapshot(_release_policy(args, missing_code=policy_missing_code))
+    path = getattr(args, "tool_catalog", None)
+    entries: list[Any] = []
+    if path:
+        try:
+            entries = list(load_tool_catalog(path).tools)
+        except ToolCatalogError as exc:
+            raise ReleaseCommandError("release_tools_unavailable", str(exc)) from exc
     connector_store = _connector_store(args)
     connectors: list[Any] = []
-    if connector_store is not None:
-        try:
-            connectors = await connector_store.list(args.tenant)
-        except Exception as exc:  # noqa: BLE001 - connector store errors
-            raise ReleaseCommandError(
-                "release_tools_unavailable", "cannot read connectors"
-            ) from exc
+    try:
+        if connector_store is not None:
+            try:
+                connectors = await connector_store.list(args.tenant)
+            except Exception as exc:  # noqa: BLE001 - connector store errors
+                raise ReleaseCommandError(
+                    "release_tools_unavailable", "cannot read connectors"
+                ) from exc
+    finally:
+        closer = getattr(connector_store, "aclose", None)
+        if closer is not None:
+            await closer()
     tools, connector_pins = derive_pins(
         tenant=args.tenant,
         grants=agent.manifest.tool_grants,
@@ -1801,6 +1841,7 @@ async def _release_collect(args: argparse.Namespace, agent: Any) -> tuple[Any, A
 async def _release_publish(args: argparse.Namespace) -> None:
     from datetime import datetime, timezone
 
+    from .audit import ListAuditSink
     from .audit.hashing import hash_text
     from .core import ReleaseConflict, ReleaseIntegrityError, ReleaseStoreError, ReleaseTenantError
     from .registry import PublishUnavailable, load_private_key
@@ -1834,8 +1875,9 @@ async def _release_publish(args: argparse.Namespace) -> None:
             created_at=datetime.now(timezone.utc),
             created_by=created_by,
         )
+        sink = _audit_sink(args) or ListAuditSink()
         try:
-            await store.add(record)
+            stored = await store.add(record)
         except ReleaseTenantError as exc:
             raise ReleaseCommandError("release_invalid", str(exc)) from exc
         except ReleaseConflict as exc:
@@ -1844,20 +1886,22 @@ async def _release_publish(args: argparse.Namespace) -> None:
             raise ReleaseCommandError("release_untrusted", str(exc)) from exc
         except ReleaseStoreError as exc:
             raise ReleaseCommandError("release_store_unavailable", str(exc)) from exc
-        sink = _audit_sink(args)
-        if sink is not None:
-            await sink.emit(
-                release_audit_event(
-                    "release.publish",
-                    tenant=args.tenant,
-                    target=f"{args.tenant}/{args.id}@{args.version}",
-                    agent_ref=record.agent_ref,
-                    actor=created_by,
-                    args_hash=hash_text(record.model_dump_json()),
-                    status="ok",
-                )
+        except OSError as exc:
+            raise ReleaseCommandError(
+                "release_store_unavailable", "release store write failed"
+            ) from exc
+        await sink.emit(
+            release_audit_event(
+                "release.publish",
+                tenant=args.tenant,
+                target=f"{args.tenant}/{args.id}@{args.version}",
+                agent_ref=stored.agent_ref,
+                actor=created_by,
+                args_hash=hash_text(stored.model_dump_json()),
+                status="ok",
             )
-        print(f"published {args.tenant}/{args.id}@{args.version} {record.digest}")
+        )
+        print(f"published {args.tenant}/{args.id}@{args.version} {stored.digest}")
     finally:
         closer = getattr(registry, "aclose", None)
         if closer is not None:
@@ -1868,7 +1912,7 @@ async def _release_publish(args: argparse.Namespace) -> None:
 
 
 async def _release_read(args: argparse.Namespace) -> None:
-    from .core import ReleaseStoreError, ReleaseTenantError
+    from .core import ReleaseIntegrityError, ReleaseStoreError, ReleaseTenantError
 
     store = _release_store_from_args(args)
     try:
@@ -1877,7 +1921,9 @@ async def _release_read(args: argparse.Namespace) -> None:
             print(json.dumps([item.model_dump(mode="json") for item in records]))
             return
         record = await store.get(args.tenant, args.id, args.version)
-    except ReleaseTenantError as exc:
+    except ReleaseIntegrityError as exc:
+        raise ReleaseCommandError("release_untrusted", str(exc)) from exc
+    except (ReleaseTenantError, ValueError) as exc:
         raise ReleaseCommandError("release_invalid", str(exc)) from exc
     except ReleaseStoreError as exc:
         raise ReleaseCommandError("release_store_unavailable", str(exc)) from exc
@@ -1891,72 +1937,108 @@ async def _release_read(args: argparse.Namespace) -> None:
 
 
 async def _release_verify(args: argparse.Namespace) -> None:
+    from .audit import ListAuditSink
     from .audit.hashing import hash_text
-    from .core import ReleaseStoreError, ReleaseTenantError, release_digest
+    from .core import (
+        ReleaseIntegrityError,
+        ReleaseStoreError,
+        ReleaseTenantError,
+        release_digest,
+    )
     from .registry import ArtifactTrustError
     from .releases import compare_release, release_audit_event
 
     store = _release_store_from_args(args)
+    registry = None
     try:
-        record = await store.get(args.tenant, args.id, args.version)
-    except ReleaseTenantError as exc:
-        raise ReleaseCommandError("release_invalid", str(exc)) from exc
-    except ReleaseStoreError as exc:
-        raise ReleaseCommandError("release_store_unavailable", str(exc)) from exc
-    if record is None:
-        raise ReleaseCommandError("release_not_found", "release not found")
-    if release_digest(record) != record.digest:
-        raise ReleaseCommandError("release_untrusted", "release digest does not match")
-    trust = _artifact_trust(args)
-    if trust is None:
-        raise ReleaseCommandError("release_untrusted", "artifact trust keys are required")
-    try:
-        trust.verify_signature(record.digest, record.signature, record.key_id)
-    except ArtifactTrustError as exc:
-        raise ReleaseCommandError("release_untrusted", str(exc)) from exc
-
-    registry = _agent_registry(args)
-    try:
-        agent = await _release_agent(args, registry)
-        if (
-            record.agent_ref.id != agent.manifest.id
-            or record.agent_ref.version != agent.manifest.version
-        ):
-            raise ReleaseCommandError("release_invalid", "--agent-ref does not match the release")
-        policy, _, tools, connectors = await _release_collect(args, agent)
-        model_value = await _release_effective_model(args) if record.model is not None else None
-        if agent.artifact is None:
-            raise ReleaseCommandError("release_invalid", "agent version has no artifact")
-        codes = compare_release(
-            record,
-            agent_digest=agent.digest,
-            artifact_digest=agent.artifact.digest,
-            model=model_value,
-            policy=policy,
-            tools=tools,
-            connectors=connectors,
-        )
-        sink = _audit_sink(args)
-        if sink is not None:
+        try:
+            record = await store.get(args.tenant, args.id, args.version)
+        except ReleaseIntegrityError as exc:
+            raise ReleaseCommandError("release_untrusted", str(exc)) from exc
+        except (ReleaseTenantError, ValueError) as exc:
+            raise ReleaseCommandError("release_invalid", str(exc)) from exc
+        except ReleaseStoreError as exc:
+            raise ReleaseCommandError("release_store_unavailable", str(exc)) from exc
+        if record is None:
+            raise ReleaseCommandError("release_not_found", "release not found")
+        sink = _audit_sink(args) or ListAuditSink()
+        actor = getattr(args, "created_by", None) or os.environ.get("ADK_CREATED_BY") or "cli"
+        try:
+            if release_digest(record) != record.digest:
+                raise ReleaseCommandError("release_untrusted", "release digest does not match")
+            try:
+                trust = _artifact_trust(args)
+            except SystemExit as exc:
+                raise ReleaseCommandError(
+                    "release_untrusted", "artifact trust keys are not usable"
+                ) from exc
+            if trust is None:
+                raise ReleaseCommandError("release_untrusted", "artifact trust keys are required")
+            try:
+                trust.verify_signature(record.digest, record.signature, record.key_id)
+            except ArtifactTrustError as exc:
+                raise ReleaseCommandError("release_untrusted", str(exc)) from exc
+            registry = _agent_registry(args)
+            agent = await _release_agent(args, registry)
+            if (
+                record.agent_ref.id != agent.manifest.id
+                or record.agent_ref.version != agent.manifest.version
+            ):
+                raise ReleaseCommandError(
+                    "release_invalid", "--agent-ref does not match the release"
+                )
+            sources = bool(args.tool_catalog or args.connectors_dir or args.registry_url)
+            try:
+                policy, _, tools, connectors = await _release_collect(
+                    args, agent, policy_missing_code="release_policy_mismatch"
+                )
+            except ReleaseCommandError as exc:
+                if exc.code == "release_tools_unavailable" and sources:
+                    raise ReleaseCommandError("release_tools_mismatch", str(exc)) from exc
+                raise
+            model_value = await _release_effective_model(args) if record.model is not None else None
+            if agent.artifact is None:
+                raise ReleaseCommandError("release_invalid", "agent version has no artifact")
+            codes = compare_release(
+                record,
+                agent_digest=agent.digest,
+                artifact_digest=agent.artifact.digest,
+                model=model_value,
+                policy=policy,
+                tools=tools,
+                connectors=connectors,
+            )
             await sink.emit(
                 release_audit_event(
                     "release.verify",
                     tenant=args.tenant,
                     target=f"{args.tenant}/{args.id}@{args.version}",
                     agent_ref=record.agent_ref,
-                    actor=getattr(args, "created_by", None)
-                    or os.environ.get("ADK_CREATED_BY")
-                    or "cli",
+                    actor=actor,
                     args_hash=hash_text(record.model_dump_json()),
                     status="ok" if not codes else "error",
                     error_code=codes[0] if codes else None,
                 )
             )
-        if codes:
-            for code in codes:
-                print(code, file=sys.stderr)
-            raise SystemExit(1)
-        print(f"release verified {args.tenant}/{args.id}@{args.version}")
+            if codes:
+                for code in codes:
+                    print(code, file=sys.stderr)
+                raise SystemExit(1)
+            print(f"release verified {args.tenant}/{args.id}@{args.version}")
+        except ReleaseCommandError as exc:
+            await sink.emit(
+                release_audit_event(
+                    "release.verify",
+                    tenant=args.tenant,
+                    target=f"{args.tenant}/{args.id}@{args.version}",
+                    agent_ref=record.agent_ref,
+                    actor=actor,
+                    args_hash=hash_text(record.model_dump_json()),
+                    status="error",
+                    error_code=exc.code,
+                )
+            )
+            raise
     finally:
         closer = getattr(registry, "aclose", None)
         if closer is not None:

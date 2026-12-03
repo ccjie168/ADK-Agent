@@ -615,9 +615,9 @@ M1 的 `signature` 是 `sha256:<digest>` 完整性标记。它不是密钥签名
   `release_not_found`；记录无工件退出 1 `release_invalid`。
 - 连接器来源与 `console` 相同：`--connectors-dir` 或 `--registry-url`；都没有视为
   没有连接器来源。`manifest.tool_grants` 非空时至少提供一个工具来源，任何一条授予
-  无法按 ADR-0057 §2 解析退出 1 `release_tools_unavailable`。注册表、生命周期或
-  连接器后端不可达时同样退出 1，分别按 `release_store_unavailable` /
-  `release_tools_unavailable` 处理。
+  无法按 ADR-0057 §2 解析退出 1 `release_tools_unavailable`；工具目录文件不可
+  解析同样按该码处理。注册表、生命周期或连接器后端不可达时同样退出 1，分别按
+  `release_store_unavailable` / `release_tools_unavailable` 处理。
 - `--policy` 与 `--no-policy` 必须恰好给一个，否则退出 1 `release_invalid`。
 - `--model-config-dir`/`--model-config-db` 与 `--no-model-pin` 互斥，否则退出 1
   `release_invalid`。给了模型 store 就读取其默认模型（裸 LiteLLM id 规范成
@@ -647,9 +647,10 @@ M1 的 `signature` 是 `sha256:<digest>` 完整性标记。它不是密钥签名
 [--model-config-dir DIR | --model-config-db URL] [--no-model-pin]
 [--releases-dir DIR | --release-db URL] [--artifact-dir DIR | $ARTIFACT_URL]
 [--artifact-keys FILE | $ADK_ARTIFACT_KEYS] [--builder-keys FILE | $ADK_BUILDER_KEYS]
-[--audit-file PATH | --audit-url URL | --audit-db URL]`
+[--audit-file PATH | --audit-url URL | --audit-db URL] [--created-by NAME]`
 
-- 不接受 `--key`/`--key-id`；store、来源与审计 flag 规则同 publish。
+- 不接受 `--key`/`--key-id`；store、来源与审计 flag 规则同 publish。`--created-by`
+  只用于 `release.verify` 审计的调用方标识。
 - `--artifact-keys` 同时是 release 记录的信任键：记录的 `key_id` 必须在该文件里。
   `--no-model-pin` 只为与 publish 参数对称而接受，verify 始终比较记录里的模型钉。
 - 读取记录后重算摘要并验证签名，失败 `release_untrusted`；agent/工件缺失或 digest
