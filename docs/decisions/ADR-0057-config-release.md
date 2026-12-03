@@ -103,7 +103,8 @@ v1 只支持**单租户控制台**：静态 token 或 `--allow-unauthenticated` 
    - **v1 限制：函数/静态工具的实现代码字节不在钉里。** `ToolEntry` 只有元数据，
      改实现而不改目录元数据不会被检测；代码级工具工件摘要留到后续 ADR。静态目录对
      连接器工具的覆盖字段（`requires_approval`/`input_schema` 等）也不在钉里，
-     连接器投影只反映连接器声明。
+     连接器投影只反映连接器声明。MCP 服务器在连接器声明不变时增删工具同样不会触发
+     漂移；MCP 工具的可用性由网关发现与连接器审计覆盖。
 
 3. **模型钉记录实际默认模型，并在 release 启动时先于工件加载生效。**
    - `model` 形如 `{"default_model": "<provider>:<name>"}` 或 `null`。发布时给了
@@ -117,10 +118,15 @@ v1 只支持**单租户控制台**：静态 token 或 `--allow-unauthenticated` 
      `GET /api/model-config` 显示，`PUT` 之后才设置 override），不改变既有部署行为。
    - 加载时：`model` 非空就比较 `effective_default_model()`，不同
      `release_model_mismatch`；`model` 为空则跳过模型比对。
-   - `console` 按 release 启动时，`PUT /api/model-config` 先把请求值规范成
-     `effective_default_model()` 形式再与钉比较；只接受等于所有已钉模型的值（全部
-     release 都未钉模型时允许任意合法值），否则 409 `release_model_locked`。锁定只
-     覆盖控制台 API，不防直接写 store；多副本必须使用相同配置。
+   - `console` 按 release 启动时，`PUT /api/model-config` 先把请求值用不产生副作用的
+     纯函数规范成 `effective_default_model()` 形式再与钉比较；只接受等于所有已钉
+     模型的值（全部 release 都未钉模型时允许任意合法值），否则 409
+     `release_model_locked`。**比较必须在 `model_config_store.put` 与
+     `set_default_model` 之前完成；失败请求不得写 store、不得改 override。**
+     不能先 `set_default_model` 再读，否则被拒绝的值已经生效。锁定只覆盖控制台 API，
+     不防直接写 store；多副本必须使用相同配置。
+   - release 启动读取模型 store 失败时退出 1 `release_model_unavailable`，不回落到
+     环境值；未给 store 时才用环境/内置默认。
    - `model_policy_digest` 只作展示与审计；manifest digest 与工件签名是策略权威。
    - 模型提供方记录（`PUT /api/model-providers/{id}`）的地址与密钥引用不在 v1 钉内，
      与连接器 `base_url`/`auth_ref` 的边界一致。
@@ -131,8 +137,10 @@ v1 只支持**单租户控制台**：静态 token 或 `--allow-unauthenticated` 
    - 控制台加载时：release 策略非空，控制台必须配置 `--policy` 且 digest 相等；
      策略为空，控制台不得配置 `--policy`；否则 `release_policy_mismatch`。
    - `PUT /api/policy` 只在新策略 digest 等于所有已钉 release 的 `policy_digest`
-     （或全部为 null）时允许，否则 409 `release_policy_locked`。锁定语义写进
-     `console.md`，不影响未按 release 启动的控制台。
+     时允许，否则 409 `release_policy_locked`。**比较必须在 `policy_store.save` 与
+     `policy_engine.update` 之前完成；失败请求不得落盘或热替换。** 策略为空的
+     release 不配置 `--policy`，控制台也就没有 `PUT /api/policy` 端点，因此锁只
+     覆盖非空策略。锁定语义写进 `console.md`，不影响未按 release 启动的控制台。
    - 同一控制台加载多个 release 时：`policy_digest` 必须相同（或全部 null），否则
      启动失败 `release_policy_conflict`；`model.default_model` 也必须相同（或全部
      null），否则 `release_model_conflict`。混合 null 与非 null 按冲突处理。
@@ -169,13 +177,17 @@ v1 只支持**单租户控制台**：静态 token 或 `--allow-unauthenticated` 
    - `--agent-ref` 的租户段必须等于 `--tenant`，否则退出 1 `release_invalid`。
    - release 只接受带工件的 agent，因此发布时总是按 ADR-0044 验证工件签名与
      （`in_process` 的）构建签名，缺信任键或验证失败都退出 1，不写记录。
+   - 未配置 release store（flag 与环境变量都缺）退出 1
+     `release_store_unavailable`；`--agent-ref` 解析不到 agent 退出 1
+     `release_not_found`；agent 无工件退出 1 `release_invalid`。
    - 连接器来源与 `console` 相同：`--connectors-dir` 或 `--registry-url`
      （HTTP 连接器控制面）；两者都没有时视为没有连接器来源，不读 `CONNECTOR_URL`。
    - `manifest.tool_grants` 非空时至少提供一个工具来源；为空时可以都不给。任何一条
      授予工具无法解析退出 1 `release_tools_unavailable`。静态目录与连接器来源可以
      同时给出。
    - 审计：`--audit-file`/`--audit-url`/`--audit-db` 三选一，语义与既有命令相同；
-     都不给时审计只写进程内 sink。`releases verify` 接受同一组参数。
+     都不给时审计只写进程内 sink。`releases verify` 接受同一组读取来源参数，但不
+     接受签名私钥 `--key`/`--key-id`。
    - `--created-by` 缺省取 `$ADK_CREATED_BY`，再缺省为 `cli`。
    - `releases list --tenant T`、`show --tenant T --id ID --version V` 需要 store
      （`--releases-dir`/`--release-db`，规则同上）；`verify --tenant T --id ID
@@ -189,20 +201,23 @@ v1 只支持**单租户控制台**：静态 token 或 `--allow-unauthenticated` 
    互斥，冲突时退出 1 `release_invalid`；可重复。`--releases-dir`/`--release-db`
    规则与发布相同。校验顺序固定：
 
-   1. 用 ref 的租户从 store 取 release（v1 固定 `local`），校验
-      `record.tenant == ref.tenant`；未配置 store（flag 与环境变量都缺）或记录
-      不可解析退出 1 `release_store_unavailable`，可读但没有记录
-      `release_not_found`，租户不符 `release_invalid`。多个 release 全部取出。
+   1. 先要求 `ref.tenant == "local"`（v1 单租户），否则退出 1 `release_invalid`；
+      再用该租户从 store 取 release，校验 `record.tenant == ref.tenant`。未配置
+      store（flag 与环境变量都缺）或记录不可解析退出 1
+      `release_store_unavailable`，可读但没有记录 `release_not_found`，租户不符
+      `release_invalid`。多个 release 全部取出。
    2. 对每个 release 重算 `canonical_digest(payload)` 并要求等于 `record.digest`，
       再验证 `signature`；任一失败 `release_untrusted`。
    3. 跨 release 一致性：所有 `model.default_model` 必须相同（或全部 null），否则
       `release_model_conflict`；所有 `policy_digest` 必须相同（或全部 null），否则
-      `release_policy_conflict`；解析出的 agent `id@version` 必须互不相同，否则
-      `release_duplicate_agent`。store 仍允许同一 agent 版本存在多条 release；
-      需要一个进程同时使用不同工具钉时，拆成不同控制台。
-   4. 按 tenant/id/version 取每个 agent 记录（两种注册表后端都提供不按 digest
-      过滤的读取；不要用 `FileAgentRegistry.get(ref)` 的 digest 过滤分支），按
-      ADR-0044 验证工件信任；再比较 `record.digest == agent_ref.digest` 与
+      `release_policy_conflict`；解析出的 agent **manifest id**（控制台按 agent 名
+      索引，不是 `id@version`）必须互不相同，否则 `release_duplicate_agent`。同一
+      id 的不同版本也不能同时加载；store 仍允许同一 agent 版本存在多条 release，
+      需要同时使用不同工具钉或不同版本时拆成不同控制台。
+   4. 按 tenant/id/version 取每个 agent 记录：文件后端用 `list(tenant)` 按
+      id/version 匹配，HTTP 后端用按路径 `get`（不过滤 digest）；不要用
+      `FileAgentRegistry.get(ref)` 的 digest 过滤分支。按 ADR-0044 验证工件信任；
+      再比较 `record.digest == agent_ref.digest` 与
       `record.artifact.digest == agent_ref.artifact_digest`。取不到
       `release_not_found`，不同 `release_mismatch`。
    5. 按第 3 条比对模型；不同 `release_model_mismatch`。
@@ -213,24 +228,27 @@ v1 只支持**单租户控制台**：静态 token 或 `--allow-unauthenticated` 
 
    **按 release 启动的控制台限制按需加载。** 现有 `POST /api/registry/load` 与市场
    入口在 release 模式下只允许加载已被某个 `--release-ref` 钉住的
-   `tenant/id@version`，其余返回 403 `release_pinned`；这样控制台不会在启动后通过
-   按需加载绕过 release。`--agents` 文件与 `--agent-ref` 已与 release ref 互斥。
+   `tenant/id@version`，其余返回 403 `release_pinned`；已钉 ref 的加载仍要比较
+   `record.digest`/`artifact.digest` 与 release 的 `agent_ref`，不同
+   `release_mismatch`。这样控制台不会在启动后通过按需加载绕过 release。
+   `--agents` 文件与 `--agent-ref` 已与 release ref 互斥。
    聊天与运行接口仍按既有 RBAC 与租户过滤。矩阵从第 2 步开始；第 1 步的 store
    读取与租户校验不重复列出。
 
    | 检查 | 规则 |
    | --- | --- |
    | Release 签名 | 重算摘要 + 验签，失败 `release_untrusted` |
-   | 跨 release | 模型与策略一致、agent ref 唯一；否则 `release_model_conflict` / `release_policy_conflict` / `release_duplicate_agent` |
+   | 跨 release | 模型与策略一致、agent manifest id 唯一；否则 `release_model_conflict` / `release_policy_conflict` / `release_duplicate_agent` |
    | Agent/工件 | 按 tenant/id/version 取，缺失 `release_not_found`；验签并比对 digest，失败 `release_mismatch` |
    | 模型 | 比对 `model`；为空跳过 |
    | 策略 | 非空必须 `--policy` 且 digest 相等；为空不得给 `--policy` |
    | 工具/连接器 | 有钉就必须给出来源并比对；来源缺失 `release_tools_unavailable`，不同 `release_tools_mismatch` |
-   | 按需加载 | 只允许已钉 agent ref，其他 `release_pinned` |
+   | 按需加载 | 只允许已钉 agent ref，其他 `release_pinned`；已钉 ref 仍比对 digest，不同 `release_mismatch` |
 
 9. **固定错误码。** `release_not_found`、`release_invalid`、
    `release_untrusted`、`release_mismatch`（agent/工件）、`release_model_mismatch`、
-   `release_model_conflict`、`release_model_locked`、`release_policy_mismatch`、
+   `release_model_conflict`、`release_model_locked`、`release_model_unavailable`、
+   `release_policy_mismatch`、
    `release_policy_conflict`、`release_policy_locked`、
    `release_tools_mismatch`、`release_tools_unavailable`、`release_duplicate_agent`、
    `release_pinned`、`release_conflict`、`release_store_unavailable`。启动路径退出 1；
