@@ -1279,12 +1279,14 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     仍在工具网关启动时发现。实现由 SLICE-363 交付；批准路径同样执行白名单检查。
 21. ADR-0057（配置版本与关联发布，FR-014）2026-12-03 提出 Proposed
     （`docs/decisions/ADR-0057-config-release.md`）：新增签名 `ConfigRelease` 记录，
-    加载时**先验 release 签名**再比对 agent 工件、默认模型、按 `ToolEntry.source`
-    分类的工具钉（连接器/MCP 用脱敏 `config_digest`，MCP 连接器 id 按最长前缀匹配）、
-    连接器钉与策略快照；文件/Postgres release store 用 create-if-absent；`releases
-    publish/list/show/verify`；`--release-ref TENANT/ID@VERSION` 按消费端校验矩阵
-    加载，控制台锁住 `PUT /api/policy`；模型配置的 store 读取与
-    `set_default_model` 必须在工件加载之前完成，`serve*` 新增模型参数与
+    加载时**先重算内容摘要再验 release 签名**，然后比对 agent 工件、默认模型、
+    按 `ToolEntry.source` 分类的工具钉（连接器查找先精确 id、再最长点号前缀，只看
+    release 租户且只接受启用连接器；连接器/MCP 用含 `enabled` 的脱敏
+    `config_digest`）、连接器钉与策略快照；文件/Postgres release store 用
+    create-if-absent；`releases publish/list/show/verify`；`--release-ref
+    TENANT/ID@VERSION` 按消费端校验矩阵加载，控制台锁住 `PUT /api/policy` 与
+    `PUT /api/model-config`；模型配置的 store 读取与 `set_default_model` 必须在
+    工件与沙箱构建之前完成，`serve*` 新增模型参数、release store 参数与
     `--policy`（只校验）；同一进程多个 release 必须共享模型与策略钉。v1 明确是
     opt-in，未用 release 的部署不受 FR-014 保护，后续 SLICE-368 提供
     `--require-release` 与迁移手册；v1 不钉工具网关执行面与函数实现代码，`serve*`
