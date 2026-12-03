@@ -1,8 +1,8 @@
 # 项目进度登记
 
 更新日期: 2026-12-03
-分支: docs/adr-0057-config-release（master 已含 SLICE-364）
-代码基线: `5502e81` fix: map tool gateway 429 to a rate-limit error with Retry-After (SLICE-364) (#459)
+分支: feat/slice-365-config-release-store（master 已含 ADR-0057）
+代码基线: `74e3ad8` docs: propose signed config releases for FR-014 (ADR-0057) (#460)
 状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）处于 Proposed，等待确认后进入实现。
 
 ## 本次暂停交接
@@ -1254,6 +1254,15 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         执行器映射为 `SandboxToolError("tool_rate_limited")`，已知秒数时提示重试。
         新增 8 条用例（含 4 个非法头参数）。门禁 3023/16，`--full` 9 步 ALL PASS。
         证据 `docs/evidence/SLICE-364-tool-gateway-429.txt`。
+      - SLICE-365 配置发布记录与 release store（full，FR-014）：新增
+        `ConfigRelease`/`ToolPin`/`ConnectorPin`/`ModelPin` 与 `canonical_digest`
+        （摘要排除 `digest`/`signature`/`created_at`/`created_by`）；文件 store
+        `<tenant>/<release_id>/<version>.json` 用 create-if-absent，同内容幂等、
+        不同内容冲突、读取重算摘要；Postgres `adk_releases` 表（已确认迁移）用
+        `ON CONFLICT DO NOTHING` 后重读比较；契约 `docs/contracts/release.md` 与
+        `release.schema.json`；ADR-0057 改为 Accepted。新增 20 条用例（其中 3 条
+        Postgres live）。门禁 3043/16，`--full` 9 步 ALL PASS。证据
+        `docs/evidence/SLICE-365-config-release-store.txt`。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由
@@ -1277,8 +1286,9 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     MCP 表单；HTTP MCP 与 CLI 同级；stdio 需要控制台启动参数 `--allow-mcp-stdio` 与
     `--mcp-allow-command` 双重放行，表单固定 L3 并要求显式确认；只登记不执行，工具
     仍在工具网关启动时发现。实现由 SLICE-363 交付；批准路径同样执行白名单检查。
-21. ADR-0057（配置版本与关联发布，FR-014）2026-12-03 提出 Proposed
-    （`docs/decisions/ADR-0057-config-release.md`）：v1 只覆盖控制台治理面。新增签名
+21. ADR-0057（配置版本与关联发布，FR-014）2026-12-03 提出，2026-12-03 用户确认
+    Accepted（`docs/decisions/ADR-0057-config-release.md`）：v1 只覆盖控制台治理面。
+    新增签名
     `ConfigRelease` 记录，加载时先重算内容摘要再验签，然后比对 agent 工件、默认
     模型、工具钉（按连接器实际暴露面解析：普通连接器只暴露 connector id、有
     operations 的暴露操作 id、MCP 暴露 `<connector>.<tool>`，不可解析即
@@ -1294,8 +1304,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     release 的控制台以及 `serve*`/
     工具网关不受 FR-014 保护，运行时钉留后续 ADR；后续 SLICE-368 提供控制台
     `--require-release` 与迁移手册。v1 不钉函数实现代码、模型提供方记录，不单独
-    建模 prompt，不做 HTTP `/v1/releases` 与控制台面板。等待用户确认后才能进入
-    实现。
+    建模 prompt，不做 HTTP `/v1/releases` 与控制台面板。实现从 SLICE-365 开始。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 

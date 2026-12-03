@@ -22,6 +22,7 @@ from .model import EmbeddingRequest, EmbeddingResponse, ModelRequest, ModelRespo
 from .peers import PeerGrant, PeerIdentity
 from .policy import DataClass, PolicyDecision
 from .quota import QuotaPolicy, QuotaUsage
+from .release import ConfigRelease
 from .remote_agents import RemoteAgent
 from .roles import RoleDefinition
 from .tool import ToolRequest, ToolResponse
@@ -374,6 +375,14 @@ __all__ = [
     "TriggerFireStore",
     "TriggerStore",
 ]
+
+
+class ReleaseStore(Protocol):
+    async def add(self, release: ConfigRelease) -> ConfigRelease: ...
+
+    async def get(self, tenant: str, release_id: str, version: str) -> ConfigRelease | None: ...
+
+    async def list(self, tenant: str) -> builtins.list[ConfigRelease]: ...
 
 
 class ConnectorStore(Protocol):

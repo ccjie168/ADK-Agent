@@ -136,6 +136,20 @@ from .ports import (
 from .progress import ProgressEvent, ProgressKind
 from .quota import QuotaConfig, QuotaExceeded, QuotaPolicy, QuotaUsage
 from .rbac import AccessPolicy, RoleBinding
+from .release import (
+    ConfigRelease,
+    ConnectorPin,
+    ModelPin,
+    ReleaseConflict,
+    ReleaseError,
+    ReleaseIntegrityError,
+    ReleaseStoreError,
+    ReleaseStoreUnavailable,
+    ToolPin,
+    canonical_digest,
+    release_digest,
+    release_payload,
+)
 from .remote_agents import (
     RemoteAgent,
     RemoteAgentError,
@@ -284,6 +298,18 @@ __all__ = [
     "CredentialStoreUnavailable",
     "DataClass",
     "RiskLevel",
+    "ConfigRelease",
+    "ConnectorPin",
+    "ModelPin",
+    "ReleaseConflict",
+    "ReleaseError",
+    "ReleaseIntegrityError",
+    "ReleaseStoreError",
+    "ReleaseStoreUnavailable",
+    "ToolPin",
+    "canonical_digest",
+    "release_digest",
+    "release_payload",
     "EmbeddingProvider",
     "EmbeddingRequest",
     "EmbeddingResponse",

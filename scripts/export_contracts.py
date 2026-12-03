@@ -24,6 +24,7 @@ from adk_agent.core import (  # noqa: E402
     AuditEvent,
     AuditRecord,
     CanaryPolicy,
+    ConfigRelease,
     EvalReport,
     EvalSuiteSpec,
     Invocation,
@@ -64,6 +65,7 @@ SCHEMAS: dict[str, type[BaseModel]] = {
     "run_event.schema.json": RunEvent,
     "quota_config.schema.json": QuotaConfig,
     "oidc_config.schema.json": OidcConfig,
+    "release.schema.json": ConfigRelease,
 }
 
 
