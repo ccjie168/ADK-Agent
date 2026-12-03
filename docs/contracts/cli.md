@@ -586,6 +586,82 @@ M1 的 `signature` 是 `sha256:<digest>` 完整性标记。它不是密钥签名
 - MCP 的 streamable-http 也支持这两个参数，计数键优先用 OIDC principal，否则用客户端地址；`/healthz` 和 `/metrics` 豁免。A2A 端点只支持静态 token，按客户端地址计数，无豁免路径。
 - 拒绝计数见 `metrics.md`。
 
+## `adk-agent releases publish|list|show|verify`（ADR-0057）
+
+把某个带工件的 agent 版本与默认模型、工具/连接器钉和策略快照绑定成一条已签名
+`ConfigRelease`。记录与 store 语义见 `release.md`；本命令只写/读 store，不启动
+任何进程。
+
+### publish
+
+`adk-agent releases publish --tenant T --id ID --version V
+--agent-ref T/AGENT@VERSION (--policy FILE | --no-policy)
+[--tool-catalog FILE] [--connectors-dir DIR] [--registry DIR | --registry-url URL]
+[--model-config-dir DIR | --model-config-db URL | --no-model-pin]
+[--releases-dir DIR | --release-db URL] [--artifact-dir DIR | $ARTIFACT_URL]
+[--artifact-keys FILE | $ADK_ARTIFACT_KEYS] [--builder-keys FILE | $ADK_BUILDER_KEYS]
+[--audit-file PATH | --audit-url URL | --audit-db URL] [--created-by NAME]
+--key FILE --key-id ID`
+
+- `--agent-ref` 的租户段必须等于 `--tenant`，否则退出 1 `release_invalid`。
+- release 只接受带工件的 agent。发布时按 ADR-0044 验证工件签名、`in_process`
+  构建签名与工件字节；缺信任键、缺工件 store 或验证失败退出 1
+  `release_untrusted`，不写记录。`--key`/`--key-id` 是 release 记录的签名密钥，
+  它不需要出现在 `--artifact-keys` 中（发布不验自己的公钥）。
+- `--artifact-dir` 或 `ARTIFACT_URL` 提供工件字节用于校验；两者都没给时同样
+  `release_untrusted`。
+- 未配置 release store（flag 与 `RELEASE_DATABASE_URL` 都缺）退出 1
+  `release_store_unavailable`；`--agent-ref` 解析不到 agent（含退役版本）退出 1
+  `release_not_found`；记录无工件退出 1 `release_invalid`。
+- 连接器来源与 `console` 相同：`--connectors-dir` 或 `--registry-url`；都没有视为
+  没有连接器来源。`manifest.tool_grants` 非空时至少提供一个工具来源，任何一条授予
+  无法按 ADR-0057 §2 解析退出 1 `release_tools_unavailable`；工具目录文件不可
+  解析同样按该码处理。注册表、生命周期或连接器后端不可达时同样退出 1，分别按
+  `release_store_unavailable` / `release_tools_unavailable` 处理。
+- `--policy` 与 `--no-policy` 必须恰好给一个，否则退出 1 `release_invalid`。
+- `--model-config-dir`/`--model-config-db` 与 `--no-model-pin` 互斥，否则退出 1
+  `release_invalid`。给了模型 store 就读取其默认模型（裸 LiteLLM id 规范成
+  `litellm:<id>`）后记录；未给 store 记录环境有效默认模型；`--no-model-pin` 写
+  null。release store 的 flag/环境变量规则与 `release.md` 相同。
+- `--created-by` 缺省取 `$ADK_CREATED_BY`，再缺省为 `cli`。
+- 审计：给了 audit 来源写 `release.publish`（`target` 为
+  `<tenant>/<release_id>@<version>`，`args_hash` 覆盖整份记录，只含摘要/计数/结果），
+  都不给时只写进程内 sink。
+- 成功 stdout 输出 `published TENANT/ID@VERSION DIGEST`，退出 0。同一内容重复发布
+  幂等成功并保留第一次的 `created_at`；同 id/version 不同内容退出 1
+  `release_conflict`。
+
+### list / show
+
+`adk-agent releases list --tenant T [--releases-dir DIR | --release-db URL]`
+输出该租户全部记录的 JSON 数组，按 `(release_id, version)` 排序。
+
+`adk-agent releases show --tenant T --id ID --version V [--releases-dir DIR | --release-db URL]`
+输出单条记录 JSON；缺失退出 1 `release_not_found`。
+
+### verify
+
+`adk-agent releases verify --tenant T --id ID --version V
+--agent-ref T/AGENT@VERSION (--policy FILE | --no-policy)
+[--tool-catalog FILE] [--connectors-dir DIR] [--registry DIR | --registry-url URL]
+[--model-config-dir DIR | --model-config-db URL] [--no-model-pin]
+[--releases-dir DIR | --release-db URL] [--artifact-dir DIR | $ARTIFACT_URL]
+[--artifact-keys FILE | $ADK_ARTIFACT_KEYS] [--builder-keys FILE | $ADK_BUILDER_KEYS]
+[--audit-file PATH | --audit-url URL | --audit-db URL] [--created-by NAME]`
+
+- 不接受 `--key`/`--key-id`；store、来源与审计 flag 规则同 publish。`--created-by`
+  只用于 `release.verify` 审计的调用方标识。
+- `--artifact-keys` 同时是 release 记录的信任键：记录的 `key_id` 必须在该文件里。
+  `--no-model-pin` 只为与 publish 参数对称而接受，verify 始终比较记录里的模型钉。
+- 读取记录后重算摘要并验证签名，失败 `release_untrusted`；agent/工件缺失或 digest
+  不同 `release_not_found`/`release_mismatch`；模型不同 `release_model_mismatch`；
+  策略不同 `release_policy_mismatch`；工具/连接器来源缺失
+  `release_tools_unavailable`、不同 `release_tools_mismatch`。
+- release 策略为空必须显式 `--no-policy`，非空必须给 `--policy`（digest 相等），
+  否则 `release_policy_mismatch`。
+- 写 `release.verify` 审计；全部一致 stdout 输出 `release verified TENANT/ID@VERSION`
+  退出 0，任一不符把错误码逐行写 stderr 并退出 1。
+
 ## 守护用例
 
 - `tests/test_new_cli.py::test_new_rejects_unsafe_tenant`

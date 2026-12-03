@@ -31,6 +31,10 @@ class TrustStore:
             raise ArtifactTrustError("artifact has no builder signature")
         self._verify(artifact.digest, artifact.builder_signature, artifact.builder_key_id)
 
+    def verify_signature(self, digest: str, signature: str, key_id: str) -> None:
+        """Verify an arbitrary signature with a trusted key (release records)."""
+        self._verify(digest, signature, key_id)
+
     def _verify(self, digest: str, signature: str, key_id: str) -> None:
         key_bytes = self._keys.get(key_id)
         if key_bytes is None:
