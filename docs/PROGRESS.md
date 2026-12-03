@@ -1341,6 +1341,15 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     工具网关不受 FR-014 保护，运行时钉留后续 ADR；后续 SLICE-368 提供控制台
     `--require-release` 与迁移手册。v1 不钉函数实现代码、模型提供方记录，不单独
     建模 prompt，不做 HTTP `/v1/releases` 与控制台面板。实现从 SLICE-365 开始。
+    SLICE-365 到 368 已全部合并，ADR-0057 v1 收口。
+22. ADR-0058（运行时服务的 release 钉）2026-12-04 提出，待用户确认
+    （`docs/decisions/ADR-0058-runtime-release-pinning.md`）：v1 只让单 agent 入口
+    `serve`/`serve-a2a` 接受 `--release-ref`/`--require-release`，校验租户
+    `local`、摘要与签名、`--agent-ref` 与记录一致、模型钉先于工件加载，并写
+    `release.load` 审计；`serve-many`/`serve-triggers`/`serve-tool-gateway` 明确
+    拒绝 release 参数（`release_invalid`），因为单条 release 无法约束多
+    agent/网关工具面。release 的 policy/tools 快照不进入运行时；模型钉只钉默认
+    模型，不覆盖 agent 显式声明的模型。实现切片待确认后拆（SLICE-369/370）。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
