@@ -112,12 +112,18 @@ from .core import (
     UserBindingConflict,
     UserBindingStore,
     UserBindingStoreError,
+    canonical_digest,
 )
 from .identity import OidcLogin, OidcLoginError
 from .logsafe import install_log_sanitizer
 from .mcp.http import resolve_port
 from .metrics import MetricsRegistry
-from .models import effective_default_model, is_valid_model_spec, set_default_model
+from .models import (
+    effective_default_model,
+    is_valid_model_spec,
+    normalize_model_spec,
+    set_default_model,
+)
 from .models.config_store import ModelConfigStore, ModelConfigStoreUnavailable
 from .models.gateway_llm import GatewayLlm, provider_for_model
 from .ratelimit import RateLimit, RateLimitMiddleware, build_rate_limiter
@@ -140,6 +146,7 @@ from .registry import (
     published_from,
     verify_published_artifact,
 )
+from .release_mode import ReleaseBinding
 from .runtime import AgentRuntime, KillSwitch, RunBlocked, dev_agent_ref
 from .runtime.quota_postgres import QuotaStoreUnavailable
 from .runtime.sessions import scoped_user_id, session_tenant
@@ -3064,6 +3071,7 @@ def build_console_app(
     scenarios: Any | None = None,
     scenario_templates: str | None = None,
     kill_switch: KillSwitch | None = None,
+    release: ReleaseBinding | None = None,
 ) -> FastAPI:
     """Build the console FastAPI app with one Runner per agent."""
     install_log_sanitizer()
@@ -4048,6 +4056,12 @@ def build_console_app(
         model = body["model"].strip()
         if not is_valid_model_spec(model):
             return JSONResponse({"error": "invalid_model"}, status_code=400)
+        if (
+            release is not None
+            and release.models
+            and normalize_model_spec(model) not in release.models
+        ):
+            return JSONResponse({"error": "release_model_locked"}, status_code=409)
         if model_config_store is not None:
             try:
                 await model_config_store.put(model)
@@ -4566,6 +4580,9 @@ def build_console_app(
 
         if tenant != caller.tenant and "admin" not in caller.roles:
             return JSONResponse({"error": "tenant_forbidden"}, status_code=403)
+        pinned = release.pinned_digests(tenant, agent_id, version) if release is not None else None
+        if release is not None and pinned is None:
+            return JSONResponse({"error": "release_pinned"}, status_code=403)
         if artifact_trust is None:
             return JSONResponse({"error": "artifact_trust_unavailable"}, status_code=503)
         if artifact_store is None:
@@ -4588,6 +4605,10 @@ def build_console_app(
         )
         if record is None:
             return JSONResponse({"error": "not_found"}, status_code=404)
+        if pinned is not None:
+            artifact_digest = record.artifact.digest if record.artifact is not None else None
+            if record.digest != pinned[0] or artifact_digest != pinned[1]:
+                return JSONResponse({"error": "release_mismatch"}, status_code=409)
         try:
             state = await _lifecycle(record)
         except Exception:  # noqa: BLE001
@@ -6745,6 +6766,10 @@ def build_console_app(
                 )
                 return JSONResponse({"error": "policy_denied"}, status_code=403)
 
+            if release is not None and release.policy_digest is not None:
+                proposed = canonical_digest(policy.model_dump(mode="json"))
+                if proposed != release.policy_digest:
+                    return JSONResponse({"error": "release_policy_locked"}, status_code=409)
             policy_store.save(policy)
             policy_engine.update(policy)
             await audit.emit(
@@ -6981,6 +7006,7 @@ def build_console_app(
 def run_console(
     agents: dict[str, BaseAgent],
     *,
+    release: ReleaseBinding | None = None,
     host: str = "127.0.0.1",
     port: int | None = None,
     auth_token: str | None = None,
@@ -7041,6 +7067,7 @@ def run_console(
     """Serve the console (blocking)."""
     app = build_console_app(
         agents,
+        release=release,
         auth_token=auth_token,
         session_db=session_db,
         host=host,

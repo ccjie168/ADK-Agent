@@ -387,6 +387,10 @@ Prometheus 文本格式 0.0.4。和其他 `/api/*` 一样需要 bearer token。
   非法或空返回 400 `invalid_model`。
 - 写持久化 store（若配置）+ 更新内存 override（动态生效），并写一条 `model.configure` 审计。
 - store 不可用返回 503 `model_config_unavailable`；未配置 store 时仅更新内存 override。
+- 控制台按 `--release-ref` 启动时（ADR-0057），先把请求值用无副作用函数规范成
+  `effective_default_model()` 形式，再与所有已钉模型比较；不等（或不是全部已钉模型）
+  返回 409 `release_model_locked`，`store.put` 与 `set_default_model` 都不执行。
+  比较在写 store 与改 override 之前完成，被拒绝的值不会生效。
 
 ## `GET /api/model-providers` -> `{providers}`
 
@@ -463,6 +467,10 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 - 需要 `policy.read` 能力，缺少返回 403 `forbidden`。
 - 未配置策略文件时返回 404。
 - `PUT /api/policy` 不走能力清单，仍由 `policy.update` 的 RBAC 判定；拒绝返回 403 `policy_denied`。
+- 控制台按 `--release-ref` 启动时（ADR-0057），`PUT /api/policy` 在 RBAC 之后、落盘与
+  热替换之前比较新策略的 `canonical_digest` 与所有已钉 `policy_digest`；不等返回
+  409 `release_policy_locked`，store 与运行时策略都不改变。release 策略为空时控制台
+  没有 `--policy`，因此该端点不存在。
 
 ## `GET /api/tenants` -> `[str]`
 
@@ -543,6 +551,10 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 成功返回 200 `{"name": "support-bot", "version": "1.0.0", "loaded": true}`。同名 agent 已在控制台加载时返回 200 且 `loaded=false`，不切换版本。
 
 - 需要 `registry.load` 能力，缺少返回 403 `forbidden`，先于请求体解析与配置检查。
+- 控制台按 `--release-ref` 启动时（ADR-0057），只接受被某个 release 钉住的
+  `tenant/id@version`，其余返回 403 `release_pinned`；已钉 ref 仍比较
+  `record.digest`/`artifact.digest` 与 release 的 `agent_ref`，不同返回 409
+  `release_mismatch`。
 - 需要注册表、工件存储和可信公钥。缺注册表返回 404 `registry_not_configured`，缺存储返回 503 `artifact_store_unavailable`，缺公钥返回 503 `artifact_trust_unavailable`。
 - 请求体不是 JSON 或字段不合法返回 400 `invalid_request`。
 - 非 `admin` 身份加载其他租户返回 403 `tenant_forbidden`。
