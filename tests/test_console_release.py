@@ -68,13 +68,20 @@ def _manifest(agent_id="billing", version="1.0.0", grants=None) -> AgentManifest
     )
 
 
-def _signed_agent(tmp_path: Path, manifest: AgentManifest):
+def _signed_agent(tmp_path: Path, manifest: AgentManifest, *, keys=None):
     from adk_agent.core import AgentArtifact, PublishedAgent
     from adk_agent.registry import FileArtifactStore, sign_digest
 
-    publisher, publisher_path = _keypair(tmp_path, "artifact")
-    builder, _ = _keypair(tmp_path, "builder")
-    release, release_path = _keypair(tmp_path, "release")
+    if keys is None:
+        publisher, publisher_path = _keypair(tmp_path, "artifact")
+        builder, _ = _keypair(tmp_path, "builder")
+        release, release_path = _keypair(tmp_path, "release")
+    else:
+        publisher = keys["publisher"]
+        builder = keys["builder"]
+        release = keys["release_key"]
+        publisher_path = keys["publisher_path"]
+        release_path = keys["release_path"]
     source = (
         "from google.adk.agents import LlmAgent\n"
         f"agent = LlmAgent(name={manifest.id!r}, model='gemini-2.5-pro')\n"
@@ -104,7 +111,16 @@ def _signed_agent(tmp_path: Path, manifest: AgentManifest):
     path = tmp_path / "registry" / "local" / manifest.id / f"{manifest.version}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(record.model_dump_json(), encoding="utf-8")
-    trust = _trust_file(tmp_path, {"artifact": publisher, "builder": builder, "release": release})
+    trust = tmp_path / "trusted-keys.json"
+    trusted = json.loads(trust.read_text(encoding="utf-8")) if trust.exists() else {}
+    trusted.update(
+        {
+            "artifact": publisher.public_key().public_bytes_raw().hex(),
+            "builder": builder.public_key().public_bytes_raw().hex(),
+            "release": release.public_key().public_bytes_raw().hex(),
+        }
+    )
+    trust.write_text(json.dumps(trusted), encoding="utf-8")
     return {
         "record": record,
         "trust": trust,
@@ -112,6 +128,7 @@ def _signed_agent(tmp_path: Path, manifest: AgentManifest):
         "publisher": publisher,
         "builder": builder,
         "release_key": release,
+        "publisher_path": publisher_path,
     }
 
 
@@ -323,6 +340,8 @@ def test_console_release_model_applies_before_artifact_load(monkeypatch, tmp_pat
     assert seen["model"] == "litellm:pinned"
     assert captured["release"] is not None
     assert captured["release"].models == frozenset({"litellm:pinned"})
+    assert captured["release"].policy_digest is None
+    assert ("local", "billing", "1.0.0") in captured["release"].pinned
     models.set_default_model(None)
 
 
@@ -361,9 +380,11 @@ def test_console_release_policy_lock(tmp_path):
 
     with TestClient(app) as client:
         response = client.put("/api/policy", headers=AUTH, json=_policy("3"))
+        current = client.get("/api/policy", headers=AUTH)
 
     assert response.status_code == 409
     assert response.json()["error"] == "release_policy_locked"
+    assert current.json()["version"] == "1"
     assert json.loads(policy_file.read_text(encoding="utf-8"))["version"] == "1"
 
 
@@ -382,13 +403,16 @@ def test_console_release_model_lock(tmp_path):
         release=ReleaseBinding(models=frozenset({"litellm:one"}), policy_digest=None, pinned={}),
     )
 
+    before = models.effective_default_model()
     with TestClient(app) as client:
         rejected = client.put("/api/model-config", headers=AUTH, json={"model": "litellm:two"})
+        after_rejection = models.effective_default_model()
         current = client.get("/api/model-config", headers=AUTH)
         allowed = client.put("/api/model-config", headers=AUTH, json={"model": "litellm:one"})
 
     assert rejected.status_code == 409
     assert rejected.json()["error"] == "release_model_locked"
+    assert after_rejection == before
     assert current.json()["model"] == "litellm:one"
     assert allowed.status_code == 200
     models.set_default_model(None)
@@ -456,3 +480,123 @@ def test_console_release_on_demand_is_pinned(tmp_path):
     assert unpinned.json()["error"] == "release_pinned"
     assert mismatched.status_code == 409
     assert mismatched.json()["error"] == "release_mismatch"
+
+
+def test_console_release_ref_rejects_a_bad_signature(monkeypatch, tmp_path, capsys):
+    setup = _signed_agent(tmp_path, _manifest())
+    _write_release(tmp_path, setup)
+    path = tmp_path / "releases" / "local" / "rel" / "1.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["signature"] = "a" * 128
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    _run_error(monkeypatch, _console_args(tmp_path, setup), "release_untrusted")
+
+    assert "release_untrusted" in capsys.readouterr().err
+
+
+def test_console_release_ref_missing_release(monkeypatch, tmp_path, capsys):
+    setup = _signed_agent(tmp_path, _manifest())
+    _write_release(tmp_path, setup)
+
+    _run_error(monkeypatch, _console_args(tmp_path, setup, "local/missing@1"), "release_not_found")
+
+    assert "release_not_found" in capsys.readouterr().err
+
+
+def test_console_release_ref_rejects_a_policy_conflict(monkeypatch, tmp_path, capsys):
+    setup = _signed_agent(tmp_path, _manifest())
+    _write_release(tmp_path, setup, release_id="rel", policy=AccessPolicy(version="1", bindings=[]))
+    _write_release(
+        tmp_path,
+        setup,
+        release_id="rel2",
+        version="2",
+        policy=AccessPolicy(version="2", bindings=[]),
+    )
+    args = _console_args(tmp_path, setup) + ["--release-ref", "local/rel2@2"]
+
+    _run_error(monkeypatch, args, "release_policy_conflict")
+
+    assert "release_policy_conflict" in capsys.readouterr().err
+
+
+def test_console_release_ref_rejects_duplicate_agents(monkeypatch, tmp_path, capsys):
+    first = _signed_agent(tmp_path, _manifest(version="1.0.0"))
+    _write_release(tmp_path, first, release_id="rel")
+    second_manifest = _manifest(version="1.0.1")
+    second = _signed_agent(tmp_path, second_manifest, keys=first)
+    _write_release(tmp_path, second, release_id="rel2", version="2")
+    args = _console_args(tmp_path, second) + ["--release-ref", "local/rel2@2"]
+
+    _run_error(monkeypatch, args, "release_duplicate_agent")
+
+    assert "release_duplicate_agent" in capsys.readouterr().err
+
+
+def test_console_release_model_store_failure(monkeypatch, tmp_path, capsys):
+    from adk_agent.models.config_store import ModelConfigStoreUnavailable
+
+    class BrokenStore:
+        async def get(self) -> str:
+            raise ModelConfigStoreUnavailable("broken")
+
+        async def put(self, model: str) -> str:
+            raise ModelConfigStoreUnavailable("broken")
+
+    setup = _signed_agent(tmp_path, _manifest())
+    _write_release(tmp_path, setup)
+    monkeypatch.setattr(cli, "_model_config_store", lambda args: BrokenStore())
+    args = _console_args(tmp_path, setup) + ["--model-config-dir", str(tmp_path / "models")]
+
+    _run_error(monkeypatch, args, "release_model_unavailable")
+
+    assert "release_model_unavailable" in capsys.readouterr().err
+
+
+def test_console_release_ref_reports_tool_drift(monkeypatch, tmp_path, capsys):
+    from adk_agent.core import ConnectorSpec
+    from adk_agent.releases import derive_pins
+
+    setup = _signed_agent(tmp_path, _manifest(grants=[{"tool_id": "crm"}]))
+    connector = ConnectorSpec(
+        connector_id="crm",
+        kind="http",
+        base_url="https://crm.example.com",
+        methods=["GET"],
+        risk_level="L2",
+    )
+    connectors_dir = tmp_path / "connectors"
+    connectors_dir.mkdir()
+    (connectors_dir / "crm.json").write_text(connector.model_dump_json(), encoding="utf-8")
+    tools, connector_pins = derive_pins(
+        tenant="local",
+        grants=[type("Grant", (), {"tool_id": "crm"})],
+        entries=[],
+        connectors=[connector],
+    )
+    _write_release(tmp_path, setup, tools=tools, connectors=connector_pins)
+    raised = connector.model_copy(update={"risk_level": "L3"})
+    (connectors_dir / "crm.json").write_text(raised.model_dump_json(), encoding="utf-8")
+
+    _run_error(
+        monkeypatch,
+        _console_args(tmp_path, setup) + ["--connectors-dir", str(connectors_dir)],
+        "release_tools_mismatch",
+    )
+
+    assert "release_tools_mismatch" in capsys.readouterr().err
+
+
+def test_console_release_emits_a_load_audit(monkeypatch, tmp_path):
+    setup = _signed_agent(tmp_path, _manifest())
+    _write_release(tmp_path, setup)
+    audit = tmp_path / "audit.jsonl"
+
+    _run_startup(monkeypatch, _console_args(tmp_path, setup) + ["--audit-file", str(audit)])
+
+    events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+    loaded = [event for event in events if event["action"] == "release.load"]
+    assert len(loaded) == 1
+    assert loaded[0]["target"] == "local/rel@1"
+    assert loaded[0]["status"] == "ok"

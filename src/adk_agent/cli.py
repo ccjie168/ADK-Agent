@@ -2073,7 +2073,7 @@ async def _console_release_prepare(args: argparse.Namespace) -> list[Any]:
     )
     from .models import effective_default_model, set_default_model
     from .models.config_store import ModelConfigStoreUnavailable
-    from .registry import ArtifactTrustError
+    from .registry import ArtifactTrustError, PublishUnavailable
     from .registry.refs import parse_agent_ref
 
     refs = []
@@ -2116,7 +2116,7 @@ async def _console_release_prepare(args: argparse.Namespace) -> list[Any]:
                 raise ReleaseCommandError("release_untrusted", "release digest does not match")
             try:
                 trust.verify_signature(record.digest, record.signature, record.key_id)
-            except ArtifactTrustError as exc:
+            except (ArtifactTrustError, PublishUnavailable) as exc:
                 raise ReleaseCommandError("release_untrusted", str(exc)) from exc
             releases.append(record)
     finally:
@@ -2132,7 +2132,14 @@ async def _console_release_prepare(args: argparse.Namespace) -> list[Any]:
         raise ReleaseCommandError("release_policy_conflict", "releases pin different policies")
 
     pinned_model = next(iter(models))
-    model_store = _model_config_store(args)
+    try:
+        model_store = _model_config_store(args)
+    except SystemExit:
+        raise
+    except Exception as exc:  # noqa: BLE001 - invalid model store configuration
+        raise ReleaseCommandError(
+            "release_model_unavailable", "model store is unavailable"
+        ) from exc
     if model_store is not None:
         try:
             try:
@@ -2152,6 +2159,24 @@ async def _console_release_prepare(args: argparse.Namespace) -> list[Any]:
     return releases
 
 
+async def _emit_release_load(sink: Any, records: list[Any]) -> None:
+    from .audit.hashing import hash_text
+    from .releases import release_audit_event
+
+    for record in records:
+        await sink.emit(
+            release_audit_event(
+                "release.load",
+                tenant=record.tenant,
+                target=f"{record.tenant}/{record.release_id}@{record.version}",
+                agent_ref=record.agent_ref,
+                actor="cli",
+                args_hash=hash_text(record.model_dump_json()),
+                status="ok",
+            )
+        )
+
+
 async def _console_release_load(
     args: argparse.Namespace,
     releases: list[Any],
@@ -2163,10 +2188,18 @@ async def _console_release_load(
 ) -> tuple[dict[str, Any], Any]:
     """Resolve the pinned agents and build the console release binding (§8 steps 4-7)."""
     from .core import AccessPolicy, canonical_digest
-    from .registry import ArtifactLoadError, ArtifactTrustError, InProcessArtifactLoader
+    from .registry import (
+        ArtifactLoadError,
+        ArtifactStoreError,
+        ArtifactTrustError,
+        InProcessArtifactLoader,
+        PublishUnavailable,
+        RegistryServiceUnavailable,
+    )
     from .registry.loader import load_agent
     from .release_mode import ReleaseBinding
     from .releases import compare_release, derive_pins
+    from .sandbox.agent import AgentSandboxUnavailable, SandboxToolsUnavailable
     from .tools import ToolCatalogError, load_tool_catalog
 
     try:
@@ -2191,6 +2224,10 @@ async def _console_release_load(
     except Exception as exc:  # noqa: BLE001 - registry read errors
         raise ReleaseCommandError("release_store_unavailable", "cannot read the registry") from exc
 
+    manifest_ids = [release.agent_ref.id for release in releases]
+    if len(set(manifest_ids)) != len(manifest_ids):
+        raise ReleaseCommandError("release_duplicate_agent", "duplicate agent id")
+
     by_ref: dict[tuple[str, str], Any] = {}
     for release in releases:
         ref = release.agent_ref
@@ -2209,6 +2246,18 @@ async def _console_release_load(
         if record.artifact is None:
             raise ReleaseCommandError("release_invalid", "agent version has no artifact")
         if record.artifact.digest != ref.artifact_digest:
+            raise ReleaseCommandError("release_mismatch", "artifact digest does not match")
+        try:
+            fetched = await registry.get(ref, "local")
+        except Exception as exc:  # noqa: BLE001 - registry read errors
+            raise ReleaseCommandError(
+                "release_store_unavailable", "cannot read the registry"
+            ) from exc
+        if fetched is None:
+            raise ReleaseCommandError("release_mismatch", "agent version does not match")
+        if fetched.digest != ref.digest:
+            raise ReleaseCommandError("release_mismatch", "agent digest does not match")
+        if fetched.artifact is None or fetched.artifact.digest != ref.artifact_digest:
             raise ReleaseCommandError("release_mismatch", "artifact digest does not match")
         by_ref[(ref.id, ref.version)] = record
 
@@ -2234,59 +2283,73 @@ async def _console_release_load(
         if closer is not None:
             await closer()
 
-    sources = bool(args.tool_catalog or args.connectors_dir or args.registry_url)
     loader = InProcessArtifactLoader()
     agents: dict[str, Any] = {}
     pinned: dict[tuple[str, str, str], tuple[str, str]] = {}
     pinned_models = {release.model.default_model for release in releases if release.model}
-    for release in releases:
-        ref = release.agent_ref
-        if not sources and (release.tools or release.connectors):
-            raise ReleaseCommandError(
-                "release_tools_unavailable", "tool/connector sources are required"
-            )
-        try:
-            tools, connector_pins = derive_pins(
-                tenant="local",
-                grants=by_ref[(ref.id, ref.version)].manifest.tool_grants,
-                entries=entries,
-                connectors=connectors,
-            )
-        except ReleaseCommandError as exc:
-            if exc.code != "release_tools_unavailable":
-                raise
-            if sources:
+    try:
+        for release in releases:
+            ref = release.agent_ref
+            if any(pin.source == "function" for pin in release.tools) and not args.tool_catalog:
+                raise ReleaseCommandError("release_tools_unavailable", "a tool catalog is required")
+            if release.connectors and not (args.connectors_dir or args.registry_url):
+                raise ReleaseCommandError(
+                    "release_tools_unavailable", "a connector source is required"
+                )
+            try:
+                tools, connector_pins = derive_pins(
+                    tenant="local",
+                    grants=by_ref[(ref.id, ref.version)].manifest.tool_grants,
+                    entries=entries,
+                    connectors=connectors,
+                )
+            except ReleaseCommandError as exc:
+                if exc.code != "release_tools_unavailable":
+                    raise
                 raise ReleaseCommandError("release_tools_mismatch", str(exc)) from exc
-            raise
-        codes = compare_release(
-            release,
-            agent_digest=by_ref[(ref.id, ref.version)].digest,
-            artifact_digest=by_ref[(ref.id, ref.version)].artifact.digest,
-            model=next(iter(pinned_models)) if pinned_models else None,
-            policy=policy,
-            tools=tools,
-            connectors=connector_pins,
-        )
-        if "release_tools_mismatch" in codes:
-            raise ReleaseCommandError("release_tools_mismatch", "tool pins drifted")
-        try:
-            agent = await load_agent(
-                registry=registry,
-                ref=ref,
-                tenant="local",
-                store=artifact_store,
-                loader=loader,
-                trust=artifact_trust,
-                builder_keys=builder_keys,
+            codes = compare_release(
+                release,
+                agent_digest=by_ref[(ref.id, ref.version)].digest,
+                artifact_digest=by_ref[(ref.id, ref.version)].artifact.digest,
+                model=next(iter(pinned_models)) if pinned_models else None,
+                policy=policy,
+                tools=tools,
+                connectors=connector_pins,
             )
-        except ArtifactTrustError as exc:
-            raise ReleaseCommandError("release_untrusted", str(exc)) from exc
-        except ArtifactLoadError as exc:
-            raise ReleaseCommandError("release_mismatch", str(exc)) from exc
-        if agent.name in agents:
-            raise ReleaseCommandError("release_duplicate_agent", "duplicate agent name")
-        agents[agent.name] = agent
-        pinned[("local", ref.id, ref.version)] = (ref.digest, ref.artifact_digest)
+            if "release_tools_mismatch" in codes:
+                raise ReleaseCommandError("release_tools_mismatch", "tool pins drifted")
+            try:
+                agent = await load_agent(
+                    registry=registry,
+                    ref=ref,
+                    tenant="local",
+                    store=artifact_store,
+                    loader=loader,
+                    trust=artifact_trust,
+                    builder_keys=builder_keys,
+                )
+            except (ArtifactTrustError, PublishUnavailable) as exc:
+                raise ReleaseCommandError("release_untrusted", str(exc)) from exc
+            except ArtifactLoadError as exc:
+                raise ReleaseCommandError("release_untrusted", str(exc)) from exc
+            except ArtifactStoreError as exc:
+                raise ReleaseCommandError("release_untrusted", str(exc)) from exc
+            except (AgentSandboxUnavailable, SandboxToolsUnavailable) as exc:
+                raise ReleaseCommandError("release_invalid", str(exc)) from exc
+            except RegistryServiceUnavailable as exc:
+                raise ReleaseCommandError("release_store_unavailable", str(exc)) from exc
+            if agent.name in agents:
+                raise ReleaseCommandError("release_duplicate_agent", "duplicate agent name")
+            object.__setattr__(
+                agent, "_adk_tool_grants", tuple(by_ref[(ref.id, ref.version)].manifest.tool_grants)
+            )
+            object.__setattr__(agent, "_adk_manifest", by_ref[(ref.id, ref.version)].manifest)
+            agents[agent.name] = agent
+            pinned[("local", ref.id, ref.version)] = (ref.digest, ref.artifact_digest)
+    finally:
+        closer = getattr(registry, "aclose", None)
+        if closer is not None:
+            await closer()
     return agents, ReleaseBinding(
         models=frozenset(pinned_models),
         policy_digest=expected_policy,
@@ -4674,11 +4737,12 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit(1)
         if release_refs:
             try:
+                validation_registry = _agent_registry(args)
                 agents, release_binding = asyncio.run(
                     _console_release_load(
                         args,
                         prepared_releases or [],
-                        registry=registry_client,
+                        registry=validation_registry,
                         artifact_store=artifact_store,
                         artifact_trust=artifact_trust,
                         builder_keys=console_builder_keys,
@@ -4686,6 +4750,9 @@ def main(argv: list[str] | None = None) -> None:
                 )
             except ReleaseCommandError as exc:
                 _release_exit(exc.code, str(exc) if str(exc) != exc.code else "")
+            release_sink = _audit_sink(args)
+            if release_sink is not None:
+                asyncio.run(_emit_release_load(release_sink, prepared_releases or []))
         elif args.agents:
             agents = _load_agents(args.agents)
         elif args.agent_ref:

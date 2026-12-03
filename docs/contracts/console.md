@@ -554,7 +554,7 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 - 控制台按 `--release-ref` 启动时（ADR-0057），只接受被某个 release 钉住的
   `tenant/id@version`，其余返回 403 `release_pinned`；已钉 ref 仍比较
   `record.digest`/`artifact.digest` 与 release 的 `agent_ref`，不同返回 409
-  `release_mismatch`。市场入口受同样限制。
+  `release_mismatch`。
 - 需要注册表、工件存储和可信公钥。缺注册表返回 404 `registry_not_configured`，缺存储返回 503 `artifact_store_unavailable`，缺公钥返回 503 `artifact_trust_unavailable`。
 - 请求体不是 JSON 或字段不合法返回 400 `invalid_request`。
 - 非 `admin` 身份加载其他租户返回 403 `tenant_forbidden`。

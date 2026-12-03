@@ -19,10 +19,10 @@ SLICE-367 控制台按 release 启动（FR-014）
     ERROR tests/test_console_release.py
     1 error in 4.49s
 
-实现后新增 14 条用例全部转绿：
+实现后新增 21 条用例全部转绿：
 
     $ python -m pytest tests/test_console_release.py -q
-    14 passed in 4.26s
+    21 passed in 3.38s
 
 二、用例
 
@@ -54,6 +54,18 @@ SLICE-367 控制台按 release 启动（FR-014）
   `release_model_locked`，GET 仍是旧值，符合的请求仍可写
 - `test_console_release_on_demand_is_pinned`：未钉 ref 403 `release_pinned`；
   已钉但 digest 不同 409 `release_mismatch`
+- `test_console_release_ref_rejects_a_bad_signature`：摘要不变、签名被改 ->
+  `release_untrusted`（签名分支）
+- `test_console_release_ref_missing_release`：记录不存在 -> `release_not_found`
+- `test_console_release_ref_rejects_a_policy_conflict`：两个 release 策略不同 ->
+  `release_policy_conflict`
+- `test_console_release_ref_rejects_duplicate_agents`：同一 manifest id 的两个
+  版本 -> `release_duplicate_agent`（工件导入前）
+- `test_console_release_model_store_failure`：模型 store 读取失败 ->
+  `release_model_unavailable`
+- `test_console_release_ref_reports_tool_drift`：连接器风险变化 ->
+  `release_tools_mismatch`
+- `test_console_release_emits_a_load_audit`：启动成功写 `release.load`
 
 三、实现要点
 
@@ -79,13 +91,29 @@ SLICE-367 控制台按 release 启动（FR-014）
   `POST /api/registry/load` 未钉 ref 403 `release_pinned`，已钉但 digest 不符
   409 `release_mismatch`。
 - 未使用 `--release-ref` 时所有路径不变；`serve*` 与工具网关不受影响。
+- 启动校验使用独立的注册表客户端并在同一事件循环内关闭，避免 HTTP 客户端跨
+  uvicorn 事件循环；加载时按 `registry.get` 的记录再次比较 digest/工件，重复
+  manifest id 在工件导入前拒绝；`load_agent` 抛出的信任、工件、沙箱与注册表
+  异常分别映射到固定码，不冒出 traceback；release 加载的 agent 附带
+  `_adk_manifest`/`_adk_tool_grants`，模型策略与工具授权与 `--agent-ref` 一致；
+  启动成功时按控制台审计配置写 `release.load`。
 
-四、门禁
+四、验证修订
+
+第一轮独立验证在 `950b07e` 给出 REJECT：HTTP 注册表客户端跨事件循环、
+release 加载丢失签名 manifest（模型策略/工具授权回退）、HTTP 未按 `get`
+记录复核 digest、启动路径有异常未映射，另有覆盖缺口。已修正：校验用独立客户端
+并在协程内关闭；`get` 记录再次比较；加载后写回 manifest/grants；补充信任、
+工件、沙箱、注册表异常映射；精确判断工具/连接器来源；重复 id 在导入前拒绝；
+新增 7 条用例（坏签名、缺记录、策略冲突、重复 agent、模型 store 失败、工具漂移、
+`release.load` 审计），并补锁的无副作用断言。
+
+五、门禁
 
     $ python scripts/check.py --fast
     [PASS] format / lint / types / layering / specs / test / secrets
     ALL PASS
-    test 步: 3000 passed, 114 skipped
+    test 步: 3007 passed, 114 skipped
 
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
     [PASS] format
@@ -99,4 +127,4 @@ SLICE-367 控制台按 release 启动（FR-014）
     [PASS] secrets
     ALL PASS
 
-    test 步: 3098 passed, 16 skipped
+    test 步: 3105 passed, 16 skipped
