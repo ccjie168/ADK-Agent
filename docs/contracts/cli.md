@@ -397,9 +397,10 @@
 - `--releases-dir`/`--release-db` 规则与 `releases` 命令相同（显式 flag 优先于
   `RELEASE_DATABASE_URL`）。未配置 store 退出 1 `release_store_unavailable`。
 - 启动顺序：读记录并重算 `release_digest`、按 `record.key_id` 用 `--artifact-keys`
-  验签 → 模型 store 读取并 `set_default_model` → `--agent-sandbox` 安装 →
-  注册表摘要/工件摘要/生命周期比对 → ADR-0044 工件信任与加载。模型 store 的读取
-  与默认模型生效必须早于沙箱安装与任何 agent 工件导入。
+  验签 → 若给出模型 store（`--model-config-dir`/`--model-config-db`），读取并
+  `set_default_model` → `--agent-sandbox` 安装 → 注册表摘要/工件摘要/生命周期
+  比对 → ADR-0044 工件信任与加载。模型 store 的读取与默认模型生效必须早于沙箱
+  安装与任何 agent 工件导入。
 - 模型钉只钉默认模型：`release.model` 为 null 跳过比对；非空时要求
   `effective_default_model()` 等于 `release.model.default_model`，否则退出 1
   `release_model_mismatch`；模型 store 读取失败退出 1 `release_model_unavailable`。
@@ -418,7 +419,8 @@
 - `serve-many`、`serve-triggers`、`serve-tasks`、`serve-tool-gateway`、
   `serve-model-gateway`、`serve-registry`、`serve-audit` 接受 `--release-ref` 与
   `--require-release` 只为明确拒绝：给了任一个退出 1 `release_invalid`，错误说明该
-  服务在 v1 不支持 release 钉。
+  服务在 v1 不支持 release 钉。`serve-tasks` 的 `--agent`/`--tasks-dir` 是
+  argparse 必需参数，会先于拒绝检查报错（退出 2）；给全必需参数后按上述规则退出 1。
 
 ## `serve` / `serve-many` / `serve-a2a` 的运行时检索（ADR-0036）
 

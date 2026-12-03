@@ -8,7 +8,7 @@
 ## 本次暂停交接
 
 - 代码在 `master`，`32b3e60`。SLICE-113 到 368 已合并，SLICE-369 在本分支待合并；ADR-0050 到 ADR-0058 全部确认；全量验收 14/14。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: `--full` 9 步全 PASS，3135 passed, 16 skipped（SLICE-369，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
+- 最近门禁: `--full` 9 步全 PASS，3137 passed, 16 skipped（SLICE-369，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-12-01 在 `9877cfe`（ADR-0053/0054 与 SLICE-346 之后）跑出 14/14 PASS（`docs/evidence/prove-2026-12-01.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-30.txt`、`prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 - 治理规则已改为切片级自动：spec 到合并不再逐次确认，合并前必须有独立只读验证代理。
@@ -1312,8 +1312,8 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         改为模型钉 -> 沙箱 -> 工件加载。`serve-many`/`serve-triggers`/
         `serve-tasks`/`serve-tool-gateway`/`serve-model-gateway`/
         `serve-registry`/`serve-audit` 明确拒绝 release 参数（`release_invalid`）。
-        新增 26 条用例（20 个函数，参数化覆盖 7 个服务）。门禁 3037/114，
-        `--full` 9 步 ALL PASS（带库 3135/16）。证据
+        新增 28 条用例（22 个函数，参数化覆盖 7 个服务）。门禁 3039/114，
+        `--full` 9 步 ALL PASS（带库 3137/16）。证据
         `docs/evidence/SLICE-369-serve-release-ref.txt`。下一步 SLICE-370：
         迁移手册运行时一节与交叉引用。
 

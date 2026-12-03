@@ -1749,19 +1749,28 @@ async def _emit_serve_release_load(
     from .audit.hashing import hash_text
     from .releases import release_audit_event
 
-    sink = _audit_sink(args) or ListAuditSink()
-    await sink.emit(
-        release_audit_event(
-            "release.load",
-            tenant=record.tenant,
-            target=f"{record.tenant}/{record.release_id}@{record.version}",
-            agent_ref=record.agent_ref,
-            actor="cli",
-            args_hash=hash_text(record.model_dump_json()),
-            status=status,
-            error_code=error_code,
+    sink = _audit_sink(args)
+    owns_sink = sink is not None
+    if sink is None:
+        sink = ListAuditSink()
+    try:
+        await sink.emit(
+            release_audit_event(
+                "release.load",
+                tenant=record.tenant,
+                target=f"{record.tenant}/{record.release_id}@{record.version}",
+                agent_ref=record.agent_ref,
+                actor="cli",
+                args_hash=hash_text(record.model_dump_json()),
+                status=status,
+                error_code=error_code,
+            )
         )
-    )
+    finally:
+        if owns_sink:
+            closer = getattr(sink, "aclose", None)
+            if closer is not None:
+                await closer()
 
 
 async def _serve_release_prepare(args: argparse.Namespace) -> Any:
@@ -1813,7 +1822,16 @@ async def _serve_release_prepare(args: argparse.Namespace) -> Any:
                 raise ReleaseCommandError(
                     "release_invalid", "--agent-ref does not match the release"
                 )
-            model_store = _model_config_store(args)
+            try:
+                model_store = _model_config_store(args)
+            except SystemExit as exc:
+                raise ReleaseCommandError(
+                    "release_model_unavailable", "model store is not usable"
+                ) from exc
+            except Exception as exc:  # noqa: BLE001 - invalid store configuration
+                raise ReleaseCommandError(
+                    "release_model_unavailable", "model store is unavailable"
+                ) from exc
             if model_store is not None:
                 try:
                     try:
@@ -1839,6 +1857,16 @@ async def _serve_release_prepare(args: argparse.Namespace) -> Any:
         closer = getattr(store, "aclose", None)
         if closer is not None:
             await closer()
+
+
+class _PinnedPublishedRegistry:
+    """Replay the already-verified record so loading cannot refetch a drifted one."""
+
+    def __init__(self, published: Any) -> None:
+        self.published = published
+
+    async def get(self, ref: Any, tenant: str) -> Any:
+        return self.published
 
 
 async def _serve_release_load(args: argparse.Namespace, record: Any) -> Any:
@@ -1888,25 +1916,35 @@ async def _serve_release_load(args: argparse.Namespace, record: Any) -> Any:
                 ):
                     raise ReleaseCommandError("release_mismatch", "agent digest does not match")
                 raise ReleaseCommandError("release_not_found", "agent version not found")
+            if fetched.digest != ref.digest:
+                raise ReleaseCommandError("release_mismatch", "agent digest does not match")
+            if fetched.manifest.id != ref.id or fetched.manifest.version != ref.version:
+                raise ReleaseCommandError("release_mismatch", "agent version does not match")
             if fetched.artifact is None:
                 raise ReleaseCommandError("release_invalid", "agent version has no artifact")
             if fetched.artifact.digest != ref.artifact_digest:
                 raise ReleaseCommandError("release_mismatch", "artifact digest does not match")
-            artifact_store = _artifact_store(args)
-            trust = _artifact_trust(args)
+            try:
+                artifact_store = _artifact_store(args)
+                trust = _artifact_trust(args)
+                builder_keys = _builder_trust(args)
+            except SystemExit as exc:
+                raise ReleaseCommandError(
+                    "release_untrusted", "artifact trust or store configuration is not usable"
+                ) from exc
             if artifact_store is None or trust is None:
                 raise ReleaseCommandError(
                     "release_untrusted", "an artifact store and trust keys are required"
                 )
             try:
                 agent = await load_agent(
-                    registry=registry,
+                    registry=_PinnedPublishedRegistry(fetched),
                     ref=ref,
                     tenant=tenant,
                     store=artifact_store,
                     loader=InProcessArtifactLoader(),
                     trust=trust,
-                    builder_keys=_builder_trust(args),
+                    builder_keys=builder_keys,
                 )
             except (ArtifactTrustError, PublishUnavailable) as exc:
                 raise ReleaseCommandError("release_untrusted", str(exc)) from exc

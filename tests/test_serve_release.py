@@ -349,10 +349,63 @@ def test_serve_release_rejects_tampered_release(monkeypatch, tmp_path, capsys):
     _write_release(tmp_path, setup)
     path = tmp_path / "releases" / "local" / "rel" / "1.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
-    payload["key_id"] = "mallory"
+    payload["signature"] = "a" * 128
     path.write_text(json.dumps(payload), encoding="utf-8")
 
     _run_error(monkeypatch, _serve_args(tmp_path, setup), "release_untrusted", capsys)
+
+
+def test_serve_release_rejects_http_registry_digest_drift(monkeypatch, tmp_path, capsys):
+    setup = _signed_agent(tmp_path, _manifest())
+    _write_release(tmp_path, setup)
+    drifted = setup["record"].model_copy(update={"digest": "f" * 64})
+
+    class FakeRegistry:
+        async def get(self, ref: object, tenant: str) -> object:
+            return drifted
+
+        async def list(self, tenant: str) -> list:
+            return [drifted]
+
+        async def aclose(self) -> None:
+            return None
+
+    monkeypatch.setattr(cli, "_agent_registry", lambda args: FakeRegistry())
+
+    _run_error(monkeypatch, _serve_args(tmp_path, setup), "release_mismatch", capsys)
+
+
+def test_serve_release_model_store_failure(monkeypatch, tmp_path, capsys):
+    from adk_agent.models.config_store import ModelConfigStoreUnavailable
+
+    setup = _signed_agent(tmp_path, _manifest())
+    _write_release(tmp_path, setup, model="litellm:pinned")
+    audit = tmp_path / "audit.jsonl"
+
+    def broken_store(args: object) -> object:
+        raise ModelConfigStoreUnavailable("broken")
+
+    monkeypatch.setattr(cli, "_model_config_store", broken_store)
+
+    _run_error(
+        monkeypatch,
+        _serve_args(
+            tmp_path,
+            setup,
+            "--model-config-dir",
+            str(tmp_path / "model-config"),
+            "--audit-file",
+            str(audit),
+        ),
+        "release_model_unavailable",
+        capsys,
+    )
+
+    events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+    loaded = [event for event in events if event["action"] == "release.load"]
+    assert len(loaded) == 1
+    assert loaded[0]["status"] == "error"
+    assert loaded[0]["error_code"] == "release_model_unavailable"
 
 
 def test_serve_release_emits_load_audit(monkeypatch, tmp_path):

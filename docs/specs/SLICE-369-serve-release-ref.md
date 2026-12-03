@@ -61,6 +61,10 @@
 - [ ] `serve-a2a` 用 release 启动 -> `test_serve_a2a_starts_from_a_signed_release`
 - [ ] 其余服务给 release 参数退出 1 `release_invalid` ->
   `test_unsupported_services_reject_release_flags`
+- [ ] HTTP 注册表返回的记录 digest 与 release 不同（服务端不校验）也按
+  `release_mismatch` 拒绝 -> `test_serve_release_rejects_http_registry_digest_drift`
+- [ ] 模型 store 构造失败 -> `release_model_unavailable` 且写 error 审计 ->
+  `test_serve_release_model_store_failure`
 - [ ] `--full` 门禁通过
 
 ## 反例（必须在实现前跑红）

@@ -19,7 +19,7 @@ SLICE-369 单 agent 运行时按 release 启动（ADR-0058）
 实现后同一文件全部转绿：
 
     $ python -m pytest tests/test_serve_release.py -q
-    26 passed in 5.55s
+    28 passed in 5.70s
 
 相关既有套件无回归：
 
@@ -64,6 +64,11 @@ SLICE-369 单 agent 运行时按 release 启动（ADR-0058）
 - `test_serve_a2a_starts_from_a_signed_release`：`serve-a2a` 按记录加载
 - `test_unsupported_services_reject_release_flags`：7 个被排除服务分别拒绝
   `--release-ref` 与 `--require-release`，退出 1 `release_invalid`
+- `test_serve_release_rejects_http_registry_digest_drift`：HTTP 注册表返回的记录
+  digest 与 release 不同时按 `release_mismatch` 拒绝（HTTP 客户端不在 `get` 里
+  校验 digest）
+- `test_serve_release_model_store_failure`：模型 store 构造失败 ->
+  `release_model_unavailable`，并写 `release.load` error 审计
 
 三、实现要点
 
@@ -75,8 +80,14 @@ SLICE-369 单 agent 运行时按 release 启动（ADR-0058）
   比对 `agent_ref.id/version`、读模型 store 并 `set_default_model`，最后按
   `release.model` 比对 `effective_default_model()`。记录读入后的失败写 error 审计。
 - `_serve_release_load`：生命周期检查（退役 -> `release_not_found`）、注册表
-  digest/artifact_digest 比对、ADR-0044 工件与构建信任、`load_agent` 加载，随后
-  附加 `_adk_tool_grants`/`_adk_manifest` 并写 ok 审计。
+  digest/artifact_digest 与 id/version 比对、ADR-0044 工件与构建信任、
+  `load_agent` 加载，随后附加 `_adk_tool_grants`/`_adk_manifest` 并写 ok 审计。
+  digest 比对是显式的，不依赖注册表客户端在 `get` 里自检；HTTP 注册表不校验
+  digest，因此这条路径必须自己比较。加载时用一个只返回已校验记录的重放注册表，
+  避免 `load_agent` 二次 `get` 到被替换的记录。
+- 首轮验证修复：模型 store 构造失败与工件/信任配置的 `SystemExit` 都映射为固定
+  错误码并写 error 审计；每次 `release.load` 用完关闭审计 sink；签名用例改为篡改
+  `signature`，确保真的走到验签分支。
 - 启动顺序改为：release 校验与模型钉 -> `_install_agent_sandbox` -> 工件加载。
   `serve` 原有源互斥检查前移，避免它先于 release 参数检查报错。
 - `serve-many`/`serve-triggers`/`serve-tasks`/`serve-tool-gateway`/
@@ -91,7 +102,7 @@ SLICE-369 单 agent 运行时按 release 启动（ADR-0058）
     $ python scripts/check.py --fast
     [PASS] format / lint / types / layering / specs / test / secrets
     ALL PASS
-    test 步: 3037 passed, 114 skipped
+    test 步: 3039 passed, 114 skipped
 
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
     [PASS] format
@@ -105,9 +116,30 @@ SLICE-369 单 agent 运行时按 release 启动（ADR-0058）
     [PASS] secrets
     ALL PASS
 
-    test 步: 3135 passed, 16 skipped
+    test 步: 3137 passed, 16 skipped
 
-五、边界
+五、独立验证
+
+首轮 REJECT，阻断项与修复：
+
+- 阻断：运行时只比较工件摘要，没有显式比较注册表记录的 `digest`。文件与
+  Postgres 注册表在 `get` 里自检，但 `HttpAgentRegistry.get` 不校验，`--registry-url`
+  下伪造或漂移的记录会被接受。修复：显式比较 `fetched.digest` 与
+  `fetched.manifest.id/version`，新增
+  `test_serve_release_rejects_http_registry_digest_drift`。加载改为重放已校验
+  记录，避免二次 `get` 的竞态。
+- 非阻断：模型 store 构造失败与工件/信任配置 `SystemExit` 绕过固定码与审计。
+  修复：统一映射为 `release_model_unavailable`/`release_untrusted` 并写 error
+  审计，新增 `test_serve_release_model_store_failure`。
+- 非阻断：每次发审计都新建 sink 且不关闭。修复：发完在 `finally` 里 `aclose`。
+- 非阻断：篡改 `key_id` 的用例在 store 读入时就被摘要校验拦下，验签分支没被测。
+  修复：改为篡改 `signature`。
+- 非阻断：契约对被排除服务的措辞过强（`serve-tasks` 的必需参数先于拒绝检查），
+  以及模型 store 的“若给出”条件。两处措辞已改。
+
+复验结果见 PR #466 的验证记录。
+
+六、边界
 
 - release 的 `policy`/`tools`/`connectors` 快照只由控制台消费，运行时不读取。
 - 模型钉只钉默认模型；agent 代码显式声明的模型不被覆盖。
