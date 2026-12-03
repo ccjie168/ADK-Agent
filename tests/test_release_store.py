@@ -15,6 +15,7 @@ from adk_agent.core import (
     ConfigRelease,
     ReleaseConflict,
     ReleaseIntegrityError,
+    ReleaseStoreError,
     canonical_digest,
 )
 from adk_agent.registry import FileReleaseStore, PostgresReleaseStore
@@ -115,6 +116,38 @@ def test_file_release_store_lists_by_tenant(tmp_path):
     listed = asyncio.run(store.list("local"))
 
     assert [item.release_id for item in listed] == ["billing"]
+
+
+def test_file_release_store_lists_sorted(tmp_path):
+    store = FileReleaseStore(tmp_path / "releases")
+    asyncio.run(store.add(_record(release_id="zeta", version="2")))
+    asyncio.run(store.add(_record(release_id="alpha", version="1")))
+
+    listed = asyncio.run(store.list("local"))
+
+    assert [(item.release_id, item.version) for item in listed] == [
+        ("alpha", "1"),
+        ("zeta", "2"),
+    ]
+
+
+def test_file_release_store_rejects_malformed_record(tmp_path):
+    store = FileReleaseStore(tmp_path / "releases")
+    asyncio.run(store.add(_record()))
+    _path(tmp_path).write_text("{not json", encoding="utf-8")
+
+    with pytest.raises(ReleaseStoreError):
+        asyncio.run(store.get("local", "billing", "1"))
+
+
+def test_file_release_store_rejects_mismatched_tenant(tmp_path):
+    store = FileReleaseStore(tmp_path / "releases")
+    path = _path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text(_record(tenant="other").model_dump_json(), encoding="utf-8")
+
+    with pytest.raises(ReleaseStoreError):
+        asyncio.run(store.get("local", "billing", "1"))
 
 
 def test_file_release_store_rejects_unsafe_paths(tmp_path):

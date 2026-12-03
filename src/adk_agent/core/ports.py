@@ -368,6 +368,7 @@ __all__ = [
     "PolicyEngine",
     "QuotaManager",
     "RemoteAgentStore",
+    "ReleaseStore",
     "SecretProvider",
     "TemplateSource",
     "ToolGateway",

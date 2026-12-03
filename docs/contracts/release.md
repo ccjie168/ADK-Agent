@@ -94,6 +94,8 @@ CREATE TABLE IF NOT EXISTS adk_releases (
 )
 ```
 
+- 回滚语句：`DROP TABLE IF EXISTS adk_releases;`。迁移已由用户 2026-12-03 确认，
+  只新增表，不改也不删既有表。
 - `definition` 存整份记录（含 `key_id`/`created_by`/`created_at`）。
 - 写入 `INSERT ... ON CONFLICT (tenant, release_id, version) DO NOTHING` 后重读；
   内容 `digest` 相同幂等，不同抛 `ReleaseConflict`。
@@ -104,9 +106,16 @@ CREATE TABLE IF NOT EXISTS adk_releases (
 ## 错误类型
 
 - `ReleaseError`：基类。
-- `ReleaseConflict`：同 id/version 不同内容。
-- `ReleaseIntegrityError`：存储记录与摘要不符。
-- `ReleaseStoreUnavailable`：驱动缺失、连接失败或 schema 初始化失败。
+- `ReleaseConflict`：同 id/version 不同内容，映射 `release_conflict`。
+- `ReleaseIntegrityError`：存储记录与摘要不符，映射 `release_untrusted`。
+- `ReleaseStoreError`：记录不可解析或租户与存储位置不符；CLI/控制台按
+  `release_store_unavailable` 处理。
+- `ReleaseStoreUnavailable`：`ReleaseStoreError` 的子类；驱动缺失、连接失败或
+  schema 初始化失败，同样映射 `release_store_unavailable`。
+
+CLI/控制台读取时捕获 `ReleaseStoreError`（含子类）映射为
+`release_store_unavailable`，捕获 `ReleaseIntegrityError` 映射为
+`release_untrusted`；两者都不回显策略内容。
 
 ## 守护用例
 

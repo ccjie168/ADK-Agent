@@ -21,8 +21,9 @@
 ## 完成判据
 
 - [ ] 规范摘要稳定且为 64 位十六进制 -> `test_canonical_digest_is_stable_and_hex`
-- [ ] 摘要忽略 `created_at`/`created_by`/`signature`/`key_id` ->
-  `test_release_digest_ignores_volatile_fields`
+- [ ] 摘要忽略 `created_at`/`created_by`/`signature`，`key_id` 参与摘要 ->
+  `test_release_digest_ignores_volatile_fields`、
+  `test_release_digest_includes_key_id`
 - [ ] release 必须有非空 `artifact_digest` -> `test_release_requires_an_artifact_digest`
 - [ ] `source="function"` 的钉必须有 `entry_digest` ->
   `test_function_tool_pin_uses_entry_digest`

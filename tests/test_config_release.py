@@ -86,6 +86,40 @@ def test_release_digest_ignores_volatile_fields():
     assert release_digest(first) == release_digest(second)
 
 
+def test_release_digest_includes_key_id():
+    first = _release()
+    payload = _payload(key_id="publisher-2")
+    payload["digest"] = canonical_digest(payload)
+    payload.update(
+        signature="e" * 128,
+        created_at=datetime(2026, 12, 3, 10, 0, tzinfo=timezone.utc),
+        created_by="alice",
+    )
+    second = ConfigRelease.model_validate(payload)
+
+    assert second.key_id == "publisher-2"
+    assert release_digest(second) != first.digest
+
+
+def test_release_rejects_naive_created_at():
+    payload = _payload()
+    payload["digest"] = canonical_digest(payload)
+    payload.update(
+        signature="e" * 128,
+        key_id="publisher-1",
+        created_at=datetime(2026, 12, 3, 10, 0),
+        created_by="alice",
+    )
+
+    with pytest.raises(ValidationError):
+        ConfigRelease.model_validate(payload)
+
+
+def test_release_rejects_unknown_field():
+    with pytest.raises(ValidationError):
+        _release(unknown="x")
+
+
 def test_release_requires_an_artifact_digest():
     agent_ref = {
         "id": "billing-bot",
@@ -137,6 +171,13 @@ def test_tool_pins_must_be_unique():
 
     with pytest.raises(ValidationError):
         _release(tools=[tool, tool])
+
+
+def test_connector_pins_must_be_unique():
+    pin = {"connector_id": "crm", "config_digest": "d" * 64}
+
+    with pytest.raises(ValidationError):
+        _release(connectors=[pin, pin])
 
 
 def test_policy_digest_must_match_the_snapshot():

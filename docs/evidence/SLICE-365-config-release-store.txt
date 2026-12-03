@@ -12,8 +12,8 @@ SLICE-365 配置发布记录与 release store（FR-014）
 一、红绿说明
 
 实现前 `ConfigRelease`、`canonical_digest`、`FileReleaseStore` 与
-`PostgresReleaseStore` 不存在，新增用例在收集阶段导入失败。实现后新增 20 条用例
-（10 条模型、7 条文件 store、3 条 Postgres live）全部转绿；契约 schema 与模型同步。
+`PostgresReleaseStore` 不存在，新增用例在收集阶段导入失败。实现后新增 27 条用例
+（14 条模型、10 条文件 store、3 条 Postgres live）全部转绿；契约 schema 与模型同步。
 
     $ python -m pytest tests/test_config_release.py tests/test_release_store.py -q
     ERROR tests/test_config_release.py
@@ -23,15 +23,16 @@ SLICE-365 配置发布记录与 release store（FR-014）
 二、用例
 
     $ python -m pytest tests/test_config_release.py -q
-    10 passed
+    14 passed
 
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> \
           python -m pytest tests/test_release_store.py tests/core/test_contracts.py -q
-    25 passed
+    42 passed
 
 - `test_canonical_digest_is_stable_and_hex`：键序无关、64 位小写十六进制
 - `test_release_digest_ignores_volatile_fields`：`signature`/`created_at`/
-  `created_by` 不改变摘要
+  `created_by` 不改变摘要；`test_release_digest_includes_key_id` 锁定 `key_id`
+  参与摘要
 - `test_release_requires_an_artifact_digest`：缺工件摘要拒绝
 - `test_function_tool_pin_uses_entry_digest` 与
   `test_connector_tool_pin_uses_config_digest`：两类钉的摘要字段互斥
@@ -44,8 +45,13 @@ SLICE-365 配置发布记录与 release store（FR-014）
   文件 store 往返、幂等与冲突
 - `test_file_release_store_rejects_tampered_digest`：改内容保留旧摘要读取报
   `ReleaseIntegrityError`
-- `test_file_release_store_lists_by_tenant` 与 `_rejects_unsafe_paths`：
-  租户过滤与 `safe_join`
+- `test_file_release_store_lists_by_tenant`/`_lists_sorted` 与
+  `_rejects_unsafe_paths`：租户过滤、排序与 `safe_join`
+- `test_file_release_store_rejects_malformed_record`：不可解析记录抛
+  `ReleaseStoreError`（映射 `release_store_unavailable`）
+- `test_file_release_store_rejects_mismatched_tenant`：记录租户与路径不符拒绝
+- `test_release_rejects_naive_created_at`/`_rejects_unknown_field`/
+  `test_connector_pins_must_be_unique`：时间戳、未知字段与连接器钉唯一性
 - `test_postgres_release_store_round_trips`/`_is_idempotent`/`_conflicts`：
   `adk_releases` 表往返、`ON CONFLICT DO NOTHING` 幂等与冲突
 
@@ -56,12 +62,15 @@ SLICE-365 配置发布记录与 release store（FR-014）
   `digest`/`signature`/`created_at`/`created_by`；策略与摘要成对、摘要必须匹配快照；
   `agent_ref.artifact_digest` 必填；`key_id` 参与摘要。
 - 文件 store：临时文件加 `os.link` 的 create-if-absent；同内容幂等、不同内容
-  `ReleaseConflict`；读取重算摘要，篡改抛 `ReleaseIntegrityError`；路径段走
-  `safe_join`。
+  `ReleaseConflict`；读取重算摘要，篡改抛 `ReleaseIntegrityError`，不可解析记录抛
+  `ReleaseStoreError`，记录租户与路径不符同样拒绝；路径段走 `safe_join`。
 - Postgres store：`adk_releases(tenant, release_id, version, definition, digest,
   signature, created_at, PK(tenant, release_id, version))`，按用户确认的迁移执行；
-  `INSERT ... ON CONFLICT DO NOTHING` 后重读比较。
-- 契约：`docs/contracts/release.md` 记录字段、摘要、钉规则、存储与错误类型；
+  `INSERT ... ON CONFLICT DO NOTHING` 后重读比较；读取同样校验租户与摘要。回滚是
+  `DROP TABLE IF EXISTS adk_releases`。
+- `ReleaseStore` 端口从 `adk_agent.core` 导出。
+- 契约：`docs/contracts/release.md` 记录字段、摘要、钉规则、存储、错误类型与
+  `ReleaseStoreError`/`ReleaseIntegrityError` 的 CLI/HTTP 映射；
   `release.schema.json` 由 `scripts/export_contracts.py` 生成。
 - ADR-0057 状态改为 Accepted；PROGRESS 记录 SLICE-365。
 
@@ -70,7 +79,7 @@ SLICE-365 配置发布记录与 release store（FR-014）
     $ python scripts/check.py --fast
     [PASS] format / lint / types / layering / specs / test / secrets
     ALL PASS
-    test 步: 2945 passed, 114 skipped
+    test 步: 2952 passed, 114 skipped
 
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
     [PASS] format
@@ -84,4 +93,4 @@ SLICE-365 配置发布记录与 release store（FR-014）
     [PASS] secrets
     ALL PASS
 
-    test 步: 3043 passed, 16 skipped
+    test 步: 3050 passed, 16 skipped

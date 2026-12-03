@@ -39,6 +39,12 @@ def _parse(raw: str) -> ConfigRelease:
     return _checked(record)
 
 
+def _tenant_checked(record: ConfigRelease, tenant: str) -> ConfigRelease:
+    if record.tenant != tenant:
+        raise ReleaseStoreError("release tenant does not match its store location")
+    return record
+
+
 class FileReleaseStore:
     """One immutable release per tenant/release_id/version under a directory."""
 
@@ -80,7 +86,7 @@ class FileReleaseStore:
 
     def _resolve(self, path: Path, incoming: ConfigRelease) -> ConfigRelease:
         try:
-            existing = _parse(path.read_text(encoding="utf-8"))
+            existing = _tenant_checked(_parse(path.read_text(encoding="utf-8")), incoming.tenant)
         except OSError as exc:
             raise ReleaseStoreError("release record is unreadable") from exc
         if existing.digest != incoming.digest:
@@ -95,7 +101,7 @@ class FileReleaseStore:
         if not path.is_file():
             return None
         try:
-            return _parse(path.read_text(encoding="utf-8"))
+            return _tenant_checked(_parse(path.read_text(encoding="utf-8")), tenant)
         except OSError as exc:
             raise ReleaseStoreError("release record is unreadable") from exc
 
@@ -108,7 +114,7 @@ class FileReleaseStore:
             if not path.is_file():
                 continue
             try:
-                records.append(_parse(path.read_text(encoding="utf-8")))
+                records.append(_tenant_checked(_parse(path.read_text(encoding="utf-8")), tenant))
             except OSError as exc:
                 raise ReleaseStoreError("release record is unreadable") from exc
         records.sort(key=lambda record: (record.release_id, record.version))
@@ -203,7 +209,7 @@ class PostgresReleaseStore:
             raise ReleaseStoreUnavailable(
                 f"release store read failed ({type(exc).__name__})"
             ) from exc
-        return None if raw is None else _parse(raw)
+        return None if raw is None else _tenant_checked(_parse(raw), tenant)
 
     async def list(self, tenant: str) -> builtins.list[ConfigRelease]:
         try:
@@ -216,7 +222,7 @@ class PostgresReleaseStore:
             raise ReleaseStoreUnavailable(
                 f"release store read failed ({type(exc).__name__})"
             ) from exc
-        return [_parse(row["definition"]) for row in rows]
+        return [_tenant_checked(_parse(row["definition"]), tenant) for row in rows]
 
     async def aclose(self) -> None:
         await self._pool.close()
