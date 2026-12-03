@@ -1,0 +1,114 @@
+SLICE-369 单 agent 运行时按 release 启动（ADR-0058）
+
+日期: 2026-12-04
+范围: `docs/specs/SLICE-369-serve-release-ref.md`、`docs/contracts/cli.md`、
+      `docs/contracts/release.md`、`src/adk_agent/cli.py`、
+      `tests/test_serve_release.py`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `serve`/`serve-a2a` 不接受 release 参数，`serve-many` 等被排除服务也没有
+这两个参数名。新增用例在解析阶段失败：
+
+    $ python -m pytest tests/test_serve_release.py -x -q
+    E   SystemExit: 2
+    adk-agent: error: unrecognized arguments:
+        --releases-dir ... --release-ref local/rel@1
+    1 failed in 6.74s
+
+实现后同一文件全部转绿：
+
+    $ python -m pytest tests/test_serve_release.py -q
+    26 passed in 5.55s
+
+相关既有套件无回归：
+
+    $ python -m pytest tests/test_serve_release.py tests/test_registry_startup.py \
+          tests/test_cli_a2a_refs.py tests/test_cli_a2a_runtime.py \
+          tests/test_cli_sandbox_adapters.py tests/test_cli_mcp_runtime.py \
+          tests/test_console_release.py -q
+    103 passed in 7.12s
+
+二、用例
+
+- `test_serve_release_starts_from_a_signed_release`：按记录加载被钉住的 agent，
+  并带上 `_adk_manifest`
+- `test_serve_release_requires_agent_ref`：缺 `--agent-ref` -> `release_invalid`
+- `test_serve_release_rejects_agent_and_config`：`--agent`/`--config` 与
+  `--release-ref` 互斥 -> `release_invalid`
+- `test_serve_release_rejects_multiple_refs`：重复 `--release-ref` ->
+  `release_invalid`
+- `test_serve_release_tenant_must_match_agent_ref`：租户段不一致 ->
+  `release_invalid`
+- `test_serve_release_agent_ref_must_match`：`--agent-ref` 的 id/version 与记录
+  不一致 -> `release_invalid`
+- `test_serve_release_applies_the_model_before_the_sandbox`：`_install_agent_sandbox`
+  执行时已看到 release 钉住的默认模型
+- `test_serve_release_model_mismatch`：有效默认模型不同 -> `release_model_mismatch`
+- `test_serve_release_null_model_skips_the_compare`：记录无模型钉时环境模型不同
+  也照常启动
+- `test_serve_release_rejects_retired_version`：退役版本 -> `release_not_found`
+- `test_serve_release_rejects_agent_digest_drift`：注册表摘要漂移 ->
+  `release_mismatch`
+- `test_serve_release_rejects_artifact_digest_drift`：工件摘要漂移 ->
+  `release_mismatch`
+- `test_serve_release_rejects_tampered_release`：`key_id` 被篡改 ->
+  `release_untrusted`
+- `test_serve_release_emits_load_audit`：成功写 `release.load` `status=ok`
+- `test_serve_release_emits_error_audit_after_load`：记录读入后失败写
+  `status=error` 与 `error_code=release_not_found`
+- `test_serve_require_release_needs_a_ref`：只给开关 -> `release_invalid`
+- `test_serve_require_release_rejects_agent_sources`：开关与 `--agent` 同给 ->
+  `release_invalid`
+- `test_serve_require_release_allows_oidc`：开关与 OIDC 同给仍可启动
+- `test_serve_a2a_starts_from_a_signed_release`：`serve-a2a` 按记录加载
+- `test_unsupported_services_reject_release_flags`：7 个被排除服务分别拒绝
+  `--release-ref` 与 `--require-release`，退出 1 `release_invalid`
+
+三、实现要点
+
+- `serve`/`serve-a2a` 新增 `--release-ref`、`--require-release`、
+  `--releases-dir`/`--release-db`、`--model-config-dir`/`--model-config-db`。
+- `_serve_release_flags` 在访问 store 之前校验：恰好一个 ref、必须有
+  `--agent-ref`、拒绝 `--agent`/`--config`、release 租户段等于 agent-ref 租户段。
+- `_serve_release_prepare`：读记录、重算 `release_digest`、按 `record.key_id` 验签、
+  比对 `agent_ref.id/version`、读模型 store 并 `set_default_model`，最后按
+  `release.model` 比对 `effective_default_model()`。记录读入后的失败写 error 审计。
+- `_serve_release_load`：生命周期检查（退役 -> `release_not_found`）、注册表
+  digest/artifact_digest 比对、ADR-0044 工件与构建信任、`load_agent` 加载，随后
+  附加 `_adk_tool_grants`/`_adk_manifest` 并写 ok 审计。
+- 启动顺序改为：release 校验与模型钉 -> `_install_agent_sandbox` -> 工件加载。
+  `serve` 原有源互斥检查前移，避免它先于 release 参数检查报错。
+- `serve-many`/`serve-triggers`/`serve-tasks`/`serve-tool-gateway`/
+  `serve-model-gateway`/`serve-registry`/`serve-audit` 接受两个参数名只为明确
+  拒绝，退出 1 `release_invalid`。
+- 错误码复用 ADR-0057：`release_store_unavailable`/`release_not_found`/
+  `release_invalid`/`release_untrusted`/`release_mismatch`/
+  `release_model_unavailable`/`release_model_mismatch`。未新增错误码。
+
+四、门禁
+
+    $ python scripts/check.py --fast
+    [PASS] format / lint / types / layering / specs / test / secrets
+    ALL PASS
+    test 步: 3037 passed, 114 skipped
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 3135 passed, 16 skipped
+
+五、边界
+
+- release 的 `policy`/`tools`/`connectors` 快照只由控制台消费，运行时不读取。
+- 模型钉只钉默认模型；agent 代码显式声明的模型不被覆盖。
+- `serve-many` 与网关类服务不在钉内，这是 ADR-0058 明确的范围边界。

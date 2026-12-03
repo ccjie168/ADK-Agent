@@ -1,7 +1,9 @@
 # 配置发布记录契约（ADR-0057）
 
 `ConfigRelease` 把某个 agent 版本与当时的默认模型、工具集合、连接器配置和策略快照
-钉在一起。v1 只由控制台消费；记录与存储本身不启动任何进程。
+钉在一起。v1 由控制台与单 agent 运行时（`serve`/`serve-a2a`，ADR-0058）消费；记录
+与存储本身不启动任何进程。运行时不读取 `tools`/`connectors`/`policy` 快照，只钉
+agent 版本与默认模型。
 
 ## `ConfigRelease`
 

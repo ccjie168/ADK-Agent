@@ -374,6 +374,52 @@
   `--tool-gateway-token-env`（默认 `ADK_TOOL_GATEWAY_TOKEN`）指向的环境变量读取。
 - 该 flag 适用于 `console`、`serve`、`serve-many` 与 `serve-a2a`。
 
+## `serve` / `serve-a2a` 的 release 钉（ADR-0058）
+
+`serve` 与 `serve-a2a` 接受：
+
+```
+--release-ref TENANT/RELEASE_ID@VERSION
+--require-release
+[--releases-dir DIR | --release-db URL]
+[--model-config-dir DIR | --model-config-db URL]
+```
+
+`serve-a2a` 另有既有的 `--agent-ref`、`--registry`、`--artifact-dir`、
+`--artifact-keys`、`--builder-keys`。
+
+- 恰好一个 `--release-ref`，且必须同时给一个 `--agent-ref`；重复或缺 `--agent-ref`
+  退出 1 `release_invalid`。
+- `--release-ref` 与 `--agent` 互斥，`serve` 还与 `--config` 互斥；同时给退出 1
+  `release_invalid`。原因是这些来源会让进程服务与记录不同的 agent。
+- `release.tenant` 必须等于 `--agent-ref` 的租户段，且记录的 `agent_ref.id`/
+  `version` 必须等于 `--agent-ref` 的 id/version；否则退出 1 `release_invalid`。
+- `--releases-dir`/`--release-db` 规则与 `releases` 命令相同（显式 flag 优先于
+  `RELEASE_DATABASE_URL`）。未配置 store 退出 1 `release_store_unavailable`。
+- 启动顺序：读记录并重算 `release_digest`、按 `record.key_id` 用 `--artifact-keys`
+  验签 → 模型 store 读取并 `set_default_model` → `--agent-sandbox` 安装 →
+  注册表摘要/工件摘要/生命周期比对 → ADR-0044 工件信任与加载。模型 store 的读取
+  与默认模型生效必须早于沙箱安装与任何 agent 工件导入。
+- 模型钉只钉默认模型：`release.model` 为 null 跳过比对；非空时要求
+  `effective_default_model()` 等于 `release.model.default_model`，否则退出 1
+  `release_model_mismatch`；模型 store 读取失败退出 1 `release_model_unavailable`。
+- 注册表记录缺失或版本已退役退出 1 `release_not_found`；记录摘要或工件摘要与
+  release 不同退出 1 `release_mismatch`；记录没有工件退出 1 `release_invalid`。
+- 摘要不匹配、签名不可信、工件字节/工件信任/构建信任失败退出 1
+  `release_untrusted`；工件 store 未配置同样退出 1 `release_untrusted`。
+- `--require-release` 要求同时给出 `--release-ref` 与 `--agent-ref`，并拒绝
+  `--agent`/`--config`，退出 1 `release_invalid`。它不限制 OIDC。
+- 审计：记录读入后成功启动写 `release.load`（`target` 为
+  `<tenant>/<release_id>@<version>`，`status=ok`）；记录读入后的校验失败写
+  `status=error` 与固定 `error_code`。记录读入前失败（例如 store 未配置）不写
+  `release.load`。
+- release 的 `policy`/`tools`/`connectors` 快照不进入运行时；工具守卫仍按 manifest
+  的 `tool_grants` 执行。
+- `serve-many`、`serve-triggers`、`serve-tasks`、`serve-tool-gateway`、
+  `serve-model-gateway`、`serve-registry`、`serve-audit` 接受 `--release-ref` 与
+  `--require-release` 只为明确拒绝：给了任一个退出 1 `release_invalid`，错误说明该
+  服务在 v1 不支持 release 钉。
+
 ## `serve` / `serve-many` / `serve-a2a` 的运行时检索（ADR-0036）
 
 - 三个命令都接受 `--rag-db URL --rag-dimensions N --rag-model MODEL [--rag-provider NAME]`（默认
@@ -434,7 +480,7 @@
 - 审计的 `trace_id` 取 `traceparent` 的 trace-id，规则见 `tracing.md`。没有时每次调用新生成。
 - `serve` 和 `serve-many` 的 A2A 路径不在这一节范围内。
 
-## `adk-agent serve-a2a (--agent FILE | --agent-ref TENANT/ID@VERSION) [--registry DIR | --registry-url URL] [--artifact-dir DIR | $ARTIFACT_URL] [--artifact-keys FILE | $ADK_ARTIFACT_KEYS] [--builder-keys FILE | $ADK_BUILDER_KEYS] [--agent-sandbox | --allow-unsandboxed] [--rpc-path PREFIX] [--host H] [--port P] [--audit-file PATH | --audit-url URL] [--audit-token-env VAR] [--quota-config FILE] [--rate-limit N --rate-limit-window SECONDS]`
+## `adk-agent serve-a2a (--agent FILE | --agent-ref TENANT/ID@VERSION | --release-ref TENANT/RELEASE_ID@VERSION --agent-ref TENANT/ID@VERSION) [--require-release] [--releases-dir DIR | --release-db URL] [--model-config-dir DIR | --model-config-db URL] [--registry DIR | --registry-url URL] [--artifact-dir DIR | $ARTIFACT_URL] [--artifact-keys FILE | $ADK_ARTIFACT_KEYS] [--builder-keys FILE | $ADK_BUILDER_KEYS] [--agent-sandbox | --allow-unsandboxed] [--rpc-path PREFIX] [--host H] [--port P] [--audit-file PATH | --audit-url URL] [--audit-token-env VAR] [--quota-config FILE] [--rate-limit N --rate-limit-window SECONDS]`
 
 把一个 agent 暴露成 A2A 端点。
 
