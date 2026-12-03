@@ -48,6 +48,8 @@
   `test_postgres_release_store_is_idempotent`、
   `test_postgres_release_store_conflicts`
 - [ ] 契约 schema 与模型同步 -> `test_contracts_in_sync`
+- [ ] 导出的 schema 对 `enum` 数组排序，结果不依赖 pydantic 的运行环境 ->
+  `test_contracts_export_sorted_enum_values`
 - [ ] `--full` 门禁通过
 
 ## 反例（必须在实现前跑红）
@@ -57,12 +59,16 @@
       `ValidationError`。
 - [ ] 篡改文件后 `get` 抛 `ReleaseIntegrityError`；同 id/version 不同内容抛
       `ReleaseConflict`。
+- [ ] 去掉导出排序时，`test_contracts_export_sorted_enum_values` 在 14 个 schema
+      上失败；加回排序后通过。
 
 ## 契约（如涉及对外接口）
 
 - `docs/contracts/release.md`：记录字段、摘要口径、钉规则、文件布局、Postgres DDL、
   错误类型与幂等/冲突语义。
-- `release.schema.json` 由 `scripts/export_contracts.py` 生成。
+- `release.schema.json` 由 `scripts/export_contracts.py` 生成。导出时对 `enum`
+  数组排序：nullable `Literal` 的枚举顺序随运行环境变化，曾让 CI 与本机生成不同
+  的 schema。
 
 ## 5 问威胁建模
 

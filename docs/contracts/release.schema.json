@@ -173,9 +173,9 @@
         "data_classes": {
           "items": {
             "enum": [
-              "public",
-              "internal",
               "confidential",
+              "internal",
+              "public",
               "restricted"
             ],
             "type": "string"
@@ -216,10 +216,10 @@
         },
         "source": {
           "enum": [
-            "function",
-            "openapi",
             "connector",
-            "mcp"
+            "function",
+            "mcp",
+            "openapi"
           ],
           "title": "Source",
           "type": "string"

@@ -8,7 +8,7 @@
 ## 本次暂停交接
 
 - 代码在 `master`，`74e3ad8`。SLICE-113 到 365 已合并或在本分支待合并；ADR-0050 到 ADR-0057 全部确认；全量验收 14/14。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: `--full` 9 步全 PASS，3051 passed, 16 skipped（SLICE-365，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
+- 最近门禁: `--full` 9 步全 PASS，3052 passed, 16 skipped（SLICE-365，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-12-01 在 `9877cfe`（ADR-0053/0054 与 SLICE-346 之后）跑出 14/14 PASS（`docs/evidence/prove-2026-12-01.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-30.txt`、`prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 - 治理规则已改为切片级自动：spec 到合并不再逐次确认，合并前必须有独立只读验证代理。
@@ -1260,8 +1260,11 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `<tenant>/<release_id>/<version>.json` 用 create-if-absent，同内容幂等、
         不同内容冲突、读取重算摘要；Postgres `adk_releases` 表（已确认迁移）用
         `ON CONFLICT DO NOTHING` 后重读比较；契约 `docs/contracts/release.md` 与
-        `release.schema.json`；ADR-0057 改为 Accepted。新增 28 条用例（其中 3 条
-        Postgres live）。门禁 3051/16，`--full` 9 步 ALL PASS。证据
+        `release.schema.json`；ADR-0057 改为 Accepted。导出脚本对 `enum` 数组排序，
+        消除 nullable `Literal` 顺序随 CI/本机环境变化的问题（CI 曾因此报
+        `release.schema.json` 不同步），14 个 schema 随之重新生成。新增 29 条用例
+        （28 条模型/store，其中 3 条 Postgres live；1 条契约导出守护）。门禁
+        3052/16，`--full` 9 步 ALL PASS。证据
         `docs/evidence/SLICE-365-config-release-store.txt`。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344

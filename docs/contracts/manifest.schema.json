@@ -58,9 +58,9 @@
         "allowed_data_classes": {
           "items": {
             "enum": [
-              "public",
-              "internal",
               "confidential",
+              "internal",
+              "public",
               "restricted"
             ],
             "type": "string"
@@ -151,9 +151,9 @@
         "data_classes": {
           "items": {
             "enum": [
-              "public",
-              "internal",
               "confidential",
+              "internal",
+              "public",
               "restricted"
             ],
             "type": "string"
@@ -176,8 +176,8 @@
         "on_error": {
           "default": "deny",
           "enum": [
-            "deny",
-            "degrade"
+            "degrade",
+            "deny"
           ],
           "title": "On Error",
           "type": "string"
@@ -232,9 +232,9 @@
         "data_classes": {
           "items": {
             "enum": [
-              "public",
-              "internal",
               "confidential",
+              "internal",
+              "public",
               "restricted"
             ],
             "type": "string"
@@ -283,9 +283,9 @@
     "data_scopes": {
       "items": {
         "enum": [
-          "public",
-          "internal",
           "confidential",
+          "internal",
+          "public",
           "restricted"
         ],
         "type": "string"
@@ -328,10 +328,10 @@
     "exposure": {
       "default": "none",
       "enum": [
-        "none",
-        "mcp",
+        "a2a",
         "http",
-        "a2a"
+        "mcp",
+        "none"
       ],
       "title": "Exposure",
       "type": "string"

@@ -2,34 +2,48 @@ SLICE-365 配置发布记录与 release store（FR-014）
 
 日期: 2026-12-03
 范围: `docs/contracts/release.md`、`docs/contracts/release.schema.json`、
-      `docs/decisions/ADR-0057-config-release.md`、`src/adk_agent/core/release.py`、
-      `src/adk_agent/core/__init__.py`、`src/adk_agent/core/ports.py`、
-      `src/adk_agent/registry/releases.py`、`src/adk_agent/registry/__init__.py`、
-      `scripts/export_contracts.py`、`tests/test_config_release.py`、
-      `tests/test_release_store.py`、`docs/specs/SLICE-365-config-release-store.md`、
+      `docs/contracts/README.md`、`docs/decisions/ADR-0057-config-release.md`、
+      `src/adk_agent/core/release.py`、`src/adk_agent/core/__init__.py`、
+      `src/adk_agent/core/ports.py`、`src/adk_agent/registry/releases.py`、
+      `src/adk_agent/registry/__init__.py`、`scripts/export_contracts.py`、
+      `tests/test_config_release.py`、`tests/test_release_store.py`、
+      `tests/core/test_contracts.py`、`docs/specs/SLICE-365-config-release-store.md`、
       `docs/PROGRESS.md`。
 
 一、红绿说明
 
 实现前 `ConfigRelease`、`canonical_digest`、`FileReleaseStore` 与
-`PostgresReleaseStore` 不存在，新增用例在收集阶段导入失败。实现后新增 28 条用例
-（14 条模型、14 条 store，其中 10 条文件、3 条 Postgres live、1 条 DSN 拒绝）
-全部转绿；契约 schema 与模型同步。
+`PostgresReleaseStore` 不存在，新增用例在收集阶段导入失败。实现后新增 29 条用例
+（14 条模型、14 条 store，其中 10 条文件、3 条 Postgres live、1 条 DSN 拒绝，
+外加 1 条契约导出守护）全部转绿；契约 schema 与模型同步。
 
     $ python -m pytest tests/test_config_release.py tests/test_release_store.py -q
     ERROR tests/test_config_release.py
     ERROR tests/test_release_store.py
     E   ImportError: cannot import name 'ConfigRelease' from 'adk_agent.core'
 
+导出守护用例的红态：把 `scripts/export_contracts.py` 的 `_canonicalize` 换成透传后，
+未排序的 `enum` 数组在 14 个 schema 上被 `test_contracts_export_sorted_enum_values`
+拒绝；加回排序后通过。原始导出里 14 个 schema 各有 1–3 个未排序 `enum` 数组：
+
+    schemas whose raw export is unsorted: 14
+    manifest.schema.json [['public', 'internal', 'confidential', 'restricted'], ...]
+    agent_lifecycle.schema.json [['published', 'deprecated', 'retired']]
+    principal.schema.json [['human', 'service', 'agent']]
+    ...
+
 二、用例
 
     $ python -m pytest tests/test_config_release.py -q
     14 passed
 
+    $ python -m pytest tests/core/test_contracts.py -q
+    16 passed
+
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> \
           python -m pytest tests/test_config_release.py tests/test_release_store.py \
           tests/core/test_contracts.py -q
-    43 passed
+    44 passed
 
 - `test_canonical_digest_is_stable_and_hex`：键序无关、64 位小写十六进制
 - `test_release_digest_ignores_volatile_fields`：`signature`/`created_at`/
@@ -59,6 +73,8 @@ SLICE-365 配置发布记录与 release store（FR-014）
   `test_connector_pins_must_be_unique`：时间戳、未知字段与连接器钉唯一性
 - `test_postgres_release_store_round_trips`/`_is_idempotent`/`_conflicts`：
   `adk_releases` 表往返、`ON CONFLICT DO NOTHING` 幂等与冲突
+- `test_contracts_export_sorted_enum_values`：导出 schema 的 `enum` 数组已排序，
+  结果不随 pydantic 的运行环境变化
 
 三、实现要点
 
@@ -73,10 +89,17 @@ SLICE-365 配置发布记录与 release store（FR-014）
   signature, created_at, PK(tenant, release_id, version))`，按用户确认的迁移执行；
   `INSERT ... ON CONFLICT DO NOTHING` 后重读比较；读取同样校验租户与摘要。回滚是
   `DROP TABLE IF EXISTS adk_releases`。
-- `ReleaseStore` 端口从 `adk_agent.core` 导出。
+- `ReleaseStore` 端口从 `adk_agent.core` 导出；`ReleaseTenantError` 同时进入
+  `core/release.py` 的 `__all__`。
 - 契约：`docs/contracts/release.md` 记录字段、摘要、钉规则、存储、错误类型与
   `ReleaseStoreError`/`ReleaseIntegrityError` 的 CLI/HTTP 映射；
   `release.schema.json` 由 `scripts/export_contracts.py` 生成。
+- 导出确定性：CI（Linux/Python 3.13 + 锁定依赖）导入完整包时，nullable
+  `Literal["http", "stdio"]` 的 `enum` 被 pydantic 生成为 `["stdio", "http"]`，
+  本机 Windows/Python 3.14 则是 `["http", "stdio"]`；只导入 pydantic 或单独加载
+  `core` 包时又回到声明顺序，说明顺序依赖导入环境。`export_contracts.py` 现在对每个
+  `enum` 数组排序（JSON Schema 里枚举顺序无语义），14 个 schema 随之重新生成；
+  `test_contracts_export_sorted_enum_values` 固化该不变量。
 - ADR-0057 状态改为 Accepted；PROGRESS 记录 SLICE-365。
 
 四、门禁
@@ -84,7 +107,7 @@ SLICE-365 配置发布记录与 release store（FR-014）
     $ python scripts/check.py --fast
     [PASS] format / lint / types / layering / specs / test / secrets
     ALL PASS
-    test 步: 2953 passed, 114 skipped
+    test 步: 2954 passed, 114 skipped
 
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
     [PASS] format
@@ -98,4 +121,4 @@ SLICE-365 配置发布记录与 release store（FR-014）
     [PASS] secrets
     ALL PASS
 
-    test 步: 3051 passed, 16 skipped
+    test 步: 3052 passed, 16 skipped

@@ -164,8 +164,8 @@
         "transport": {
           "default": "stdio",
           "enum": [
-            "stdio",
-            "http"
+            "http",
+            "stdio"
           ],
           "title": "Transport",
           "type": "string"
@@ -227,9 +227,9 @@
         "provider": {
           "default": "litellm",
           "enum": [
+            "claude",
             "gemini",
             "litellm",
-            "claude",
             "vertex"
           ],
           "title": "Provider",

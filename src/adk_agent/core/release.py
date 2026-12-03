@@ -144,6 +144,7 @@ __all__ = [
     "ReleaseIntegrityError",
     "ReleaseStoreError",
     "ReleaseStoreUnavailable",
+    "ReleaseTenantError",
     "ToolPin",
     "canonical_digest",
     "release_digest",

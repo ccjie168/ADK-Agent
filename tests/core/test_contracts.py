@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -175,6 +176,23 @@ def test_contracts_in_sync():
     for name, text in export.render().items():
         on_disk = (ROOT / "docs" / "contracts" / name).read_text(encoding="utf-8")
         assert on_disk == text, f"{name} is out of sync; run scripts/export_contracts.py"
+
+
+def test_contracts_export_sorted_enum_values():
+    export = _load_export()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "enum":
+                    assert value == sorted(value), f"enum {value} is not sorted"
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    for text in export.render().values():
+        walk(json.loads(text))
 
 
 def test_manifest_rejects_unsafe_id():
