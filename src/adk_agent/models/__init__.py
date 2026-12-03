@@ -197,6 +197,12 @@ def effective_default_model() -> str:
     return f"{cfg.provider}:{cfg.name}"
 
 
+def normalize_model_spec(spec: str) -> str:
+    """Normalize a model spec without side effects (ADR-0057 §3)."""
+    cfg = _normalize(spec)
+    return f"{cfg.provider}:{cfg.name}"
+
+
 def _default_model_config() -> ModelConfig:
     if _default_model_override is not None:
         return _normalize(_default_model_override)
@@ -224,6 +230,7 @@ __all__ = [
     "disable_thinking",
     "effective_default_model",
     "is_valid_model_spec",
+    "normalize_model_spec",
     "resolve_model_config",
     "set_default_model",
     "set_provider_lookup",

@@ -460,7 +460,7 @@ peer 模式（ADR-0014，见 `a2a.md`）：
 - peer 模式与 `--auth-token-env`、`--allow-unauthenticated` 互斥，同时给出退出 2。
 - peer 模式下 principal、审计身份、动作映射与拒绝规则见 `a2a.md`；legacy 模式保持本节原有行为。
 
-## `adk-agent console [--agents FILE | --agent-ref TENANT/ID@VERSION] [--policy FILE] [--role ROLE] [--allow-mcp-stdio] [--mcp-allow-command COMMAND] [--registry DIR] [--tool-catalog FILE] [--oidc-config FILE] [--quota-config FILE] [--approval-dir DIR | --approval-db URL] [--sse-queue-size N] [--rate-limit N --rate-limit-window SECONDS] [--session-tenant-scope] [--session-rls] [--builder-keys FILE | $ADK_BUILDER_KEYS] [--compose-key FILE --compose-key-id ID --compose-builder-key FILE --compose-builder-key-id ID]`
+## `adk-agent console [--agents FILE | --agent-ref TENANT/ID@VERSION | --release-ref TENANT/RELEASE_ID@VERSION ...] [--releases-dir DIR | --release-db URL] [--policy FILE] [--role ROLE] [--allow-mcp-stdio] [--mcp-allow-command COMMAND] [--registry DIR] [--tool-catalog FILE] [--oidc-config FILE] [--quota-config FILE] [--approval-dir DIR | --approval-db URL] [--sse-queue-size N] [--rate-limit N --rate-limit-window SECONDS] [--session-tenant-scope] [--session-rls] [--builder-keys FILE | $ADK_BUILDER_KEYS] [--compose-key FILE --compose-key-id ID --compose-builder-key FILE --compose-builder-key-id ID]`
 
 启动私有控制台。
 
@@ -479,6 +479,20 @@ peer 模式（ADR-0014，见 `a2a.md`）：
 - `--rate-limit` 和 `--rate-limit-window` 启用入口限流，语义见下面的「入口限流」一节。不给 `--rate-limit` 时不限流。
 - 配置文件缺失或非法退出 1。
 - `--policy` 指向一个 `AccessPolicy` JSON 文件。给了才启用 RBAC 和 `/api/policy`。
+- `--release-ref TENANT/RELEASE_ID@VERSION` 按已签名配置发布记录启动（ADR-0057），
+  可重复，且与 `--agents`/`--agent-ref` 互斥；冲突退出 1 `release_invalid`。
+  v1 只支持静态 token/未鉴权控制台的租户 `local`，OIDC 控制台给 release ref 同样
+  退出 1 `release_invalid`。`--releases-dir`/`--release-db` 规则与 `releases` 命令
+  相同（显式 flag 优先于 `RELEASE_DATABASE_URL`）。启动时按 ADR-0057 §8 的顺序
+  校验摘要与签名、跨 release 一致性、agent/工件 digest、模型、策略与工具钉，
+  任一失败退出 1，不注册 agent：
+  `release_store_unavailable`/`release_not_found`/`release_invalid`/
+  `release_untrusted`/`release_model_conflict`/`release_policy_conflict`/
+  `release_duplicate_agent`/`release_mismatch`/`release_model_unavailable`/
+  `release_model_mismatch`/`release_policy_mismatch`/`release_tools_unavailable`/
+  `release_tools_mismatch`。
+  模型 store 在任何 agent 工件导入之前读取并 `set_default_model`。release 模式下的
+  策略/模型更新锁与按需加载限制见 `console.md`。未给 `--release-ref` 时行为不变。
 - `--compose-key` / `--compose-key-id` / `--compose-builder-key` / `--compose-builder-key-id` 启用页面一键发布（`POST /api/compose`，ADR-0043）。四个参数必须同时给出：只给一部分退出 2；全部缺失时该端点返回 404 `compose_not_configured`，模板列表与预览不受影响。两个 `--compose-*-key` 都只从文件读 Ed25519 私钥 PEM，不接受环境变量，且与审计签名密钥、凭据 KEK 分离；文件不可读或不是 Ed25519 私钥退出 1。`--compose-builder-key` 用于 `in_process` 工件的构建签名。
 - `--role` 可重复，设置控制台 principal 的角色。默认 `requester`（最低权限）；admin 能力必须显式 `--role admin` 或由 OIDC claim 映射。
 - `--allow-mcp-stdio` 默认关闭。只有它打开、并且 stdio 连接器的 `mcp_command` 出现在
