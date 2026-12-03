@@ -29,50 +29,63 @@ FR-014 要求 Agent、Prompt、Model、Tool、Policy 版本化并关联发布，
    `model`（见第 3 条）、`model_policy_digest`（只作展示）、`tools`（工具钉）、
    `connectors`（连接器钉）、`policy`（`AccessPolicy` 或 `null`）、`policy_digest`、
    `digest`、`signature`、`key_id`、`created_at`、`created_by`。
-   `digest` 与所有子摘要调用同一个 `canonical_digest(payload)`：规范 JSON
-   （`sort_keys=True`、`separators=(",", ":")`、`ensure_ascii=False`）的 sha256，
-   **返回裸小写十六进制**（不带 `sha256:` 前缀），与 `manifest_digest` 一致；需要
-   前缀的字段由写入方显式加。不做任何默认值剔除。`signature` 是 Ed25519 对
-   `digest` 的签名，复用 compose/工件的 `--key`/`--key-id` 与可信公钥存储
-   （`--artifact-keys`/`ADK_ARTIFACT_KEYS`）。独立 release 密钥与轮换留给后续 ADR。
+   - `digest` = `canonical_digest(payload)`，其中 `payload` 是记录去掉
+     `digest`、`signature`、`created_at`、`created_by` 后的字段。`canonical_digest`
+     是规范 JSON（`sort_keys=True`、`separators=(",", ":")`、`ensure_ascii=False`）
+     的 sha256，**返回裸小写十六进制**（不带 `sha256:` 前缀），与 `manifest_digest`
+     一致。`created_at`/`created_by` 是可变的审计元数据，不参与内容摘要，因此同内容
+     重发保持幂等。
+   - `signature` 是 Ed25519 对**裸十六进制 `digest` 字符串**的签名，复用
+     `registry/signing.py` 的 `sign_digest`/`verify_digest` 与 compose/工件的
+     `--key`/`--key-id`、可信公钥存储（`--artifact-keys`/`ADK_ARTIFACT_KEYS`）。
+     `key_id` 随记录存储。
+   - **任何按 release 加载或校验的路径，第一步都是验证 release 签名**：缺
+     `signature`/`key_id`、`key_id` 不在可信存储、或 `verify_digest` 失败一律
+     `release_untrusted`，不得继续比对或加载。独立 release 密钥与轮换留给后续 ADR。
 
-2. **工具钉只覆盖该 agent 被授予的工具，连接器钉覆盖这些工具引用的连接器。**
-   - 分辨率顺序与 `console.md` 一致：静态工具目录精确匹配优先，其次 HTTP/OpenAPI
-     连接器条目。仍未命中且 `tool_id` 含 `.` 时，取第一个 `.` 之前的部分作为连接器
-     id，若该连接器存在且 `kind="mcp"`，按 MCP 工具处理。**任何一条
-     `manifest.tool_grants` 无法解析，发布退出 1 `release_tools_unavailable`**，
-     不允许跳过。
-   - 工具钉字段：`tool_id`、`version`、`risk_level`、`data_classes`、`source`、
-     `entry_digest`、`config_digest`。静态/函数工具的 `entry_digest` 是完整
-     `ToolEntry` 的 `canonical_digest`，`config_digest` 为 `null`；连接器与 MCP
-     工具的 `config_digest` 是脱敏连接器投影的摘要，`entry_digest` 为 `null`
-     （连接器条目的 `description` 含地址，不能进摘要）。最多 200 项，`tool_id` 唯一。
-   - 连接器钉字段：`connector_id`、`transport`、`config_digest`。脱敏投影包含
+2. **工具钉只覆盖该 agent 被授予的工具，按 `ToolEntry.source` 分类。**
+   - 分辨率顺序：静态工具目录精确匹配优先，其次 HTTP/OpenAPI 连接器条目。静态目录
+     命中后仍按条目的 `source` 分类，而不是按来源目录。未命中且存在连接器存储时，
+     在所有连接器 id 中找**最长的** `connector_id + "."` 前缀（连接器 id 允许点）；
+     命中 MCP 连接器即按 MCP 工具处理。**任何一条 `manifest.tool_grants` 无法解析，
+     发布退出 1 `release_tools_unavailable`**，不跳过。
+   - 分类与摘要：
+     - `source="function"`：`entry_digest` 是完整 `ToolEntry` 的 `canonical_digest`，
+       `config_digest` 为 `null`。
+     - `source in {"openapi","connector","mcp"}`：必须解析到对应连接器，写
+       `config_digest`（脱敏连接器投影摘要），`entry_digest` 为 `null`。静态目录里的
+       `source="openapi"` 条目同样需要连接器来源；只有目录、没有连接器存储时，这类
+       授予工具按 `release_tools_unavailable` 失败。连接器条目的 `description` 含
+       `base_url`，因此不能进 `entry_digest`。
+   - MCP 工具钉的字段：`source="mcp"`、`version="1"`、`risk_level`/`data_classes`
+     取连接器声明（`risk_level` 用生效值，未声明时按 L2）、`entry_digest=null`、
+     `config_digest` 取连接器投影。MCP 服务器工具不逐个枚举（发布不启动子进程），
+     连接器钉覆盖其配置。
+   - 连接器钉：`connector_id`、`transport`、`config_digest`。脱敏投影包含
      `connector_id`、`kind`、`mcp_transport`、`mcp_command`、`mcp_args`、`methods`、
      `path_prefixes`、`data_classes`、`risk_level`、`delegation`、`timeout_seconds`、
      `max_response_bytes` 与 `operations` 的治理字段；**排除** `base_url`、
      `auth_ref`、`oauth`（含 `token_url` 与所有 client 引用）。地址迁移或凭据轮换
      不触发工具漂移；命令、操作、风险或分级变化会触发。
-   - MCP 工具在网关启动时才 `list_tools`，发布命令不启动子进程；MCP 工具钉只记录
-     被授予的 `tool_id` 与连接器钉，不枚举服务器工具。
    - **v1 限制：函数/静态工具的实现代码字节不在钉里。** `ToolEntry` 只有元数据，
      函数实现来自网关的 `--tools` 文件；改实现而不改目录元数据不会被 release 检测。
      这是明确的 v1 范围限制，代码级工具工件摘要留到后续 ADR。
 
-3. **模型钉记录实际默认模型，并在运行 agent 的路径上生效与比对。**
-   - `model` 形如 `{"default_model": "<provider>:<name>"}` 或 `null`。发布命令在
-     给了 `--model-config-dir`/`--model-config-db` 时读取该 store，否则用
-     `effective_default_model()`（环境或内置默认）；记录解析出的模型名。agent 在代码
-     里显式声明模型时无法从 manifest 判断，允许 `--no-model-pin` 写 `null`，并在
-     `releases show` 标注“未钉模型”。
-   - `serve`/`serve-many`/`serve-a2a` 新增 `--model-config-dir`/`--model-config-db`；
-     给了就读取 store 并调用 `set_default_model(stored)`，使运行时实际使用该默认
-     模型；没给就用 `effective_default_model()`。加载时比较
-     `effective_default_model()` 与钉，不同即 `release_model_mismatch`。
-   - 控制台配置了 model config store 时，**启动时也必须读取并调用
-     `set_default_model(stored)`**，不能只在 `GET /api/model-config` 里显示 store
-     值而让运行时继续用环境默认；`PUT /api/model-config` 仍写 store 并更新
-     override。这样发布、控制台与 `serve*` 的模型比对都落在同一个运行时值上。
+3. **模型钉记录实际默认模型，并在工件加载之前生效。**
+   - `model` 形如 `{"default_model": "<provider>:<name>"}` 或 `null`。发布时如果给了
+     `--model-config-dir`/`--model-config-db`，读取 store，对值执行
+     `set_default_model(stored)` 后记录 `effective_default_model()`（因此裸 LiteLLM
+     id 会被规范成 `litellm:<id>`）；没给 store 就记录
+     `effective_default_model()`。agent 在代码里显式声明模型时允许
+     `--no-model-pin` 写 `null`，并在 `releases show` 标注“未钉模型”。
+   - **顺序不变式：必须在任何 agent 工件导入、`--agents` 文件加载、sandbox 构建或
+     `run_console` 调用之前完成 store 读取与 `set_default_model`。** 发布的
+     `build_model()` 在工件导入/沙箱构建时执行，之后再设置 override 不会改变已经
+     构造的模型对象。`console` 与 `serve`/`serve-many`/`serve-a2a` 在 `cli.main()`
+     里把模型配置的读取与 override 提前到 agent 来源解析之前；控制台不再只在
+     `GET /api/model-config` 显示 store 值。
+   - `serve*` 新增 `--model-config-dir`/`--model-config-db`；控制台已有同名参数。
+     加载时比较 `effective_default_model()` 与钉，不同即 `release_model_mismatch`。
    - `model_policy_digest` 是 manifest 内 `model_policy` 的摘要，只作展示与审计；
      manifest digest 与工件签名才是策略权威。
 
@@ -82,8 +95,8 @@ FR-014 要求 Agent、Prompt、Model、Tool、Policy 版本化并关联发布，
      `policy_digest: null`。策略快照不含密钥。
    - 加载时：release 的策略非空，消费端必须配置 `--policy` 且 digest 相等，否则
      `release_policy_mismatch`；release 的策略为空，消费端不得配置 `--policy`，
-     否则同样 `release_policy_mismatch`。控制台也不例外：没有 `--policy` 时
-     RBAC 与 `PUT /api/policy` 都不存在，不能加载带策略的 release。
+     否则同样 `release_policy_mismatch`。控制台没有 `--policy` 时 RBAC 与
+     `PUT /api/policy` 都不存在，不能加载带策略的 release。
    - `console` 按 release 启动时，`PUT /api/policy` 只在新策略 digest 等于**所有**
      已钉 release 的 `policy_digest`（或全部为 null）时允许，否则 409
      `release_policy_locked`。锁定语义写进 `console.md`。
@@ -102,9 +115,10 @@ FR-014 要求 Agent、Prompt、Model、Tool、Policy 版本化并关联发布，
    后端 `--release-db URL`（env `RELEASE_DATABASE_URL`，表
    `adk_releases(tenant, release_id, version, definition jsonb, digest, signature,
    created_at, PRIMARY KEY (tenant, release_id, version))`）。文件写作用
-   `os.link`/`O_EXCL` 的 create-if-absent，不覆盖已有文件；已存在时读取并比较 digest，
-   相同幂等返回，不同以退出码 1 和 `release_conflict` 失败（CLI 不返回 HTTP 状态码）。
-   Postgres 用 `INSERT ... ON CONFLICT DO NOTHING` 后重读比较，语义相同。
+   `os.link`/`O_EXCL` 的 create-if-absent，不覆盖已有文件；已存在时读取并比较
+   **内容 `digest`**，相同幂等返回已有记录（保留第一次的 `created_at`），不同以退出
+   码 1 和 `release_conflict` 失败（CLI 不返回 HTTP 状态码）。Postgres 用
+   `INSERT ... ON CONFLICT DO NOTHING` 后重读比较，语义相同。
 
 7. **发布与校验入口是 `releases` 命令。**
    `adk-agent releases publish --tenant T --id ID --version V
@@ -119,35 +133,48 @@ FR-014 要求 Agent、Prompt、Model、Tool、Policy 版本化并关联发布，
    - `--agent-ref` 的租户段必须等于 `--tenant`，否则退出 1 `release_invalid`。
    - 必须解析到已发布 agent 记录；带工件时按 ADR-0044 验证工件签名与（`in_process`
      的）构建签名，缺信任键或验证失败都退出 1，不写记录。
+   - `--connectors-dir` 与 `--connector-url` 二选一；后者与既有 `CONNECTOR_URL`
+     使用同一连接器控制面契约，未显式给出时读 `CONNECTOR_URL`。
    - 至少提供一个工具来源；任何一条授予工具无法解析退出 1
      `release_tools_unavailable`。静态目录与连接器存储可以同时给出。
    - `--created-by` 缺省取 `$ADK_CREATED_BY`，再缺省为 `cli`。
    - `releases list --tenant T`、`show --tenant T --id ID --version V` 需要 store；
-     `verify --tenant T --id ID --version V` 还必须给出与 publish 相同的 agent、
-     策略、工具与模型来源，重新计算并逐项列出不匹配，任一不符合退出 1。
+     `verify --tenant T --id ID --version V` 还必须给出与 publish 相同的
+     `--registry`/`--registry-url`、`--artifact-keys`/`--builder-keys`、策略、
+     工具与模型来源，重新计算并逐项列出不匹配，任一不符合退出 1。
 
-8. **按 release 加载。** `--release-ref TENANT/RELEASE_ID@VERSION`（与 agent ref 同形，
-   租户在 ref 里），与 `--agents`/`--agent-ref` 以及命令既有的 agent 来源参数互斥；
-   `console` 与 `serve-many` 可重复，`serve` 与 `serve-a2a` 单个。所有按 release
-   加载的路径都先显式取得 agent 记录，并比较 `record.digest == agent_ref.digest` 与
-   `record.artifact.digest == agent_ref.artifact_digest`；缺失 `release_not_found`，
-   不同 `release_mismatch`。不依赖字符串 ref 加载器对 digest 的隐式处理。
+8. **按 release 加载，先验签再比对。** `--release-ref
+   TENANT/RELEASE_ID@VERSION`（与 agent ref 同形，租户在 ref 里），与 `--agents`/
+   `--agent-ref` 以及命令既有的 agent 来源参数互斥，冲突时退出 1 `release_invalid`；
+   `console` 与 `serve-many` 可重复，`serve` 与 `serve-a2a` 单个。校验顺序固定：
 
-   | 消费端 | Agent/工件 | 模型 | 工具/连接器 | 策略 |
-   | --- | --- | --- | --- | --- |
-   | `console` | 验签并比对 digest | 比对 `model` | 有钉就必须给出来源并比对，缺失 `release_tools_unavailable` | 非空即必须 `--policy` 且 digest 相等，否则 `release_policy_mismatch` |
-   | `serve` / `serve-many` / `serve-a2a` | 验签并比对 digest | 比对 `model` | 不加载工具，跳过（契约写明） | 非空即必须 `--policy`；为空则不得给 `--policy` |
-   | `releases verify` | 验签并比对 digest | 比对 `model` | 比对全部工具钉与连接器钉 | 比对 digest |
+   1. 取 release；缺失 `release_not_found`。
+   2. 验证 `ConfigRelease.signature`（第 1 条）；失败 `release_untrusted`。
+   3. 取 agent 记录并按 ADR-0044 验证工件信任；比较
+      `record.digest == agent_ref.digest` 与
+      `record.artifact.digest == agent_ref.artifact_digest`。缺失
+      `release_not_found`，不同 `release_mismatch`。
+   4. 按第 3 条比对模型；不同 `release_model_mismatch`。
+   5. 按第 4 条比对策略；不同 `release_policy_mismatch`。
+   6. 在适用表面上比对工具/连接器钉；不同 `release_tools_mismatch`，来源缺失
+      `release_tools_unavailable`。
+   7. 全部通过后才启动。
 
-   **`serve-tool-gateway` 在 v1 不加载 release。** 网关按每次请求的
-   `invocation.agent_ref` 解析 manifest 授权，并加载全局加租户的全部连接器，单条
-   release ref 无法约束实际服务的 agent；把 release 钉在网关上会造成“钉的是 A、
-   服务的是 B”的假安全。工具执行仍按 manifest 的 `tool_grants` 与网关策略判定；
-   工具钉漂移由控制台与 `releases verify` 拒绝。若以后要让网关按 release 过滤
-   连接器，需要单独 ADR。
+   | 消费端 | Release 签名 | Agent/工件 | 模型 | 工具/连接器 | 策略 |
+   | --- | --- | --- | --- | --- | --- |
+   | `console` | 必须 | 验签并比对 digest | 比对 `model` | 有钉就必须给出来源并比对，来源缺失 `release_tools_unavailable`，不同 `release_tools_mismatch` | 非空即必须 `--policy` 且 digest 相等，否则 `release_policy_mismatch` |
+   | `serve` / `serve-many` / `serve-a2a` | 必须 | 验签并比对 digest | 比对 `model` | 不加载工具，跳过（见下） | 非空即必须 `--policy`；为空则不得给 `--policy` |
+   | `releases verify` | 必须 | 验签并比对 digest | 比对 `model` | 比对全部工具钉与连接器钉，不同 `release_tools_mismatch`，缺来源 `release_tools_unavailable` | 比对 digest |
+
+   **`serve*` 不校验工具钉，是 v1 的已知边界。** 这些命令不加载工具目录/连接器
+   存储，单独部署 `serve*` 时工具漂移只能靠 `releases verify` 或控制台发现；控制台
+   与 `releases verify` 会拒绝漂移。**`serve-tool-gateway` 在 v1 不加载 release**：
+   网关按请求的 `invocation.agent_ref` 解析 manifest 授权并加载全局加租户的全部
+   连接器，单条 release ref 无法约束实际服务的 agent，假安全比不钉更糟。工具执行仍
+   按 manifest 的 `tool_grants` 与网关策略判定。
 
    `serve`/`serve-many`/`serve-a2a` 新增 `--policy FILE` 与模型配置参数；前者只用于
-   release 校验，不新增运行时授权来源（这些命令本来没有 RBAC）；后者按第 3 条生效。
+   release 校验，不新增运行时授权来源（这些命令本来没有 RBAC）。
 
 9. **固定错误码。** `release_not_found`、`release_invalid`、
    `release_untrusted`、`release_mismatch`（agent/工件）、`release_model_mismatch`、
@@ -174,7 +201,8 @@ FR-014 要求 Agent、Prompt、Model、Tool、Policy 版本化并关联发布，
 12. **v1 不做。** 不提供独立 prompt store 或编辑器；不做 release 渠道/灰度/
     canary；不新增 `serve-registry` 的 `/v1/releases` HTTP 接口（多副本用共享
     Postgres）；不做控制台 release 面板；不做发布时自动生成 release；不做触发器
-    release ref；不支持跨租户 release；不把 release 钉到 `serve-tool-gateway`。
+    release ref；不支持跨租户 release；不把 release 钉到 `serve-tool-gateway`；
+    不钉函数工具实现代码。
 
 ## 备选与否决
 
@@ -193,6 +221,9 @@ FR-014 要求 Agent、Prompt、Model、Tool、Policy 版本化并关联发布，
   换模型，正是 FR-014 要拒绝的漂移。
 - **把 release 钉到工具网关**：否决 v1。网关按请求的 agent_ref 解析授权、加载全部
   连接器，单条 release 无法约束实际服务的 agent；假安全比不钉更糟。
+- **给 `serve*` 也加载工具目录**：否决 v1。这些命令本来不拥有工具目录，为了比对
+  而引入第二份工具来源会把部署复杂度转移到运行时；工具钉由控制台与
+  `releases verify` 负责。
 
 ## 安全风险（需要用户确认）
 
@@ -205,7 +236,10 @@ FR-014 要求 Agent、Prompt、Model、Tool、Policy 版本化并关联发布，
 - 按 release 加载会在策略热替换后拒绝启动，并锁住 `PUT /api/policy`。这是有意的：
   运维必须先发布新 release 再切换。手册需要写明这条操作顺序。
 - 工具钉固定工具的治理元数据与连接器命令/操作形状，但不固定连接器地址或凭据值，
-  也不固定函数工具的实现代码；这三项由连接器审计、网关部署与后续工具工件摘要负责。
+  也不固定函数工具的实现代码；这些由连接器审计、网关部署与后续工具工件摘要负责。
+- `serve*` 不校验工具钉，工具网关也不加载 release；只部署这两类服务时，工具漂移
+  不会被它们拒绝，必须依赖 `releases verify` 或控制台。这是 v1 的明确边界，需要
+  在运维手册与确认本 ADR 时接受。
 - Postgres 后端会新增 `adk_releases` 表，只新增、不改也不删既有表。按硬规则，实现
   SLICE-365 真正建表前会单独向你确认迁移语句与回滚方式。
 
@@ -213,14 +247,13 @@ FR-014 要求 Agent、Prompt、Model、Tool、Policy 版本化并关联发布，
 
 - 新增一个 release store、一条 CLI 命令、若干启动参数与契约；agent 版本、工件
   签名与现有加载链不变。
-- 控制台与 `serve*` 启动时会用 model config store 的值设置运行时默认模型；此前
-  控制台只有 `PUT /api/model-config` 之后才生效，重启会回到环境默认。这是模型钉
-  能真正生效所必需的行为修正。
+- 控制台与 `serve*` 启动时会用 model config store 的值设置运行时默认模型，且必须
+  在工件加载之前完成；此前控制台只有 `PUT /api/model-config` 之后才生效，重启会
+  回到环境默认。这是模型钉能真正生效所必需的行为修正。
+- 策略与默认模型的变更会让 `console` 与 `serve*` 失败关闭；工具/连接器漂移由
+  `console` 与 `releases verify` 拒绝，`serve*` 不校验工具钉。
 - 管理员多了一步“发布 release”，换取可审计的配置关联与漂移拒绝。
-- 策略、默认模型与工具目录的日常变更需要跟随新的 release；旧 release 仍可读，但
-  加载会按设计失败关闭。
 - 未使用 release 的部署不受影响，但也不受 FR-014 保护；强制模式是后续切片。
-- 函数工具实现代码与工具网关的执行面不在 v1 钉内，这是明确的已知边界。
 
 ## 切片
 
@@ -229,7 +262,8 @@ FR-014 要求 Agent、Prompt、Model、Tool、Policy 版本化并关联发布，
 2. SLICE-366：`releases publish/list/show/verify` CLI、工具/连接器/策略/模型快照
    收集、签名、审计、冲突与幂等。
 3. SLICE-367：`--release-ref` 接入 `console`/`serve`/`serve-many`/`serve-a2a`，
-   `serve*` 的模型配置与 `--policy` 接线、控制台策略锁、校验矩阵与固定错误码。
+   release 签名校验、模型配置提前接线、`serve*` 的 `--policy`、控制台策略锁、
+   校验矩阵与固定错误码。
 4. SLICE-368：`--require-release` 强制模式、迁移手册与默认打开的评估。
 5. 后续（不在本 ADR 的 v1 交付）：控制台 release 列表/详情/发布面板，需单独确认。
 
