@@ -24,6 +24,7 @@ from adk_agent.core import (  # noqa: E402
     AuditEvent,
     AuditRecord,
     CanaryPolicy,
+    ConfigRelease,
     EvalReport,
     EvalSuiteSpec,
     Invocation,
@@ -64,12 +65,33 @@ SCHEMAS: dict[str, type[BaseModel]] = {
     "run_event.schema.json": RunEvent,
     "quota_config.schema.json": QuotaConfig,
     "oidc_config.schema.json": OidcConfig,
+    "release.schema.json": ConfigRelease,
 }
+
+
+def _canonicalize(node: object) -> object:
+    """Sort enum arrays so a schema does not depend on Pydantic's value ordering.
+
+    Pydantic emits ``Literal`` members in an environment-dependent order for
+    nullable unions, which made the exported file differ between the local
+    Python build and CI. Enum order carries no meaning in JSON Schema.
+    """
+    if isinstance(node, dict):
+        result: dict[str, object] = {}
+        for key, value in node.items():
+            if key == "enum" and isinstance(value, list):
+                result[key] = sorted(value)
+            else:
+                result[key] = _canonicalize(value)
+        return result
+    if isinstance(node, list):
+        return [_canonicalize(item) for item in node]
+    return node
 
 
 def render() -> dict[str, str]:
     return {
-        name: json.dumps(model.model_json_schema(), indent=2, sort_keys=True) + "\n"
+        name: json.dumps(_canonicalize(model.model_json_schema()), indent=2, sort_keys=True) + "\n"
         for name, model in SCHEMAS.items()
     }
 

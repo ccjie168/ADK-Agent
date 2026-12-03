@@ -7,6 +7,8 @@
 - 改接口先改模型，再重跑导出脚本，再改调用方。
 - `tests/core/test_contracts.py::test_contracts_in_sync` 会拒绝模型与 schema 不一致。
 - 每个 schema 文件对应 ADR-0002 列出的一个领域类型。
+- 导出脚本对 `enum` 数组排序，schema 不随 pydantic 的运行环境变化（nullable
+  `Literal` 的顺序在 CI 与本机会不同）。
 - 生产只认 `AgentRef` 的 digest，不认 latest。
 - 契约文件随版本提交，是审计和兼容性检查的锚点。
 - 每个 `.md` 契约（本 README 除外）末尾要有 `## 守护用例`，列出 `tests/...::test_*`；
@@ -19,6 +21,9 @@
 - `agent_ref.schema.json`：`AgentRef`，运行的版本锚点；`artifact_digest` 是可选的工作工件锚点。
 - `agent_artifact.schema.json`：`AgentArtifact`，ADR-0008 的工件元数据（摘要、大小、入口、签名）。
 - `agent_lifecycle.schema.json`：`AgentLifecycle`，ADR-0010 的版本生命周期状态。
+- `release.schema.json` / `release.md`：`ConfigRelease`，ADR-0057 的签名配置发布
+  记录；摘要排除 `digest`/`signature`/`created_at`/`created_by`，文件与 Postgres
+  release store 的幂等/冲突语义见 `release.md`。
 - `principal.schema.json`：`Principal`，每次调用的主体。
 - `invocation.schema.json`：`Invocation`，数据面的调用形状。
 - `audit_event.schema.json`：`AuditEvent`，追加审计事件。

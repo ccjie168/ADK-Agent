@@ -10,9 +10,9 @@
     },
     "kind": {
       "enum": [
+        "agent",
         "human",
-        "service",
-        "agent"
+        "service"
       ],
       "title": "Kind",
       "type": "string"

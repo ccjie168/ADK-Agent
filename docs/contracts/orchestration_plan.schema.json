@@ -287,10 +287,10 @@
     "strategy": {
       "default": "single",
       "enum": [
-        "single",
-        "sequential",
-        "routing",
         "fan_out",
+        "routing",
+        "sequential",
+        "single",
         "supervisor"
       ],
       "title": "Strategy",

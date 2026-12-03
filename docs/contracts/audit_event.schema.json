@@ -54,9 +54,9 @@
         },
         "kind": {
           "enum": [
+            "agent",
             "human",
-            "service",
-            "agent"
+            "service"
           ],
           "title": "Kind",
           "type": "string"
@@ -138,9 +138,9 @@
     "data_classes": {
       "items": {
         "enum": [
-          "public",
-          "internal",
           "confidential",
+          "internal",
+          "public",
           "restricted"
         ],
         "type": "string"
@@ -335,9 +335,9 @@
     },
     "status": {
       "enum": [
-        "ok",
+        "denied",
         "error",
-        "denied"
+        "ok"
       ],
       "title": "Status",
       "type": "string"

@@ -59,6 +59,7 @@ from .peers import FilePeerStore
 from .peers_postgres import PostgresPeerStore
 from .postgres import PostgresAgentRegistry, RegistryStoreUnavailable
 from .refs import RefError, load_registry_agents, parse_agent_ref
+from .releases import FileReleaseStore, PostgresReleaseStore
 from .remote_agents import FileRemoteAgentStore, fetch_agent_card
 from .remote_agents_postgres import PostgresRemoteAgentStore
 from .reports import EvalReportConflict, FileEvalReportStore
@@ -99,6 +100,7 @@ __all__ = [
     "FileAgentLifecycleStore",
     "FileConnectorRequestStore",
     "FileConnectorStore",
+    "FileReleaseStore",
     "FileScenarioStore",
     "ScenarioConflict",
     "ScenarioStoreError",
@@ -130,6 +132,7 @@ __all__ = [
     "PostgresAgentRegistry",
     "PostgresConnectorRequestStore",
     "PostgresConnectorStore",
+    "PostgresReleaseStore",
     "PostgresCredentialStore",
     "PostgresConceptSchemeStore",
     "PostgresEvalReportStore",

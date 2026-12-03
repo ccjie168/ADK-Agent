@@ -111,9 +111,9 @@
         },
         "role": {
           "enum": [
+            "assistant",
             "system",
-            "user",
-            "assistant"
+            "user"
           ],
           "title": "Role",
           "type": "string"
@@ -156,9 +156,9 @@
         "allowed_data_classes": {
           "items": {
             "enum": [
-              "public",
-              "internal",
               "confidential",
+              "internal",
+              "public",
               "restricted"
             ],
             "type": "string"
@@ -311,9 +311,9 @@
         },
         "kind": {
           "enum": [
+            "agent",
             "human",
-            "service",
-            "agent"
+            "service"
           ],
           "title": "Kind",
           "type": "string"

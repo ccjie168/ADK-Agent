@@ -21,8 +21,8 @@
         "match": {
           "default": "contains",
           "enum": [
-            "exact",
-            "contains"
+            "contains",
+            "exact"
           ],
           "title": "Match",
           "type": "string"
