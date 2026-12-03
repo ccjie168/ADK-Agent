@@ -600,3 +600,53 @@ def test_console_release_emits_a_load_audit(monkeypatch, tmp_path):
     assert len(loaded) == 1
     assert loaded[0]["target"] == "local/rel@1"
     assert loaded[0]["status"] == "ok"
+
+
+def test_console_require_release_needs_a_ref(monkeypatch, tmp_path, capsys):
+    setup = _signed_agent(tmp_path, _manifest())
+    _write_release(tmp_path, setup)
+    args = _console_args(tmp_path, setup)
+    index = args.index("--release-ref")
+    del args[index : index + 2]
+    args.append("--require-release")
+
+    _run_error(monkeypatch, args, "release_invalid")
+
+    assert "release_invalid" in capsys.readouterr().err
+
+
+def test_console_require_release_rejects_other_sources(monkeypatch, tmp_path, capsys):
+    setup = _signed_agent(tmp_path, _manifest())
+    _write_release(tmp_path, setup)
+    args = _console_args(tmp_path, setup) + ["--require-release", "--agents", "whatever.py"]
+
+    _run_error(monkeypatch, args, "release_invalid")
+
+    assert "release_invalid" in capsys.readouterr().err
+
+    oidc = _console_args(tmp_path, setup) + ["--require-release", "--oidc-config", "oidc.json"]
+    _run_error(monkeypatch, oidc, "release_invalid")
+    assert "release_invalid" in capsys.readouterr().err
+
+
+def test_console_require_release_starts_from_a_release(monkeypatch, tmp_path):
+    setup = _signed_agent(tmp_path, _manifest())
+    _write_release(tmp_path, setup)
+
+    captured = _run_startup(monkeypatch, _console_args(tmp_path, setup) + ["--require-release"])
+
+    assert captured["release"] is not None
+    assert ("local", "billing", "1.0.0") in captured["release"].pinned
+
+
+def test_release_migration_guide():
+    guide = Path(__file__).resolve().parents[1] / "docs" / "guides" / "release-migration.md"
+    text = guide.read_text(encoding="utf-8")
+    for needle in (
+        "releases publish",
+        "releases verify",
+        "--release-ref",
+        "--require-release",
+        "回滚",
+    ):
+        assert needle in text
