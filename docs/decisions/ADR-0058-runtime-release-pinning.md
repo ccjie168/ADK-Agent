@@ -37,9 +37,12 @@ v1 的范围与校验顺序，不改变 ADR-0057 已交付的控制台行为。
 - 必须同时给 `--agent-ref`，且它的 tenant/id/version 与
   `release.agent_ref` 完全一致；`digest`/`artifact_digest` 由 release 记录提供，
   启动时比较。`--agent` 文件与 `--release-ref` 互斥（退出 1 `release_invalid`）。
+- 租户规则：release 的 tenant 必须等于 `--agent-ref` 的租户段。运行时服务只
+  服务显式给出的一个 agent，不需要控制台 v1 的 `local` 限制（那条限制来自控制台
+  的单租户 RBAC 面）；多租户 OIDC `serve` 也只用同一条进程级 release。
 - 启动顺序：
-  1. 读 release store，校验租户（v1 仍要求 `local`）、重算 `release_digest`、用
-     `--artifact-keys` 按 `key_id` 验签；失败
+  1. 读 release store，校验租户段与 `--agent-ref` 一致、重算 `release_digest`、
+     用 `--artifact-keys` 按 `key_id` 验签；失败
      `release_store_unavailable`/`release_not_found`/`release_invalid`/
      `release_untrusted`。
   2. 模型 store（若给出）读取并 `set_default_model`，比较
@@ -71,6 +74,10 @@ v1 的范围与校验顺序，不改变 ADR-0057 已交付的控制台行为。
 - `serve-tool-gateway` 的工具面来自 `--tools`/连接器/MCP/插件，单条 agent release
   不能约束它；把 release 的工具钉当作网关校验会制造假安全。网关的 release 钉需要
   单独定义“网关级 release 集合”，另开 ADR。
+- `serve-model-gateway`、`serve-registry`、`serve-audit` 同样不接受 release 参数：
+  前两者分别按请求/注册表解析模型策略与提供工件，不加载 agent；`serve-audit` 是
+  审计查询面。它们与 `serve-many`/`serve-triggers`/`serve-tool-gateway` 一样在
+  v1 明确拒绝 `--release-ref` 并用 `release_invalid` 说明。
 
 ### 3. 明确不钉的边界
 
