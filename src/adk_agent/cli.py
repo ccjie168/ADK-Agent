@@ -1681,10 +1681,10 @@ async def _release_effective_model(args: argparse.Namespace) -> str:
     if store is None:
         return effective_default_model()
     try:
-        stored = await store.get()
-    except ModelConfigStoreUnavailable as exc:
-        raise ReleaseCommandError("release_model_unavailable", str(exc)) from exc
-    try:
+        try:
+            stored = await store.get()
+        except ModelConfigStoreUnavailable as exc:
+            raise ReleaseCommandError("release_model_unavailable", str(exc)) from exc
         if stored:
             set_default_model(stored)
         return effective_default_model()
@@ -1801,7 +1801,11 @@ async def _release_agent(args: argparse.Namespace, registry: Any) -> Any:
 
 
 async def _release_collect(
-    args: argparse.Namespace, agent: Any, *, policy_missing_code: str = "release_invalid"
+    args: argparse.Namespace,
+    agent: Any,
+    *,
+    policy_missing_code: str = "release_invalid",
+    pin_failure_code: str = "release_tools_unavailable",
 ) -> tuple[Any, Any, Any, Any]:
     """Collect policy, model and tool/connector pins for publish and verify."""
     from .releases import derive_pins, policy_snapshot
@@ -1829,12 +1833,17 @@ async def _release_collect(
         closer = getattr(connector_store, "aclose", None)
         if closer is not None:
             await closer()
-    tools, connector_pins = derive_pins(
-        tenant=args.tenant,
-        grants=agent.manifest.tool_grants,
-        entries=entries,
-        connectors=connectors,
-    )
+    try:
+        tools, connector_pins = derive_pins(
+            tenant=args.tenant,
+            grants=agent.manifest.tool_grants,
+            entries=entries,
+            connectors=connectors,
+        )
+    except ReleaseCommandError as exc:
+        if exc.code == "release_tools_unavailable":
+            raise ReleaseCommandError(pin_failure_code, str(exc)) from exc
+        raise
     return policy, policy_digest, tools, connector_pins
 
 
@@ -1849,9 +1858,10 @@ async def _release_publish(args: argparse.Namespace) -> None:
 
     if not args.key or not args.key_id:
         raise ReleaseCommandError("release_invalid", "--key and --key-id are required")
-    store = _release_store_from_args(args)
     registry = _agent_registry(args)
+    store = None
     try:
+        store = _release_store_from_args(args)
         agent = await _release_agent(args, registry)
         policy, policy_digest, tools, connectors = await _release_collect(args, agent)
         model = await _release_model_pin(args)
@@ -1988,14 +1998,16 @@ async def _release_verify(args: argparse.Namespace) -> None:
                     "release_invalid", "--agent-ref does not match the release"
                 )
             sources = bool(args.tool_catalog or args.connectors_dir or args.registry_url)
-            try:
-                policy, _, tools, connectors = await _release_collect(
-                    args, agent, policy_missing_code="release_policy_mismatch"
+            if not sources and (record.tools or record.connectors):
+                raise ReleaseCommandError(
+                    "release_tools_unavailable", "tool/connector sources are required"
                 )
-            except ReleaseCommandError as exc:
-                if exc.code == "release_tools_unavailable" and sources:
-                    raise ReleaseCommandError("release_tools_mismatch", str(exc)) from exc
-                raise
+            policy, _, tools, connectors = await _release_collect(
+                args,
+                agent,
+                policy_missing_code="release_policy_mismatch",
+                pin_failure_code="release_tools_mismatch",
+            )
             model_value = await _release_effective_model(args) if record.model is not None else None
             if agent.artifact is None:
                 raise ReleaseCommandError("release_invalid", "agent version has no artifact")

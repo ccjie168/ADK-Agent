@@ -18,10 +18,10 @@ worktree 里放入新增用例后，收集阶段即失败：
     ERROR tests/test_releases_cli.py
     1 error in 4.26s
 
-实现后新增 29 条用例全部转绿：
+实现后新增 32 条用例全部转绿：
 
     $ python -m pytest tests/test_releases_cli.py -q
-    29 passed in 5.24s
+    32 passed in 5.85s
 
 二、用例
 
@@ -68,6 +68,12 @@ worktree 里放入新增用例后，收集阶段即失败：
   `release_untrusted`
 - `test_releases_verify_requires_a_policy_choice`：verify 未给策略 flag ->
   `release_policy_mismatch`
+- `test_releases_verify_rejects_a_tampered_record`：verify 读取被篡改记录 ->
+  `release_untrusted`
+- `test_releases_verify_rejects_a_bad_tool_catalog`：verify 的目录文件不可解析 ->
+  `release_tools_unavailable`（不是 mismatch）
+- `test_releases_verify_audits_success_once`：成功 verify 恰好写一条
+  `release.verify`、`status="ok"`
 - `test_releases_verify_audits_a_failure`：verify 漂移时写 `release.verify`
   `status="error"` 与 `error_code`
 - `test_derive_pins_respects_tenant_visibility_and_enabled`：静态条目租户可见性、
@@ -115,12 +121,19 @@ worktree 里放入新增用例后，收集阶段即失败：
 `test_releases_verify_audits_a_failure`、
 `test_derive_pins_respects_tenant_visibility_and_enabled` 等用例。
 
+第二轮（delta）验证又指出：模型 store 在 `get` 失败时未关闭；verify 的
+“来源不可读”被统一重映射成 `release_tools_mismatch`，而契约要求目录/连接器读取
+失败仍是 `release_tools_unavailable`；还缺 verify 侧篡改、坏目录与成功审计的
+用例。已修正：模型 store 的 `get` 移入 `try/finally`；`_release_collect` 只对
+`derive_pins` 的解析失败改码（verify 用 `release_tools_mismatch`），来源缺失或
+不可读保持 `release_tools_unavailable`；补三条 verify 用例。
+
 五、门禁
 
     $ python scripts/check.py --fast
     [PASS] format / lint / types / layering / specs / test / secrets
     ALL PASS
-    test 步: 2983 passed, 114 skipped
+    test 步: 2986 passed, 114 skipped
 
     $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
     [PASS] format
@@ -134,4 +147,4 @@ worktree 里放入新增用例后，收集阶段即失败：
     [PASS] secrets
     ALL PASS
 
-    test 步: 3081 passed, 16 skipped
+    test 步: 3084 passed, 16 skipped

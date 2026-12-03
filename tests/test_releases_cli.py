@@ -720,6 +720,49 @@ def test_derive_pins_respects_tenant_visibility_and_enabled():
         )
 
 
+def test_releases_verify_rejects_a_tampered_record(tmp_path, capsys):
+    setup = _publish_agent(tmp_path, _manifest())
+    publish = _base_args(tmp_path, setup)
+    cli.main(publish)
+    capsys.readouterr()
+    path = tmp_path / "releases" / "acme" / "billing-release" / "1.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["key_id"] = "mallory"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    _run_error(_without_signature(publish), "release_untrusted")
+    assert "release_untrusted" in capsys.readouterr().err
+
+
+def test_releases_verify_rejects_a_bad_tool_catalog(tmp_path, capsys):
+    setup = _publish_agent(tmp_path, _manifest())
+    cli.main(_base_args(tmp_path, setup))
+    capsys.readouterr()
+    catalog = tmp_path / "tools.json"
+    catalog.write_text("{not json", encoding="utf-8")
+
+    _run_error(
+        _without_signature(_base_args(tmp_path, setup)) + ["--tool-catalog", str(catalog)],
+        "release_tools_unavailable",
+    )
+    assert "release_tools_unavailable" in capsys.readouterr().err
+
+
+def test_releases_verify_audits_success_once(tmp_path, capsys):
+    setup = _publish_agent(tmp_path, _manifest())
+    publish = _base_args(tmp_path, setup)
+    cli.main(publish)
+    capsys.readouterr()
+    audit = tmp_path / "audit.jsonl"
+
+    cli.main(_without_signature(publish) + ["--audit-file", str(audit)])
+
+    events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+    verified = [event for event in events if event["action"] == "release.verify"]
+    assert len(verified) == 1
+    assert verified[0]["status"] == "ok"
+
+
 def test_releases_publish_audits(tmp_path):
     setup = _publish_agent(tmp_path, _manifest())
     audit = tmp_path / "audit.jsonl"

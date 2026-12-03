@@ -120,9 +120,10 @@ CLI/控制台读取时先捕获 `ReleaseTenantError` 映射为 `release_invalid`
 `ReleaseIntegrityError` 映射为 `release_untrusted`；都不回显策略内容。
 
 `releases` 命令（`cli.md`）另用固定码：`release_not_found`（agent 或记录不存在）、
-`release_tools_unavailable`（工具/连接器来源缺失、未启用或授予无法解析）、
-`release_tools_mismatch`/`release_policy_mismatch`/`release_model_mismatch`
-（`verify` 漂移），全部退出 1。
+`release_tools_unavailable`（publish 时工具/连接器来源缺失、授予无法解析，或
+来源本身不可读）、`release_tools_mismatch`/`release_policy_mismatch`/
+`release_model_mismatch`（`verify` 漂移；verify 中已钉连接器被停用或删除、授予
+无法解析也归为 `release_tools_mismatch`），全部退出 1。
 
 ## 守护用例
 
