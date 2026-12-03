@@ -52,8 +52,8 @@ SLICE-369 单 agent 运行时按 release 启动（ADR-0058）
   `release_mismatch`
 - `test_serve_release_rejects_artifact_digest_drift`：工件摘要漂移 ->
   `release_mismatch`
-- `test_serve_release_rejects_tampered_release`：`key_id` 被篡改 ->
-  `release_untrusted`
+- `test_serve_release_rejects_tampered_release`：`signature` 被篡改 ->
+  `release_untrusted`（真正走到验签分支）
 - `test_serve_release_emits_load_audit`：成功写 `release.load` `status=ok`
 - `test_serve_release_emits_error_audit_after_load`：记录读入后失败写
   `status=error` 与 `error_code=release_not_found`
