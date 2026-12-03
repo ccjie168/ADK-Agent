@@ -1,0 +1,105 @@
+SLICE-366 releases 发布与校验 CLI（FR-014）
+
+日期: 2026-12-03
+范围: `docs/contracts/cli.md`、`docs/contracts/release.md`、
+      `docs/specs/SLICE-366-releases-cli.md`、`src/adk_agent/releases.py`、
+      `src/adk_agent/cli.py`、`src/adk_agent/registry/trust.py`、
+      `tests/test_releases_cli.py`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `adk_agent.releases` 不存在、`releases` 子命令未注册。在 `0be32c1` 的临时
+worktree 里放入新增用例后，收集阶段即失败：
+
+    $ PYTHONPATH=<worktree>/src python -m pytest tests/test_releases_cli.py -q
+    tests/test_releases_cli.py:20: in <module>
+        from adk_agent.releases import sanitized_connector_projection
+    E   ModuleNotFoundError: No module named 'adk_agent.releases'
+    ERROR tests/test_releases_cli.py
+    1 error in 4.26s
+
+实现后新增 21 条用例全部转绿：
+
+    $ python -m pytest tests/test_releases_cli.py -q
+    21 passed in 4.66s
+
+二、用例
+
+- `test_releases_publish_writes_signed_record`：发布写出摘要与签名正确的记录，
+  `policy`/`model` 为空，`created_by`/`key_id` 正确
+- `test_releases_publish_rejects_tenant_mismatch`：`--agent-ref` 租户不符 ->
+  `release_invalid`
+- `test_releases_publish_requires_a_store`：无 store -> `release_store_unavailable`
+- `test_releases_publish_missing_agent`：agent 不存在 -> `release_not_found`
+- `test_releases_publish_requires_artifact`：无工件 -> `release_invalid`
+- `test_releases_publish_rejects_untrusted_artifact`：信任键不匹配 ->
+  `release_untrusted`，不写记录
+- `test_releases_publish_requires_resolvable_tools`：授予无法解析 ->
+  `release_tools_unavailable`
+- `test_releases_publish_rejects_incompatible_tool_source`：静态条目 source 与
+  连接器 kind 不兼容 -> `release_tools_unavailable`，不回落到前缀匹配
+- `test_releases_publish_is_idempotent`/`test_releases_publish_conflicts`：同内容
+  幂等、不同内容 `release_conflict`
+- `test_releases_publish_pins_tools_and_connectors`：函数钉用 `entry_digest`，
+  连接器钉用 `config_digest`，连接器钉只含被解析的连接器
+- `test_releases_publish_pins_mcp_tools`：MCP 工具的 `source="mcp"`、风险缺省
+  L2、按最长 `connector_id + "."` 前缀匹配
+- `test_releases_publish_pins_default_model`：模型 store 的裸 id 规范成
+  `litellm:<id>`；与 `--no-model-pin` 互斥
+- `test_releases_publish_requires_policy_choice`：`--policy`/`--no-policy`
+  必须恰好给一个
+- `test_releases_list_and_show`/`test_releases_show_missing`：list 输出 JSON 数组、
+  show 输出单条、缺失 `release_not_found`
+- `test_releases_verify_reports_drift`：无漂移退出 0；连接器风险变化后
+  `release_tools_mismatch`
+- `test_releases_verify_requires_policy_flag`：有策略的 release 未给 `--policy`
+  -> `release_policy_mismatch`
+- `test_releases_verify_rejects_an_untrusted_signature`：信任文件缺 release
+  `key_id` -> `release_untrusted`
+- `test_releases_publish_audits`：写 `release.publish`，`target` 与 `args_hash` 正确
+- `test_connector_projection_excludes_secrets_and_address`：投影对 `base_url`、
+  `auth_ref` 变化不敏感，对风险变化敏感，输出不含地址与 `secret://`
+
+三、实现要点
+
+- `cli.py` 新增 `releases publish|list|show|verify` 与 `_run_releases`；错误统一
+  以固定码写 stderr 并退出 1（解析错误仍由 argparse 退出 2）。`--releases-dir`
+  与 `--release-db` 互斥，显式 flag 优先于 `RELEASE_DATABASE_URL`。
+- `releases.py`：`sanitized_connector_projection` 按 ADR-0057 §2 排除
+  `base_url`/`auth_ref`/`oauth`；`derive_pins` 解析 `manifest.tool_grants`
+  （静态目录按租户可见性、连接器只取 `enabled`、普通/操作连接器精确匹配、
+  MCP 最长前缀），无法解析即 `release_tools_unavailable`。
+- 发布按 ADR-0044 先验证工件发布签名与 `in_process` 构建签名，再校验工件字节中的
+  manifest 与注册表记录一致；缺信任键或工件 store 一律 `release_untrusted`。
+  工件字节来源是 `--artifact-dir` 或 `ARTIFACT_URL`（ADR 的 flag 列表漏了这一项，
+  契约已补）。
+- 记录用 `release_digest` 计算摘要，`--key`/`--key-id` 对裸十六进制摘要做 Ed25519
+  签名；写 store 的冲突/完整性/租户错误分别映射
+  `release_conflict`/`release_untrusted`/`release_invalid`。
+- `releases verify` 用 `--artifact-keys` 同时验证 release 签名（`key_id` 必须在
+  该文件里）；重算摘要、重取 agent/工件、重收集模型/策略/工具来源并逐项比对，
+  输出固定码并退出 1。`TrustStore.verify_signature` 是为此新增的公共方法。
+- 审计：`release.publish` 与 `release.verify`，`target` 为
+  `<tenant>/<release_id>@<version>`，`args_hash` 覆盖整份记录；不记策略内容或密钥。
+- `list`/`show` 只读 store；Postgres store 在命令结束时 `aclose`。
+
+四、门禁
+
+    $ python scripts/check.py --fast
+    [PASS] format / lint / types / layering / specs / test / secrets
+    ALL PASS
+    test 步: 2975 passed, 114 skipped
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 3073 passed, 16 skipped
