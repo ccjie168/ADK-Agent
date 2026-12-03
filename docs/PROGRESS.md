@@ -1278,20 +1278,20 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     `--mcp-allow-command` 双重放行，表单固定 L3 并要求显式确认；只登记不执行，工具
     仍在工具网关启动时发现。实现由 SLICE-363 交付；批准路径同样执行白名单检查。
 21. ADR-0057（配置版本与关联发布，FR-014）2026-12-03 提出 Proposed
-    （`docs/decisions/ADR-0057-config-release.md`）：新增签名 `ConfigRelease` 记录，
-    加载时**先重算内容摘要再验 release 签名**，然后比对 agent 工件、默认模型、
-    按 `ToolEntry.source` 分类的工具钉（连接器查找先精确 id、再最长点号前缀，只看
-    release 租户且只接受启用连接器；连接器/MCP 用含 `enabled` 的脱敏
-    `config_digest`）、连接器钉与策略快照；文件/Postgres release store 用
-    create-if-absent；`releases publish/list/show/verify`；`--release-ref
-    TENANT/ID@VERSION` 按消费端校验矩阵加载，控制台锁住 `PUT /api/policy` 与
-    `PUT /api/model-config`；模型配置的 store 读取与 `set_default_model` 必须在
-    工件与沙箱构建之前完成，`serve*` 新增模型参数、release store 参数与
-    `--policy`（只校验）；同一进程多个 release 必须共享模型与策略钉。v1 明确是
-    opt-in，未用 release 的部署不受 FR-014 保护，后续 SLICE-368 提供
-    `--require-release` 与迁移手册；v1 不钉工具网关执行面与函数实现代码，`serve*`
-    不校验工具钉，不单独建模 prompt，不做 HTTP `/v1/releases` 与控制台面板。等待
-    用户确认后才能进入实现。
+    （`docs/decisions/ADR-0057-config-release.md`）：v1 只覆盖控制台治理面。新增签名
+    `ConfigRelease` 记录，加载时先重算内容摘要再验签，然后比对 agent 工件、默认
+    模型、工具钉（按连接器实际暴露面解析：普通连接器只暴露 connector id、有
+    operations 的暴露操作 id、MCP 暴露 `<connector>.<tool>`，不可解析即
+    `release_tools_unavailable`）、含 `enabled` 的脱敏连接器钉与策略快照；文件/
+    Postgres release store 用 create-if-absent；`releases publish/list/show/verify`
+    CLI 带审计；`console --release-ref TENANT/ID@VERSION` 按固定顺序校验，模型
+    store 在工件加载前生效，锁住 `PUT /api/policy` 与 `PUT /api/model-config`，
+    并限制按需加载只能加载已钉 agent（`release_pinned`）。同一控制台多个 release
+    必须共享模型与策略钉。v1 明确是 opt-in，未用 release 的控制台以及 `serve*`/
+    工具网关不受 FR-014 保护，运行时钉留后续 ADR；后续 SLICE-368 提供控制台
+    `--require-release` 与迁移手册。v1 不钉函数实现代码、模型提供方记录，不单独
+    建模 prompt，不做 HTTP `/v1/releases` 与控制台面板。等待用户确认后才能进入
+    实现。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
