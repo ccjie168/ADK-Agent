@@ -35,6 +35,11 @@ v1 只覆盖**控制台**这一治理面：控制台是同时持有 agent 注册
 v1 的 FR-014 Go 判定以“控制台按 release 启动时拒绝未签名或漂移的配置”为准；运行时
 服务的钉是后续切片。这一点需要用户在确认本 ADR 时一并接受。
 
+v1 只支持**单租户控制台**：静态 token 或 `--allow-unauthenticated` 模式，租户固定
+`local`。OIDC 控制台的租户来自每个请求的 token，而模型 store 是进程级配置，无法为
+一个进程钉一个默认模型；OIDC 控制台给 `--release-ref` 时退出 1 `release_invalid`。
+多租户 release 留到后续 ADR。
+
 ## 决定
 
 1. **新增一条签名的 `ConfigRelease` 记录。** 字段：`tenant`、`release_id`、
@@ -50,7 +55,7 @@ v1 的 FR-014 Go 判定以“控制台按 release 启动时拒绝未签名或漂
    - `signature` 是 Ed25519 对**裸十六进制 `digest` 字符串**的签名，复用
      `registry/signing.py` 的 `sign_digest`/`verify_digest`、compose/工件的
      `--key`/`--key-id` 与可信公钥存储（`--artifact-keys`/`ADK_ARTIFACT_KEYS`）。
-   - **加载第一步是重算内容摘要再验签**：1) 用当前字段重算
+   - **拿到记录后的第一步是重算内容摘要再验签**：1) 用当前字段重算
      `canonical_digest(payload)` 并等于 `record.digest`；2) 用可信公钥验证
      `signature` 对 `record.digest` 的签名。重算不等、缺 `signature`/`key_id`、
      `key_id` 不在可信存储或 `verify_digest` 失败，一律 `release_untrusted`，不得
@@ -58,7 +63,9 @@ v1 的 FR-014 Go 判定以“控制台按 release 启动时拒绝未签名或漂
 
 2. **工具钉只覆盖该 agent 被授予的工具，按实际暴露面解析。**
    - 分辨率顺序与暴露面：
-     - 静态工具目录精确匹配 `tool_id`；`source="function"` 直接成钉。
+     - 静态工具目录精确匹配 `tool_id`，且只匹配 `tenant is None or
+       tenant == release_tenant` 的条目（与控制台 `/api/tools` 一致）；
+       `source="function"` 直接成钉。
      - 连接器查找只看 `store.list(release_tenant)`（全局 + 该租户），不看其他租户；
        只接受 `enabled=True` 且配置可解析的连接器。
      - 普通 HTTP/OpenAPI 连接器（没有 `operations`）只暴露 `connector_id` 本身；
@@ -67,7 +74,8 @@ v1 的 FR-014 Go 判定以“控制台按 release 启动时拒绝未签名或漂
      - 静态目录命中 `source in {"openapi","connector","mcp"}` 时，必须解析到对应
        连接器，并验证该连接器确实暴露这个 `tool_id`；静态条目的 `source` 必须与连接器
        `kind` 兼容（`openapi` 对 `openapi`/`http`，`connector` 对非 MCP，`mcp` 对
-       MCP）。不兼容按未解析处理。
+       MCP）。不兼容直接按 `release_tools_unavailable` 失败，不回落到连接器前缀
+       匹配。
      - 未命中静态目录时：先对普通/有操作连接器做精确 `tool_id` 匹配；再对 MCP 连接器
        做**最长** `connector_id + "."` 前缀匹配（连接器 id 允许点）。精确匹配只用于
        连接器实际暴露的 `tool_id`，不能把 `sap` 连接器匹配成 `sap.query`。
@@ -93,7 +101,9 @@ v1 的 FR-014 Go 判定以“控制台按 release 启动时拒绝未签名或漂
      canonical_digest(manifest.model_policy.model_dump(mode="json"))`；
      `policy_digest = canonical_digest(policy.model_dump(mode="json"))`。
    - **v1 限制：函数/静态工具的实现代码字节不在钉里。** `ToolEntry` 只有元数据，
-     改实现而不改目录元数据不会被检测；代码级工具工件摘要留到后续 ADR。
+     改实现而不改目录元数据不会被检测；代码级工具工件摘要留到后续 ADR。静态目录对
+     连接器工具的覆盖字段（`requires_approval`/`input_schema` 等）也不在钉里，
+     连接器投影只反映连接器声明。
 
 3. **模型钉记录实际默认模型，并在 release 启动时先于工件加载生效。**
    - `model` 形如 `{"default_model": "<provider>:<name>"}` 或 `null`。发布时给了
@@ -179,32 +189,40 @@ v1 的 FR-014 Go 判定以“控制台按 release 启动时拒绝未签名或漂
    互斥，冲突时退出 1 `release_invalid`；可重复。`--releases-dir`/`--release-db`
    规则与发布相同。校验顺序固定：
 
-   1. 用 ref 的租户从 store 取 release，并校验 `record.tenant == ref.tenant`；
-      ref 的租户还必须等于控制台启动 principal 的租户（OIDC 多租户控制台不支持
-      release 钉）；读取失败 `release_store_unavailable`，缺失 `release_not_found`，
-      租户不符 `release_invalid`。
-   2. 重算 `canonical_digest(payload)` 并要求等于 `record.digest`，再验证
-      `signature`；任一失败 `release_untrusted`。
-   3. 取 agent 记录并按 ADR-0044 验证工件信任；比较
-      `record.digest == agent_ref.digest` 与
-      `record.artifact.digest == agent_ref.artifact_digest`。缺失
+   1. 用 ref 的租户从 store 取 release（v1 固定 `local`），校验
+      `record.tenant == ref.tenant`；未配置 store（flag 与环境变量都缺）或记录
+      不可解析退出 1 `release_store_unavailable`，可读但没有记录
+      `release_not_found`，租户不符 `release_invalid`。多个 release 全部取出。
+   2. 对每个 release 重算 `canonical_digest(payload)` 并要求等于 `record.digest`，
+      再验证 `signature`；任一失败 `release_untrusted`。
+   3. 跨 release 一致性：所有 `model.default_model` 必须相同（或全部 null），否则
+      `release_model_conflict`；所有 `policy_digest` 必须相同（或全部 null），否则
+      `release_policy_conflict`；解析出的 agent `id@version` 必须互不相同，否则
+      `release_duplicate_agent`。store 仍允许同一 agent 版本存在多条 release；
+      需要一个进程同时使用不同工具钉时，拆成不同控制台。
+   4. 按 tenant/id/version 取每个 agent 记录（两种注册表后端都提供不按 digest
+      过滤的读取；不要用 `FileAgentRegistry.get(ref)` 的 digest 过滤分支），按
+      ADR-0044 验证工件信任；再比较 `record.digest == agent_ref.digest` 与
+      `record.artifact.digest == agent_ref.artifact_digest`。取不到
       `release_not_found`，不同 `release_mismatch`。
-   4. 按第 3 条比对模型；不同 `release_model_mismatch`。
-   5. 按第 4 条比对策略；不同 `release_policy_mismatch`。
-   6. 按第 2 条比对工具/连接器钉；来源缺失 `release_tools_unavailable`，缺失或不同
+   5. 按第 3 条比对模型；不同 `release_model_mismatch`。
+   6. 按第 4 条比对策略；不同 `release_policy_mismatch`。
+   7. 按第 2 条比对工具/连接器钉；来源缺失 `release_tools_unavailable`，缺失或不同
       `release_tools_mismatch`（连接器被停用也归为 `release_tools_mismatch`）。
-   7. 全部通过后才启动；失败不提供聊天。
+   8. 全部通过后才启动；失败不提供聊天。
 
    **按 release 启动的控制台限制按需加载。** 现有 `POST /api/registry/load` 与市场
    入口在 release 模式下只允许加载已被某个 `--release-ref` 钉住的
    `tenant/id@version`，其余返回 403 `release_pinned`；这样控制台不会在启动后通过
    按需加载绕过 release。`--agents` 文件与 `--agent-ref` 已与 release ref 互斥。
-   聊天与运行接口仍按既有 RBAC 与租户过滤。
+   聊天与运行接口仍按既有 RBAC 与租户过滤。矩阵从第 2 步开始；第 1 步的 store
+   读取与租户校验不重复列出。
 
    | 检查 | 规则 |
    | --- | --- |
    | Release 签名 | 重算摘要 + 验签，失败 `release_untrusted` |
-   | Agent/工件 | 验签并比对 digest，失败 `release_mismatch` |
+   | 跨 release | 模型与策略一致、agent ref 唯一；否则 `release_model_conflict` / `release_policy_conflict` / `release_duplicate_agent` |
+   | Agent/工件 | 按 tenant/id/version 取，缺失 `release_not_found`；验签并比对 digest，失败 `release_mismatch` |
    | 模型 | 比对 `model`；为空跳过 |
    | 策略 | 非空必须 `--policy` 且 digest 相等；为空不得给 `--policy` |
    | 工具/连接器 | 有钉就必须给出来源并比对；来源缺失 `release_tools_unavailable`，不同 `release_tools_mismatch` |
@@ -214,8 +232,9 @@ v1 的 FR-014 Go 判定以“控制台按 release 启动时拒绝未签名或漂
    `release_untrusted`、`release_mismatch`（agent/工件）、`release_model_mismatch`、
    `release_model_conflict`、`release_model_locked`、`release_policy_mismatch`、
    `release_policy_conflict`、`release_policy_locked`、
-   `release_tools_mismatch`、`release_tools_unavailable`、`release_pinned`、
-   `release_conflict`、`release_store_unavailable`。启动路径退出 1；控制台接口按
+   `release_tools_mismatch`、`release_tools_unavailable`、`release_duplicate_agent`、
+   `release_pinned`、`release_conflict`、`release_store_unavailable`。启动路径退出 1；
+   控制台接口按
    `console.md` 映射状态码；策略与模型锁返回 409。失败一律不启动、不提供聊天。
 
 10. **审计与不回显。** 发布写 `release.publish`（`target` 为
@@ -230,8 +249,8 @@ v1 的 FR-014 Go 判定以“控制台按 release 启动时拒绝未签名或漂
     `--release-ref` 时才应用模型 store 的启动 override、策略/模型锁与按需加载限制。
     **未使用 `--release-ref` 的部署与 `serve*`/工具网关仍不会被 FR-014 的“未签名或
     发布不匹配拒绝”覆盖。** 这是 v1 的明确范围缩减，需要用户在确认本 ADR 时一并
-    接受；后续切片提供控制台 `--require-release`、运行时服务的 release 钉与迁移
-    手册，最终再讨论默认打开。
+    接受；后续切片提供控制台 `--require-release` 与迁移手册，运行时钉另开 ADR，
+    最终再讨论默认打开。
 
 12. **v1 不做。** 不提供独立 prompt store 或编辑器；不做 release 渠道/灰度/
     canary；不新增 `serve-registry` 的 `/v1/releases` HTTP 接口（多副本用共享
