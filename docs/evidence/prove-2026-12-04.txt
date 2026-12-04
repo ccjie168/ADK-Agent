@@ -1,0 +1,41 @@
+全量验收 prove_it_works（ADR-0057 v1、ADR-0058 v1 与 SLICE-371 之后）
+
+日期: 2026-12-04
+commit: `2d2ee3f`（master，SLICE-371 合并后）+ SLICE-372 的 P14 夹具修正
+环境: Windows 11、Python 3.14 venv、litellm 1.106.2、Docker 中的 Postgres 与 pgvector
+命令:
+
+    NO_PROXY=127.0.0.1,localhost \
+      ./.venv/Scripts/python.exe scripts/prove_it_works.py --keep
+
+结果: 14/14 PASS，退出 0。
+
+    [PASS] P1 environment                                Postgres and stub are up (stub port 59843) (0.8s)
+    [PASS] P2 audit chain                                file + postgres chains verify and detect tampering (6.8s)
+    [PASS] P3 publish/load/chat                          signed artifacts published over HTTP; startup and on-demand load both chat and audit (28.2s)
+    [PASS] P4 tool gateway                               grants, HITL refusal, idempotent replay and write-key enforcement all observed (11.7s)
+    [PASS] P5 MCP HTTP                                   anonymous call refused; authenticated initialize/list/call ran the registry agent (32.0s)
+    [PASS] P6 A2A peer                                   peer token required, ungranted invoke denied, granted invoke ran the agent (42.3s)
+    [PASS] P7 RAG                                        console startup ref: pgvector ingest/search with ACL, injected context reached the model, retrieval audited (76.4s)
+    [PASS] P8 model gateway                              provider and model allowlists enforced by the gateway, denials audited (16.6s)
+    [PASS] P9 approvals                                  Postgres inbox shared with the console; concurrent decisions have one winner (3.6s)
+    [PASS] P10 triggers                                  webhook auth, pinned run, idempotent replay and HITL refusal all observed (30.5s)
+    [PASS] P11 shared quota                              one Postgres counter is enforced across two console processes (15.4s)
+    [PASS] P12 backup/restore                            archive restored into a fresh directory; the audit chain still verifies (9.1s)
+    [PASS] P13 console UI baseline, overview and panels  index HTML carries the design tokens, metric-card system, overview and capability panels (3.6s)
+    [PASS] P14 model switch                              default model switched via /api/model-config; a fresh chat on a newly loaded agent used it (28.3s)
+
+report: `<work>/report.json`，14 项 `ok` 全为 true。
+
+说明:
+
+- 本次验收第一次在 ADR-0058 的运行时 release 钉交付后运行，P3/P5/P6 覆盖了
+  注册表、工件、签名与运行时链路。
+- P14 在 2026-12-04 早些时候的全量验收中失败：切换默认模型后，验收夹具的
+  manifest 只允许旧模型，被 manifest 模型策略拒绝。修正夹具（两个 stub 模型都
+  允许）后重跑，断言未改，14/14 PASS。见
+  `docs/evidence/SLICE-372-prove-p14-model-allowlist.txt`。
+- 验收用本地 OpenAI 兼容 stub 与真实 Postgres/pgvector，没有外部模型调用或
+  真实 API Key。
+- 插件宿主路径不在本脚本覆盖范围内（需要已安装的入口点），由单元与集成用例
+  覆盖。
