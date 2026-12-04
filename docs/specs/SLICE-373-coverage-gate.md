@@ -14,7 +14,8 @@
 新增 dev 依赖 `pytest-cov`（携带 `coverage`），在 Python 3.13 容器里重编
 `requirements/dev.lock`，保证 CI 的 `--require-hashes` 安装可用。
 
-当前基线：22691 条语句、4044 条未覆盖，覆盖率 82%（本地全量，带 Postgres）。
+当前基线：带 Postgres 为 22691 条语句、3307 条未覆盖，覆盖率 85.43%；不带数据库
+为 4242 条未覆盖，覆盖率 81.31%。
 
 ## 完成判据（可执行）
 
