@@ -1,0 +1,63 @@
+SLICE-372 修正 P14 验收夹具的模型白名单
+
+日期: 2026-12-04
+范围: `docs/specs/SLICE-372-prove-p14-model-allowlist.md`、
+      `scripts/prove_it_works.py`、`docs/evidence/prove-2026-12-04.txt`、
+      `docs/PROGRESS.md`。
+
+一、红态
+
+在 master `2d2ee3f` 上只跑 P14：
+
+    $ NO_PROXY=127.0.0.1,localhost python scripts/prove_it_works.py --only P14 --keep
+    [FAIL] P14  exception: AssertionError: {"error":"agent run failed"} (23.7s)
+    EXIT=1
+
+控制台日志的根因：
+
+    adk_agent.models.gateway.ModelDenied:
+      model 'openai/proof-stub-2' is not allowed by policy
+
+P14 的夹具 manifest 只允许 `openai/proof-stub`，而用例把默认模型切换成
+`openai/proof-stub-2`。SLICE-355 之后控制台按 manifest 策略守卫每次调用。
+
+二、修复与绿态
+
+`_write_agent_project` 增加可选 `models` 参数；P14 的两个 agent 传入
+`[STUB_MODEL, "openai/proof-stub-2"]`，其他检查仍使用默认的
+`[STUB_MODEL]`。断言未改。
+
+    $ ... prove_it_works.py --only P14 --keep
+    [PASS] P14 model switch  default model switched via /api/model-config;
+           a fresh chat on a newly loaded agent used it (26.9s)
+           - default before: litellm:openai/proof-stub
+           - default after PUT: litellm:openai/proof-stub-2
+           - model.call target: 'litellm:openai/proof-stub' (before)
+             -> 'litellm:openai/proof-stub-2' (after)
+    EXIT=0
+
+三、全量验收
+
+    $ NO_PROXY=127.0.0.1,localhost python scripts/prove_it_works.py --keep
+    14/14 PASS，退出 0
+    report: <work>/report.json，14 项 ok 全为 true
+
+逐项输出见 `docs/evidence/prove-2026-12-04.txt`。
+
+四、门禁
+
+    $ python scripts/check.py --fast
+    [PASS] format / lint / types / layering / specs / test / secrets
+    ALL PASS
+    test 步: 3039 passed, 114 skipped
+
+    pre-commit: python scripts/check.py --full
+    [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
+    ALL PASS
+    test 步: 3039 passed, 114 skipped
+
+五、边界
+
+- 只改验收夹具的 manifest 输入；产品仍然按 manifest 的 `model_allowlist` 拒绝
+  未授权模型。
+- 没有改动任何断言、测试判据或运行时行为。

@@ -503,7 +503,13 @@ def _write_keys(work: Path) -> dict[str, Path]:
     }
 
 
-def _write_agent_project(work: Path, agent_id: str, version: str = "1.0.0") -> Path:
+def _write_agent_project(
+    work: Path,
+    agent_id: str,
+    version: str = "1.0.0",
+    *,
+    models: list[str] | None = None,
+) -> Path:
     project = work / f"agent-src-{agent_id}"
     project.mkdir(exist_ok=True)
     manifest = {
@@ -512,7 +518,10 @@ def _write_agent_project(work: Path, agent_id: str, version: str = "1.0.0") -> P
         "tenant": "acme",
         "owner": "proof",
         "description": "deterministic end-to-end proof agent",
-        "model_policy": {"provider_allowlist": ["litellm"], "model_allowlist": [STUB_MODEL]},
+        "model_policy": {
+            "provider_allowlist": ["litellm"],
+            "model_allowlist": models or [STUB_MODEL],
+        },
         "tool_grants": [{"tool_id": "echo", "data_classes": []}],
         "execution_tier": "in_process",
     }
@@ -2015,8 +2024,10 @@ def check_model_switch(proof: Proof) -> Result:
     env = proof.service_env()
     env["PROOF_TOKEN"] = ADMIN_TOKEN
 
-    project_a = _write_agent_project(proof.work, "proof_switch_a")
-    project_b = _write_agent_project(proof.work, "proof_switch_b")
+    switched_model = "openai/proof-stub-2"
+    switch_models = [STUB_MODEL, switched_model]
+    project_a = _write_agent_project(proof.work, "proof_switch_a", models=switch_models)
+    project_b = _write_agent_project(proof.work, "proof_switch_b", models=switch_models)
     registry, registry_url = _start_registry(proof, keys, artifacts, env)
     _publish(proof, project_a, keys, registry_url, env)
     _publish(proof, project_b, keys, registry_url, env)
@@ -2068,12 +2079,12 @@ def check_model_switch(proof: Proof) -> Result:
 
     switched = httpx.put(
         f"{base}/api/model-config",
-        json={"model": "litellm:openai/proof-stub-2"},
+        json={"model": f"litellm:{switched_model}"},
         timeout=10,
     )
     require(switched.status_code == 200, switched.text)
     after = httpx.get(f"{base}/api/model-config", timeout=10)
-    require(after.json()["model"] == "litellm:openai/proof-stub-2", after.text)
+    require(after.json()["model"] == f"litellm:{switched_model}", after.text)
 
     loaded = httpx.post(
         f"{base}/api/registry/load",
@@ -2096,7 +2107,7 @@ def check_model_switch(proof: Proof) -> Result:
         "where action = 'model.call' and event->'agent_ref'->>'id' = 'proof_switch_b'"
     )
     require(target_a == f"litellm:{STUB_MODEL}", f"agent A target: {target_a}")
-    require(target_b == "litellm:openai/proof-stub-2", f"agent B target: {target_b}")
+    require(target_b == f"litellm:{switched_model}", f"agent B target: {target_b}")
 
     return Result(
         "P14 model switch",
