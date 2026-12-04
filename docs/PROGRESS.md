@@ -1,13 +1,13 @@
 # 项目进度登记
 
-更新日期: 2026-12-04
-分支: fix/prove-p14-model-allowlist（master 已含 SLICE-369/371）
-代码基线: `2d2ee3f` build: upgrade openssl packages in the runtime image (SLICE-371) (#468)
+更新日期: 2026-12-05
+分支: docs/slice-370-runtime-migration（master 已含 SLICE-369/371/372）
+代码基线: `7ba3728` test: allow both proof models in the P14 fixture (SLICE-372) (#469)
 状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现；ADR-0058（运行时服务的 release 钉）已确认 Accepted（2026-12-04），由 SLICE-369 起的切片实现。
 
 ## 本次暂停交接
 
-- 代码在 `master`，`2d2ee3f`。SLICE-113 到 369 与 SLICE-371 已合并；SLICE-370 在 PR #467 待合并，SLICE-372 在本分支待合并；ADR-0050 到 ADR-0058 全部确认；全量验收 14/14。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
+- 代码在 `master`，`7ba3728`。SLICE-113 到 372 已合并，SLICE-370 在本分支待合并；ADR-0050 到 ADR-0058 全部确认；全量验收 14/14。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
 - 最近门禁: SLICE-372（micro）`--full` 9 步 ALL PASS，3039 passed / 114 skipped。
 - 最近带库门禁: SLICE-369 `--full` 9 步全 PASS，3137 passed, 16 skipped（带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-12-04 在 `2d2ee3f` + SLICE-372 夹具修正上跑出 14/14 PASS（`docs/evidence/prove-2026-12-04.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）。此前记录：2026-12-01 `9877cfe` 14/14（`prove-2026-12-01.txt`）；更早的 14/14 见 `prove-2026-11-30.txt`、`prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 见 `prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
@@ -1317,6 +1317,13 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `--full` 9 步 ALL PASS（带库 3137/16）。证据
         `docs/evidence/SLICE-369-serve-release-ref.txt`。下一步 SLICE-370：
         迁移手册运行时一节与交叉引用。
+      - SLICE-370 迁移手册运行时一节（docs-only，ADR-0058）：
+        `docs/guides/release-migration.md` 改为“控制台与单 agent 运行时”手册，
+        新增第 5 节（`serve`/`serve-a2a` 命令、旗标规则、启动顺序、模型钉弱保证、
+        OIDC 租户语义、错误码、`--require-release`、七个被排除服务）；回滚、
+        多副本与 v1 边界同步更新。`cli.md` 运行时一节与 `console.md` 模型锁段落
+        加入交叉引用。文档反例见 PR。门禁 3039/114，`--full` 9 步 ALL PASS；
+        证据为 PR 内的文档反例与门禁输出。至此 ADR-0058 的 v1 文档收口。
       - SLICE-371 镜像修复 openssl 高危漏洞（micro，CI Trivy）：
         PR #467 的 gate 在镜像扫描发现 6 个 HIGH（libssl3t64/openssl/
         openssl-provider-legacy，CVE-2026-107494、CVE-2026-124709，修复版本

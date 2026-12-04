@@ -390,7 +390,8 @@ Prometheus 文本格式 0.0.4。和其他 `/api/*` 一样需要 bearer token。
 - 控制台按 `--release-ref` 启动时（ADR-0057），先把请求值用无副作用函数规范成
   `effective_default_model()` 形式，再与所有已钉模型比较；不等（或不是全部已钉模型）
   返回 409 `release_model_locked`，`store.put` 与 `set_default_model` 都不执行。
-  比较在写 store 与改 override 之前完成，被拒绝的值不会生效。
+  比较在写 store 与改 override 之前完成，被拒绝的值不会生效。控制台与单 agent
+  运行时的迁移步骤见 `docs/guides/release-migration.md`。
 
 ## `GET /api/model-providers` -> `{providers}`
 

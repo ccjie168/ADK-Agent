@@ -421,6 +421,8 @@
   `--require-release` 只为明确拒绝：给了任一个退出 1 `release_invalid`，错误说明该
   服务在 v1 不支持 release 钉。`serve-tasks` 的 `--agent`/`--tasks-dir` 是
   argparse 必需参数，会先于拒绝检查报错（退出 2）；给全必需参数后按上述规则退出 1。
+  迁移步骤见 `docs/guides/release-migration.md` 第 5 节，回滚见同文件的「回滚」
+  一节。
 
 ## `serve` / `serve-many` / `serve-a2a` 的运行时检索（ADR-0036）
 
