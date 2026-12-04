@@ -1,0 +1,146 @@
+SLICE-369 单 agent 运行时按 release 启动（ADR-0058）
+
+日期: 2026-12-04
+范围: `docs/specs/SLICE-369-serve-release-ref.md`、`docs/contracts/cli.md`、
+      `docs/contracts/release.md`、`src/adk_agent/cli.py`、
+      `tests/test_serve_release.py`、`docs/PROGRESS.md`。
+
+一、红绿说明
+
+实现前 `serve`/`serve-a2a` 不接受 release 参数，`serve-many` 等被排除服务也没有
+这两个参数名。新增用例在解析阶段失败：
+
+    $ python -m pytest tests/test_serve_release.py -x -q
+    E   SystemExit: 2
+    adk-agent: error: unrecognized arguments:
+        --releases-dir ... --release-ref local/rel@1
+    1 failed in 6.74s
+
+实现后同一文件全部转绿：
+
+    $ python -m pytest tests/test_serve_release.py -q
+    28 passed in 5.70s
+
+相关既有套件无回归：
+
+    $ python -m pytest tests/test_serve_release.py tests/test_registry_startup.py \
+          tests/test_cli_a2a_refs.py tests/test_cli_a2a_runtime.py \
+          tests/test_cli_sandbox_adapters.py tests/test_cli_mcp_runtime.py \
+          tests/test_console_release.py -q
+    103 passed in 7.12s
+
+二、用例
+
+- `test_serve_release_starts_from_a_signed_release`：按记录加载被钉住的 agent，
+  并带上 `_adk_manifest`
+- `test_serve_release_requires_agent_ref`：缺 `--agent-ref` -> `release_invalid`
+- `test_serve_release_rejects_agent_and_config`：`--agent`/`--config` 与
+  `--release-ref` 互斥 -> `release_invalid`
+- `test_serve_release_rejects_multiple_refs`：重复 `--release-ref` ->
+  `release_invalid`
+- `test_serve_release_tenant_must_match_agent_ref`：租户段不一致 ->
+  `release_invalid`
+- `test_serve_release_agent_ref_must_match`：`--agent-ref` 的 id/version 与记录
+  不一致 -> `release_invalid`
+- `test_serve_release_applies_the_model_before_the_sandbox`：`_install_agent_sandbox`
+  执行时已看到 release 钉住的默认模型
+- `test_serve_release_model_mismatch`：有效默认模型不同 -> `release_model_mismatch`
+- `test_serve_release_null_model_skips_the_compare`：记录无模型钉时环境模型不同
+  也照常启动
+- `test_serve_release_rejects_retired_version`：退役版本 -> `release_not_found`
+- `test_serve_release_rejects_agent_digest_drift`：注册表摘要漂移 ->
+  `release_mismatch`
+- `test_serve_release_rejects_artifact_digest_drift`：工件摘要漂移 ->
+  `release_mismatch`
+- `test_serve_release_rejects_tampered_release`：`signature` 被篡改 ->
+  `release_untrusted`（真正走到验签分支）
+- `test_serve_release_emits_load_audit`：成功写 `release.load` `status=ok`
+- `test_serve_release_emits_error_audit_after_load`：记录读入后失败写
+  `status=error` 与 `error_code=release_not_found`
+- `test_serve_require_release_needs_a_ref`：只给开关 -> `release_invalid`
+- `test_serve_require_release_rejects_agent_sources`：开关与 `--agent` 同给 ->
+  `release_invalid`
+- `test_serve_require_release_allows_oidc`：开关与 OIDC 同给仍可启动
+- `test_serve_a2a_starts_from_a_signed_release`：`serve-a2a` 按记录加载
+- `test_unsupported_services_reject_release_flags`：7 个被排除服务分别拒绝
+  `--release-ref` 与 `--require-release`，退出 1 `release_invalid`
+- `test_serve_release_rejects_http_registry_digest_drift`：HTTP 注册表返回的记录
+  digest 与 release 不同时按 `release_mismatch` 拒绝（HTTP 客户端不在 `get` 里
+  校验 digest）
+- `test_serve_release_model_store_failure`：模型 store 构造失败 ->
+  `release_model_unavailable`，并写 `release.load` error 审计
+
+三、实现要点
+
+- `serve`/`serve-a2a` 新增 `--release-ref`、`--require-release`、
+  `--releases-dir`/`--release-db`、`--model-config-dir`/`--model-config-db`。
+- `_serve_release_flags` 在访问 store 之前校验：恰好一个 ref、必须有
+  `--agent-ref`、拒绝 `--agent`/`--config`、release 租户段等于 agent-ref 租户段。
+- `_serve_release_prepare`：读记录、重算 `release_digest`、按 `record.key_id` 验签、
+  比对 `agent_ref.id/version`、读模型 store 并 `set_default_model`，最后按
+  `release.model` 比对 `effective_default_model()`。记录读入后的失败写 error 审计。
+- `_serve_release_load`：生命周期检查（退役 -> `release_not_found`）、注册表
+  digest/artifact_digest 与 id/version 比对、ADR-0044 工件与构建信任、
+  `load_agent` 加载，随后附加 `_adk_tool_grants`/`_adk_manifest` 并写 ok 审计。
+  digest 比对是显式的，不依赖注册表客户端在 `get` 里自检；HTTP 注册表不校验
+  digest，因此这条路径必须自己比较。加载时用一个只返回已校验记录的重放注册表，
+  避免 `load_agent` 二次 `get` 到被替换的记录。
+- 首轮验证修复：模型 store 构造失败与工件/信任配置的 `SystemExit` 都映射为固定
+  错误码并写 error 审计；每次 `release.load` 用完关闭审计 sink；签名用例改为篡改
+  `signature`，确保真的走到验签分支。
+- 启动顺序改为：release 校验与模型钉 -> `_install_agent_sandbox` -> 工件加载。
+  `serve` 原有源互斥检查前移，避免它先于 release 参数检查报错。
+- `serve-many`/`serve-triggers`/`serve-tasks`/`serve-tool-gateway`/
+  `serve-model-gateway`/`serve-registry`/`serve-audit` 接受两个参数名只为明确
+  拒绝，退出 1 `release_invalid`。
+- 错误码复用 ADR-0057：`release_store_unavailable`/`release_not_found`/
+  `release_invalid`/`release_untrusted`/`release_mismatch`/
+  `release_model_unavailable`/`release_model_mismatch`。未新增错误码。
+
+四、门禁
+
+    $ python scripts/check.py --fast
+    [PASS] format / lint / types / layering / specs / test / secrets
+    ALL PASS
+    test 步: 3039 passed, 114 skipped
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+
+    test 步: 3137 passed, 16 skipped
+
+五、独立验证
+
+首轮 REJECT，阻断项与修复：
+
+- 阻断：运行时只比较工件摘要，没有显式比较注册表记录的 `digest`。文件与
+  Postgres 注册表在 `get` 里自检，但 `HttpAgentRegistry.get` 不校验，`--registry-url`
+  下伪造或漂移的记录会被接受。修复：显式比较 `fetched.digest` 与
+  `fetched.manifest.id/version`，新增
+  `test_serve_release_rejects_http_registry_digest_drift`。加载改为重放已校验
+  记录，避免二次 `get` 的竞态。
+- 非阻断：模型 store 构造失败与工件/信任配置 `SystemExit` 绕过固定码与审计。
+  修复：统一映射为 `release_model_unavailable`/`release_untrusted` 并写 error
+  审计，新增 `test_serve_release_model_store_failure`。
+- 非阻断：每次发审计都新建 sink 且不关闭。修复：发完在 `finally` 里 `aclose`。
+- 非阻断：篡改 `key_id` 的用例在 store 读入时就被摘要校验拦下，验签分支没被测。
+  修复：改为篡改 `signature`。
+- 非阻断：契约对被排除服务的措辞过强（`serve-tasks` 的必需参数先于拒绝检查），
+  以及模型 store 的“若给出”条件。两处措辞已改。
+
+复验结果见 PR #466 的验证记录。
+
+六、边界
+
+- release 的 `policy`/`tools`/`connectors` 快照只由控制台消费，运行时不读取。
+- 模型钉只钉默认模型；agent 代码显式声明的模型不被覆盖。
+- `serve-many` 与网关类服务不在钉内，这是 ADR-0058 明确的范围边界。

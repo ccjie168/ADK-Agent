@@ -1,14 +1,14 @@
 # 项目进度登记
 
-更新日期: 2026-12-03
-分支: feat/slice-365-config-release-store（master 已含 ADR-0057）
-代码基线: `74e3ad8` docs: propose signed config releases for FR-014 (ADR-0057) (#460)
-状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现。
+更新日期: 2026-12-04
+分支: feat/slice-369-serve-release-ref（master 已含 ADR-0058）
+代码基线: `32b3e60` docs: propose runtime release pinning (ADR-0058) (#465)
+状态: 进行中；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现；ADR-0058（运行时服务的 release 钉）已确认 Accepted（2026-12-04），由 SLICE-369 起的切片实现。
 
 ## 本次暂停交接
 
-- 代码在 `master`，`74e3ad8`。SLICE-113 到 365 已合并或在本分支待合并；ADR-0050 到 ADR-0057 全部确认；全量验收 14/14。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: `--full` 9 步全 PASS，3109 passed, 16 skipped（SLICE-368，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
+- 代码在 `master`，`32b3e60`。SLICE-113 到 368 已合并，SLICE-369 在本分支待合并；ADR-0050 到 ADR-0058 全部确认；全量验收 14/14。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
+- 最近门禁: `--full` 9 步全 PASS，3137 passed, 16 skipped（SLICE-369，带本机 `TEST_POSTGRES_URL`；skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例）。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-12-01 在 `9877cfe`（ADR-0053/0054 与 SLICE-346 之后）跑出 14/14 PASS（`docs/evidence/prove-2026-12-01.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）；更早的 14/14 见 `prove-2026-11-30.txt`、`prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 记录见 `docs/evidence/prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 - 治理规则已改为切片级自动：spec 到合并不再逐次确认，合并前必须有独立只读验证代理。
@@ -1299,6 +1299,23 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `--full` 9 步 ALL PASS。证据
         `docs/evidence/SLICE-368-require-release.txt`。至此 ADR-0057 v1
         （SLICE-365 到 368）全部交付；运行时服务的 release 钉另开 ADR。
+      - SLICE-369 单 agent 运行时按 release 启动（full，ADR-0058）：
+        `serve`/`serve-a2a` 新增 `--release-ref`（恰好一个，必须配
+        `--agent-ref`，与 `--agent`/`--config` 互斥）、`--require-release`、
+        `--releases-dir`/`--release-db` 与模型 store 参数。
+        `_serve_release_flags` 在任何 store 访问前校验租户段与来源互斥；
+        `_serve_release_prepare` 读记录、重算摘要、按 `key_id` 验签、比对
+        `agent_ref`、读模型 store 并 `set_default_model`，记录读入后失败写
+        `release.load` error 审计；`_serve_release_load` 做生命周期（退役 ->
+        `release_not_found`）、注册表/工件摘要比对、ADR-0044 工件与构建信任、
+        加载并附 `_adk_manifest`/`_adk_tool_grants`，成功后写 ok 审计。启动顺序
+        改为模型钉 -> 沙箱 -> 工件加载。`serve-many`/`serve-triggers`/
+        `serve-tasks`/`serve-tool-gateway`/`serve-model-gateway`/
+        `serve-registry`/`serve-audit` 明确拒绝 release 参数（`release_invalid`）。
+        新增 28 条用例（22 个函数，参数化覆盖 7 个服务）。门禁 3039/114，
+        `--full` 9 步 ALL PASS（带库 3137/16）。证据
+        `docs/evidence/SLICE-369-serve-release-ref.txt`。下一步 SLICE-370：
+        迁移手册运行时一节与交叉引用。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由
@@ -1342,8 +1359,8 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     `--require-release` 与迁移手册。v1 不钉函数实现代码、模型提供方记录，不单独
     建模 prompt，不做 HTTP `/v1/releases` 与控制台面板。实现从 SLICE-365 开始。
     SLICE-365 到 368 已全部合并，ADR-0057 v1 收口。
-22. ADR-0058（运行时服务的 release 钉）2026-12-04 提出，待用户确认
-    （`docs/decisions/ADR-0058-runtime-release-pinning.md`）：v1 只让单 agent 入口
+22. ADR-0058（运行时服务的 release 钉）2026-12-04 提出，2026-12-04 用户确认
+    Accepted（`docs/decisions/ADR-0058-runtime-release-pinning.md`）：v1 只让单 agent 入口
     `serve`/`serve-a2a` 接受 `--release-ref`/`--require-release`（后者要求
     `--agent-ref` 并拒绝 `--agent`/`--config`），校验
     `release.tenant == --agent-ref` 租户段、`release.agent_ref.id/version` 一致、
@@ -1353,7 +1370,8 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     明确拒绝 release 参数（`release_invalid`），因为单条 release 无法约束多
     agent 或独立工具面。release 的 policy/tools 快照不进入运行时；模型钉只钉
     默认模型，不覆盖 agent 显式声明的模型；OIDC `serve` 使用进程级单条 release，
-    release 租户只表示记录出处。实现切片待确认后拆（SLICE-369/370）。
+    release 租户只表示记录出处。实现由 SLICE-369 起（运行时参数与校验），
+    SLICE-370 补迁移手册运行时一节。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 

@@ -1666,6 +1666,314 @@ def _release_exit(code: str, detail: str = "") -> None:
     raise SystemExit(1)
 
 
+def _add_release_pin_args(parser: argparse.ArgumentParser) -> None:
+    """Release pinning flags for the single-agent runtime (ADR-0058)."""
+    parser.add_argument(
+        "--release-ref",
+        action="append",
+        dest="release_ref",
+        default=None,
+        help="signed release reference TENANT/RELEASE_ID@VERSION (one for serve)",
+    )
+    parser.add_argument(
+        "--require-release",
+        action="store_true",
+        help="refuse to start unless --release-ref and --agent-ref are given",
+    )
+    parser.add_argument("--releases-dir", default=None, help="release store directory")
+    parser.add_argument(
+        "--release-db",
+        default=None,
+        help="Postgres release store URL (falls back to RELEASE_DATABASE_URL)",
+    )
+    parser.add_argument(
+        "--model-config-dir",
+        default=None,
+        help="directory for the global default model store",
+    )
+    parser.add_argument(
+        "--model-config-db",
+        default=None,
+        help="Postgres URL for the global default model store",
+    )
+
+
+def _add_release_reject_args(parser: argparse.ArgumentParser) -> None:
+    """Accept the release flags only so the service can refuse them explicitly."""
+    parser.add_argument("--release-ref", action="append", dest="release_ref", default=None)
+    parser.add_argument("--require-release", action="store_true")
+
+
+def _reject_release_args(args: argparse.Namespace, service: str) -> None:
+    if getattr(args, "release_ref", None) or getattr(args, "require_release", False):
+        _release_exit("release_invalid", f"{service} does not support release pinning in v1")
+
+
+def _serve_release_flags(args: argparse.Namespace, service: str) -> None:
+    """Validate the serve/serve-a2a release flags before any store access (§1)."""
+    from .registry.refs import parse_agent_ref
+
+    refs = list(getattr(args, "release_ref", None) or ())
+    require = bool(getattr(args, "require_release", False))
+    if require and not refs:
+        _release_exit("release_invalid", f"{service}: --require-release needs --release-ref")
+    if not refs:
+        return
+    if len(refs) != 1:
+        _release_exit("release_invalid", f"{service} accepts exactly one --release-ref")
+    if getattr(args, "agent", None) or getattr(args, "config", None):
+        _release_exit(
+            "release_invalid",
+            "--release-ref is mutually exclusive with --agent/--config",
+        )
+    agent_refs = list(getattr(args, "agent_ref", None) or ())
+    if len(agent_refs) != 1:
+        _release_exit("release_invalid", "--release-ref requires --agent-ref")
+    try:
+        release_tenant, _, _ = parse_agent_ref(refs[0])
+        agent_tenant, _, _ = parse_agent_ref(agent_refs[0])
+    except ValueError as exc:
+        _release_exit("release_invalid", str(exc))
+    if release_tenant != agent_tenant:
+        _release_exit("release_invalid", "release tenant does not match the --agent-ref tenant")
+
+
+async def _emit_serve_release_load(
+    args: argparse.Namespace,
+    record: Any,
+    *,
+    status: str,
+    error_code: str | None = None,
+) -> None:
+    from .audit import ListAuditSink
+    from .audit.hashing import hash_text
+    from .releases import release_audit_event
+
+    sink = _audit_sink(args)
+    owns_sink = sink is not None
+    if sink is None:
+        sink = ListAuditSink()
+    try:
+        await sink.emit(
+            release_audit_event(
+                "release.load",
+                tenant=record.tenant,
+                target=f"{record.tenant}/{record.release_id}@{record.version}",
+                agent_ref=record.agent_ref,
+                actor="cli",
+                args_hash=hash_text(record.model_dump_json()),
+                status=status,
+                error_code=error_code,
+            )
+        )
+    finally:
+        if owns_sink:
+            closer = getattr(sink, "aclose", None)
+            if closer is not None:
+                await closer()
+
+
+async def _serve_release_prepare(args: argparse.Namespace) -> Any:
+    """Load, verify and apply the model pin for a runtime release (§1 steps 1-2)."""
+    from .core import (
+        ReleaseIntegrityError,
+        ReleaseStoreError,
+        ReleaseTenantError,
+        release_digest,
+    )
+    from .models import effective_default_model, set_default_model
+    from .models.config_store import ModelConfigStoreUnavailable
+    from .registry import ArtifactTrustError, PublishUnavailable
+    from .registry.refs import parse_agent_ref
+
+    tenant, release_id, version = parse_agent_ref(args.release_ref[0])
+    _, agent_id, agent_version = parse_agent_ref(args.agent_ref[0])
+    store = _release_store_from_args(args)
+    try:
+        try:
+            record = await store.get(tenant, release_id, version)
+        except ReleaseIntegrityError as exc:
+            raise ReleaseCommandError("release_untrusted", str(exc)) from exc
+        except (ReleaseTenantError, ValueError) as exc:
+            raise ReleaseCommandError("release_invalid", str(exc)) from exc
+        except ReleaseStoreError as exc:
+            raise ReleaseCommandError("release_store_unavailable", str(exc)) from exc
+        if record is None:
+            raise ReleaseCommandError("release_not_found", "release not found")
+        try:
+            if record.tenant != tenant:
+                raise ReleaseCommandError("release_invalid", "release tenant mismatch")
+            if release_digest(record) != record.digest:
+                raise ReleaseCommandError("release_untrusted", "release digest does not match")
+            try:
+                trust = _artifact_trust(args)
+            except SystemExit as exc:
+                raise ReleaseCommandError(
+                    "release_untrusted", "artifact trust keys are not usable"
+                ) from exc
+            if trust is None:
+                raise ReleaseCommandError("release_untrusted", "artifact trust keys are required")
+            try:
+                trust.verify_signature(record.digest, record.signature, record.key_id)
+            except (ArtifactTrustError, PublishUnavailable) as exc:
+                raise ReleaseCommandError("release_untrusted", str(exc)) from exc
+            ref = record.agent_ref
+            if ref.id != agent_id or ref.version != agent_version:
+                raise ReleaseCommandError(
+                    "release_invalid", "--agent-ref does not match the release"
+                )
+            try:
+                model_store = _model_config_store(args)
+            except SystemExit as exc:
+                raise ReleaseCommandError(
+                    "release_model_unavailable", "model store is not usable"
+                ) from exc
+            except Exception as exc:  # noqa: BLE001 - invalid store configuration
+                raise ReleaseCommandError(
+                    "release_model_unavailable", "model store is unavailable"
+                ) from exc
+            if model_store is not None:
+                try:
+                    try:
+                        stored = await model_store.get()
+                    except ModelConfigStoreUnavailable as exc:
+                        raise ReleaseCommandError("release_model_unavailable", str(exc)) from exc
+                finally:
+                    closer = getattr(model_store, "aclose", None)
+                    if closer is not None:
+                        await closer()
+                if stored:
+                    set_default_model(stored)
+            if record.model is not None and effective_default_model() != record.model.default_model:
+                raise ReleaseCommandError(
+                    "release_model_mismatch",
+                    "effective default model does not match the release",
+                )
+        except ReleaseCommandError as exc:
+            await _emit_serve_release_load(args, record, status="error", error_code=exc.code)
+            raise
+        return record
+    finally:
+        closer = getattr(store, "aclose", None)
+        if closer is not None:
+            await closer()
+
+
+class _PinnedPublishedRegistry:
+    """Replay the already-verified record so loading cannot refetch a drifted one."""
+
+    def __init__(self, published: Any) -> None:
+        self.published = published
+
+    async def get(self, ref: Any, tenant: str) -> Any:
+        return self.published
+
+
+async def _serve_release_load(args: argparse.Namespace, record: Any) -> Any:
+    """Match the registry record, load the pinned artifact and audit (§1 steps 3-4)."""
+    from .registry import (
+        ArtifactLoadError,
+        ArtifactStoreError,
+        ArtifactTrustError,
+        InProcessArtifactLoader,
+        PublishUnavailable,
+        RegistryServiceUnavailable,
+    )
+    from .registry.loader import load_agent
+    from .sandbox.agent import AgentSandboxUnavailable, SandboxToolsUnavailable
+
+    tenant = record.tenant
+    ref = record.agent_ref
+    registry = None
+    try:
+        try:
+            registry = _agent_registry(args)
+            lifecycle = _lifecycle_source(args, registry)
+            try:
+                state = await lifecycle.get(tenant, ref.id, ref.version)
+            except Exception as exc:  # noqa: BLE001 - lifecycle read errors
+                raise ReleaseCommandError(
+                    "release_store_unavailable", "cannot read the lifecycle store"
+                ) from exc
+            if state.status == "retired":
+                raise ReleaseCommandError("release_not_found", "agent version is retired")
+            try:
+                fetched = await registry.get(ref, tenant)
+            except Exception as exc:  # noqa: BLE001 - registry read errors
+                raise ReleaseCommandError(
+                    "release_store_unavailable", "cannot read the registry"
+                ) from exc
+            if fetched is None:
+                try:
+                    records = await registry.list(tenant)
+                except Exception as exc:  # noqa: BLE001 - registry read errors
+                    raise ReleaseCommandError(
+                        "release_store_unavailable", "cannot read the registry"
+                    ) from exc
+                if any(
+                    item.manifest.id == ref.id and item.manifest.version == ref.version
+                    for item in records
+                ):
+                    raise ReleaseCommandError("release_mismatch", "agent digest does not match")
+                raise ReleaseCommandError("release_not_found", "agent version not found")
+            if fetched.digest != ref.digest:
+                raise ReleaseCommandError("release_mismatch", "agent digest does not match")
+            if fetched.manifest.id != ref.id or fetched.manifest.version != ref.version:
+                raise ReleaseCommandError("release_mismatch", "agent version does not match")
+            if fetched.artifact is None:
+                raise ReleaseCommandError("release_invalid", "agent version has no artifact")
+            if fetched.artifact.digest != ref.artifact_digest:
+                raise ReleaseCommandError("release_mismatch", "artifact digest does not match")
+            try:
+                artifact_store = _artifact_store(args)
+                trust = _artifact_trust(args)
+                builder_keys = _builder_trust(args)
+            except SystemExit as exc:
+                raise ReleaseCommandError(
+                    "release_untrusted", "artifact trust or store configuration is not usable"
+                ) from exc
+            if artifact_store is None or trust is None:
+                raise ReleaseCommandError(
+                    "release_untrusted", "an artifact store and trust keys are required"
+                )
+            try:
+                agent = await load_agent(
+                    registry=_PinnedPublishedRegistry(fetched),
+                    ref=ref,
+                    tenant=tenant,
+                    store=artifact_store,
+                    loader=InProcessArtifactLoader(),
+                    trust=trust,
+                    builder_keys=builder_keys,
+                )
+            except (ArtifactTrustError, PublishUnavailable) as exc:
+                raise ReleaseCommandError("release_untrusted", str(exc)) from exc
+            except (ArtifactLoadError, ArtifactStoreError) as exc:
+                raise ReleaseCommandError("release_untrusted", str(exc)) from exc
+            except (AgentSandboxUnavailable, SandboxToolsUnavailable) as exc:
+                raise ReleaseCommandError("release_invalid", str(exc)) from exc
+            except RegistryServiceUnavailable as exc:
+                raise ReleaseCommandError("release_store_unavailable", str(exc)) from exc
+            object.__setattr__(agent, "_adk_tool_grants", tuple(fetched.manifest.tool_grants))
+            object.__setattr__(agent, "_adk_manifest", fetched.manifest)
+        except ReleaseCommandError as exc:
+            await _emit_serve_release_load(args, record, status="error", error_code=exc.code)
+            raise
+        except Exception as exc:  # noqa: BLE001 - fixed codes, no traceback
+            await _emit_serve_release_load(
+                args, record, status="error", error_code="release_store_unavailable"
+            )
+            raise ReleaseCommandError(
+                "release_store_unavailable", f"release load failed: {type(exc).__name__}"
+            ) from exc
+        await _emit_serve_release_load(args, record, status="ok")
+        return agent
+    finally:
+        closer = getattr(registry, "aclose", None)
+        if closer is not None:
+            await closer()
+
+
 async def _release_effective_model(args: argparse.Namespace) -> str:
     from .models import effective_default_model, set_default_model
     from .models.config_store import ModelConfigStoreUnavailable
@@ -2407,6 +2715,7 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="JSON file mapping key id to a 64 hex Ed25519 public key",
     )
+    _add_release_pin_args(p_serve)
     p_serve.add_argument("--name", default=None, help="MCP tool name (defaults to the agent name)")
     p_serve.add_argument(
         "--transport",
@@ -2474,6 +2783,7 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="JSON file mapping key id to a 64 hex Ed25519 public key",
     )
+    _add_release_reject_args(p_many)
     p_many.add_argument("--name", default="adk_agents", help="MCP server name")
     p_many.add_argument(
         "--transport",
@@ -2537,6 +2847,7 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="JSON file mapping key id to a 64 hex Ed25519 public key",
     )
+    _add_release_pin_args(p_a2a)
     _add_agent_sandbox_args(p_a2a)
     _add_tool_gateway_args(p_a2a)
     p_a2a.add_argument(
@@ -2564,6 +2875,7 @@ def main(argv: list[str] | None = None) -> None:
     p_gateway = sub.add_parser(
         "serve-model-gateway", help="serve the model gateway as a standalone service"
     )
+    _add_release_reject_args(p_gateway)
     p_gateway.add_argument(
         "--provider",
         action="append",
@@ -2634,6 +2946,7 @@ def main(argv: list[str] | None = None) -> None:
     p_tools = sub.add_parser(
         "serve-tool-gateway", help="serve the tool gateway as a standalone service"
     )
+    _add_release_reject_args(p_tools)
     p_tools.add_argument(
         "--tools",
         default=None,
@@ -2715,6 +3028,7 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     p_tasks = sub.add_parser("serve-tasks", help="serve the asynchronous task API")
+    _add_release_reject_args(p_tasks)
     p_tasks.add_argument(
         "--agent", required=True, help="Python file defining `agent` or `root_agent`"
     )
@@ -2744,6 +3058,7 @@ def main(argv: list[str] | None = None) -> None:
     _add_audit_args(p_tasks)
 
     p_audit = sub.add_parser("serve-audit", help="serve the audit pipeline as a standalone service")
+    _add_release_reject_args(p_audit)
     p_audit.add_argument("--out", default=None, help="append chained audit records here (JSONL)")
     p_audit.add_argument(
         "--audit-db", default=None, help="write chained audit records to this Postgres URL"
@@ -2767,6 +3082,7 @@ def main(argv: list[str] | None = None) -> None:
     p_serve_triggers = sub.add_parser(
         "serve-triggers", help="serve the webhook trigger execution service"
     )
+    _add_release_reject_args(p_serve_triggers)
     _add_model_providers_arg(p_serve_triggers)
     _add_rag_args(p_serve_triggers)
     _add_builder_keys_arg(p_serve_triggers)
@@ -2824,6 +3140,7 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     p_registry = sub.add_parser("serve-registry", help="serve the agent registry control plane")
+    _add_release_reject_args(p_registry)
     p_registry.add_argument(
         "--database-url",
         default=os.environ.get("REGISTRY_DATABASE_URL"),
@@ -3712,16 +4029,33 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.cmd == "serve":
         _configure_model_providers(args)
+        release_requested = bool(
+            getattr(args, "release_ref", None) or getattr(args, "require_release", False)
+        )
+        if release_requested:
+            _serve_release_flags(args, "serve")
+        if sum(bool(value) for value in (args.config, args.agent, args.agent_ref)) > 1:
+            print("--config, --agent and --agent-ref are mutually exclusive", file=sys.stderr)
+            raise SystemExit(1)
+        release_record = None
+        if release_requested:
+            try:
+                release_record = asyncio.run(_serve_release_prepare(args))
+            except ReleaseCommandError as exc:
+                _release_exit(exc.code, str(exc) if str(exc) != exc.code else "")
         _install_agent_sandbox(args)
         rate_limit = _rate_limit(args)
         session_rls = _session_rls(args)
         from .mcp.server import serve_agent
 
-        if sum(bool(value) for value in (args.config, args.agent, args.agent_ref)) > 1:
-            print("--config, --agent and --agent-ref are mutually exclusive", file=sys.stderr)
-            raise SystemExit(1)
-
-        if args.config:
+        if release_record is not None:
+            try:
+                agent = asyncio.run(_serve_release_load(args, release_record))
+            except ReleaseCommandError as exc:
+                _release_exit(exc.code, str(exc) if str(exc) != exc.code else "")
+            name = args.name or agent.name
+            transport = args.transport or "stdio"
+        elif args.config:
             from .config import load_config
             from .factory import build_agent
 
@@ -3790,6 +4124,7 @@ def main(argv: list[str] | None = None) -> None:
             rag=_agent_rag(_rag_factory(args), agent),
         )
     elif args.cmd == "serve-many":
+        _reject_release_args(args, "serve-many")
         _configure_model_providers(args)
         _install_agent_sandbox(args)
         rate_limit = _rate_limit(args)
@@ -3858,16 +4193,28 @@ def main(argv: list[str] | None = None) -> None:
         )
     elif args.cmd == "serve-a2a":
         _configure_model_providers(args)
+        release_record = None
+        if getattr(args, "release_ref", None) or getattr(args, "require_release", False):
+            _serve_release_flags(args, "serve-a2a")
+            try:
+                release_record = asyncio.run(_serve_release_prepare(args))
+            except ReleaseCommandError as exc:
+                _release_exit(exc.code, str(exc) if str(exc) != exc.code else "")
         _install_agent_sandbox(args)
         rate_limit = _rate_limit(args)
         from .a2a import A2aUnavailable, serve_a2a
         from .sandbox.proxy import SandboxAgent
         from .tools import install_declared_guards
 
-        if (args.agent is not None) == (args.agent_ref is not None):
+        if release_record is not None:
+            try:
+                agent = asyncio.run(_serve_release_load(args, release_record))
+            except ReleaseCommandError as exc:
+                _release_exit(exc.code, str(exc) if str(exc) != exc.code else "")
+        elif (args.agent is not None) == (args.agent_ref is not None):
             print("provide exactly one of --agent or --agent-ref", file=sys.stderr)
             raise SystemExit(1)
-        if args.agent_ref:
+        elif args.agent_ref:
             if len(args.agent_ref) != 1:
                 print("serve-a2a accepts exactly one --agent-ref", file=sys.stderr)
                 raise SystemExit(1)
@@ -3906,6 +4253,7 @@ def main(argv: list[str] | None = None) -> None:
             print(str(exc), file=sys.stderr)
             raise SystemExit(1) from None
     elif args.cmd == "serve-model-gateway":
+        _reject_release_args(args, "serve-model-gateway")
         rate_limit = _rate_limit(args)
         from .core import ModelProvider
         from .mcp.http import resolve_port
@@ -3970,6 +4318,7 @@ def main(argv: list[str] | None = None) -> None:
 
         uvicorn.run(app, host=args.host, port=resolve_port(args.port), log_level="info")
     elif args.cmd == "serve-tool-gateway":
+        _reject_release_args(args, "serve-tool-gateway")
         rate_limit = _rate_limit(args)
         from .core import CredentialStoreError
         from .mcp.http import resolve_port
@@ -4156,6 +4505,7 @@ def main(argv: list[str] | None = None) -> None:
             with contextlib.suppress(Exception):
                 asyncio.run(credential_store.aclose())
     elif args.cmd == "serve-tasks":
+        _reject_release_args(args, "serve-tasks")
         from .adapters.adk import in_memory_session_service, make_runner
         from .core import Invocation
         from .mcp.http import resolve_port
@@ -4210,6 +4560,7 @@ def main(argv: list[str] | None = None) -> None:
 
         uvicorn.run(task_app, host=args.host, port=resolve_port(args.port), log_level="info")
     elif args.cmd == "serve-audit":
+        _reject_release_args(args, "serve-audit")
         rate_limit = _rate_limit(args)
         from .audit import AuditPipeline, PostgresAuditSink, query_audit_records
         from .audit.service import build_audit_pipeline_app
@@ -4264,6 +4615,7 @@ def main(argv: list[str] | None = None) -> None:
 
         uvicorn.run(app, host=args.host, port=resolve_port(args.port), log_level="info")
     elif args.cmd == "serve-triggers":
+        _reject_release_args(args, "serve-triggers")
         _configure_model_providers(args)
         if args.agent_sandbox:
             from .sandbox.agent_process import agent_sandbox_supported
@@ -4386,6 +4738,7 @@ def main(argv: list[str] | None = None) -> None:
                 with contextlib.suppress(Exception):
                     asyncio.run(close())
     elif args.cmd == "serve-registry":
+        _reject_release_args(args, "serve-registry")
         rate_limit = _rate_limit(args)
         from .mcp.http import resolve_port
         from .registry import (
