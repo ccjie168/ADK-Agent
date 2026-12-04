@@ -38,7 +38,13 @@ Dockerfile 的 apt 安装步骤从 zlib1g/libzstd1 扩展到：
     zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1
 
 本机没有 trivy，最终扫描结论以 PR 的 CI gate 为准；CI 会重新构建同一
-Dockerfile 并执行 `trivy image --severity HIGH,CRITICAL --exit-code 1`。
+Dockerfile 并执行：
+
+    trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+      --ignorefile .trivyignore.yaml <image>
+
+`--ignore-unfixed` 只忽略没有修复版本的条目；本次两个 CVE 都有修复版本，因此不会
+被它跳过。`.trivyignore.yaml` 没有新增条目。
 
 四、门禁
 
