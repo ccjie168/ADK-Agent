@@ -1,0 +1,60 @@
+SLICE-371 镜像修复 openssl 高危漏洞（Trivy gate）
+
+日期: 2026-12-04
+范围: `docs/specs/SLICE-371-trivy-openssl.md`、`Dockerfile`、`docs/PROGRESS.md`。
+
+一、红态
+
+PR #467 的 gate job（run 47318994835）在镜像扫描步骤失败，退出码 1：
+
+    Total: 6 (HIGH: 6, CRITICAL: 0)
+    libssl3t64 / openssl / openssl-provider-legacy
+      CVE-2026-107494  openssl: Denial of Service via unbounded QUIC frame queueing
+      CVE-2026-124709  openssl: Denial of Service via memory leak in QUIC stream handling
+    已安装 3.5.7-1~deb13u3，修复版本 3.5.10-1~deb13u1
+
+同一 PR 只改文档，说明失败来自基础镜像快照，与本次改动无关。
+
+二、修复
+
+Dockerfile 的 apt 安装步骤从 zlib1g/libzstd1 扩展到：
+
+    zlib1g libzstd1 libssl3t64 openssl openssl-provider-legacy
+
+与 2026-11 处理 zlib/zstd 的方式一致，不改应用依赖与运行逻辑。
+
+三、本地验证
+
+    $ docker build -t adk-agent:slice371 .
+    ... naming to docker.io/library/adk-agent:slice371 done
+
+    $ docker run --rm --entrypoint dpkg-query adk-agent:slice371 \
+          -W -f='${Package} ${Version}\n' \
+          libssl3t64 openssl openssl-provider-legacy zlib1g libzstd1
+    libssl3t64 3.5.10-1~deb13u1
+    libzstd1 1.5.7+dfsg-1+deb13u1
+    openssl 3.5.10-1~deb13u1
+    openssl-provider-legacy 3.5.10-1~deb13u1
+    zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1
+
+本机没有 trivy，最终扫描结论以 PR 的 CI gate 为准；CI 会重新构建同一
+Dockerfile 并执行 `trivy image --severity HIGH,CRITICAL --exit-code 1`。
+
+四、门禁
+
+    $ python scripts/check.py --fast
+    [PASS] format / lint / types / layering / specs / test / secrets
+    ALL PASS
+    test 步: 3039 passed, 114 skipped
+
+    pre-commit: python scripts/check.py --full
+    [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
+    ALL PASS
+    test 步: 3039 passed, 114 skipped
+
+五、边界
+
+- 只升级 Debian 基础镜像中已存在的系统包，不新增 Python 依赖。
+- 不改变 CLI、HTTP 或配置契约。
+- 若未来出现新的基础镜像 CVE，按同样方式单独切片修复；把 CVE 写入
+  `.trivyignore.yaml` 属于安全风险接受，需要用户单独确认。

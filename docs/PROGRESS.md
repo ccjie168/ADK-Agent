@@ -1316,6 +1316,13 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `--full` 9 步 ALL PASS（带库 3137/16）。证据
         `docs/evidence/SLICE-369-serve-release-ref.txt`。下一步 SLICE-370：
         迁移手册运行时一节与交叉引用。
+      - SLICE-371 镜像修复 openssl 高危漏洞（micro，CI Trivy）：
+        PR #467 的 gate 在镜像扫描发现 6 个 HIGH（libssl3t64/openssl/
+        openssl-provider-legacy，CVE-2026-107494、CVE-2026-124709，修复版本
+        3.5.10-1~deb13u1）。Dockerfile 的 apt 安装步骤在同一行加入这组包；本地
+        构建后 `dpkg-query` 显示修复版本。不新增 Python 依赖，不改运行时行为。
+        门禁 3039/114，`--full` 9 步 ALL PASS；最终扫描以 PR 的 CI gate 为准。
+        证据 `docs/evidence/SLICE-371-trivy-openssl.txt`。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由
