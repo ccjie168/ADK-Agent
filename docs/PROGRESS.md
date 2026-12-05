@@ -27,7 +27,7 @@
   - ADK demo：`http://127.0.0.1:8000`（Vue，数据目录 `C:/Users/Jie/.adk/demo-327`）。
   - ADK 控制台：`http://127.0.0.1:8001`（`--allow-unauthenticated --role admin`，数据目录 `C:/Users/Jie/AppData/Local/Temp/u326-ui`）。
   - AIOps：宿主 8000/8001 已让给 ADK，`aiops-gateway` 改到 28000、`aiops-iag` 改到 28001；Cloudflare 隧道配置未改。
-  - Postgres：容器 `adk-pgvector-ci`，`127.0.0.1:55433`，DSN `postgresql://adk:adk@127.0.0.1:55433/adk`。
+  - Postgres：容器 `adk-pgvector-ci`，`127.0.0.1:55433`，本地用户与库均为 `adk`（连接串不入库）。
 - 恢复步骤：读 `CLAUDE.md` 与本文件；必要时 `docker start adk-pgvector-ci`；跑
   `python scripts/check.py --fast`（现在包含 80% 覆盖率门禁）；从缺口清单选一项或等用户指令。
 - 工作区只有本地工具与评审输入未跟踪，均不入库。
