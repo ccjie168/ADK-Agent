@@ -31,6 +31,7 @@
 - 恢复步骤：读 `CLAUDE.md` 与本文件；必要时 `docker start adk-pgvector-ci`；跑
   `python scripts/check.py --fast`（现在包含 80% 覆盖率门禁）；从缺口清单选一项或等用户指令。
 - 工作区只有本地工具与评审输入未跟踪，均不入库。
+- 六个月标杆计划草案：`docs/plans/2026-benchmark-plan.md`（待用户确认；不启动实现）。
 
 ## 切片状态标记
 
