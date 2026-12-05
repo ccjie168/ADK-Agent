@@ -32,13 +32,26 @@ def _accepted_vuln_ids() -> list[str]:
     return accepted
 
 
+COVERAGE_MIN = 80
+
 FAST_STEPS: list[tuple[str, str | None, list[str]]] = [
     ("format", "ruff", ["-m", "ruff", "format", "--check", "."]),
     ("lint", "ruff", ["-m", "ruff", "check", "--no-cache", "."]),
     ("types", "mypy", ["-m", "mypy", "src"]),
     ("layering", "importlinter", ["scripts/check_layering.py"]),
     ("specs", None, ["scripts/check_specs.py"]),
-    ("test", "pytest", ["-m", "pytest", "-q"]),
+    (
+        "test",
+        "pytest",
+        [
+            "-m",
+            "pytest",
+            "-q",
+            "--cov=adk_agent",
+            "--cov-report=term-missing:skip-covered",
+            f"--cov-fail-under={COVERAGE_MIN}",
+        ],
+    ),
 ]
 
 FULL_STEPS: list[tuple[str, str | None, list[str]]] = FAST_STEPS + [

@@ -1,0 +1,83 @@
+SLICE-373 NFR-009 覆盖率门禁
+
+日期: 2026-12-05
+范围: `docs/specs/SLICE-373-coverage-gate.md`、`scripts/check.py`、
+      `tests/test_gate_coverage.py`、`pyproject.toml`、
+      `requirements/dev.lock`、`docs/PROGRESS.md`。
+
+一、红态
+
+在 master `8b0a4e8` 的临时 worktree 里放入 `tests/test_gate_coverage.py`：
+
+    $ python -m pytest tests/test_gate_coverage.py -q
+    >       assert "--cov=adk_agent" in args
+    E       AssertionError: assert '--cov=adk_agent' in ['-m', 'pytest', '-q']
+    FAILED tests/test_gate_coverage.py::test_gate_enforces_coverage
+    1 failed in 0.12s
+
+阈值确实会生效：
+
+    $ python -m pytest tests/test_core_roles.py -q \
+          --cov=adk_agent --cov-report= --cov-fail-under=100
+    FAIL Required test coverage of 100% not reached. Total coverage: 19.89%
+    pytest exit=1
+
+二、实现
+
+- `scripts/check.py` 增加 `COVERAGE_MIN = 80`，`test` 步骤改为：
+
+      python -m pytest -q --cov=adk_agent \
+        --cov-report=term-missing:skip-covered --cov-fail-under=80
+
+  `--fast`、pre-commit `--full` 与 CI 使用同一判据；覆盖率在现有测试运行内统计，
+  不额外跑第二遍。
+- `pyproject.toml` 的 `dev` extra 增加 `pytest-cov>=6.0`。
+- `requirements/dev.lock` 在 Python 3.13 容器里用 `pip-compile` 重编，新增：
+
+      coverage[toml]==7.18.0
+      pytest-cov==7.1.0
+
+  共 128 行新增，只有这两个包的依赖树，没有其他版本变化。
+- `tests/test_gate_coverage.py` 守护门禁配置：`test` 步骤必须带
+  `--cov=adk_agent` 与 `--cov-fail-under=80`，阈值常量为 80。
+
+三、基线
+
+带本机 `TEST_POSTGRES_URL` 的全量运行：
+
+    TOTAL   22691   3307    85%
+    Required test coverage of 80% reached. Total coverage: 85.43%
+    3138 passed, 16 skipped
+
+不带数据库（pre-commit 形态）的全量运行：
+
+    TOTAL   22691   4242    81%
+    Required test coverage of 80% reached. Total coverage: 81.31%
+    3040 passed, 114 skipped
+
+四、门禁
+
+    $ python scripts/check.py --fast
+    [PASS] format / lint / types / layering / specs / test / secrets
+    ALL PASS
+    test 步: 3040 passed, 114 skipped，覆盖率 81.31%
+
+    $ TEST_POSTGRES_URL=postgresql://<本机 DSN> python scripts/check.py --full
+    [PASS] format
+    [PASS] lint
+    [PASS] types
+    [PASS] layering
+    [PASS] specs
+    [PASS] test
+    [PASS] sast
+    [PASS] deps
+    [PASS] secrets
+    ALL PASS
+    test 步: 3138 passed, 16 skipped，覆盖率 85.43%
+
+五、边界
+
+- 覆盖率只统计 `adk_agent` 包，不统计测试、脚本与子进程。
+- 子进程路径（沙箱 worker、插件宿主、验收脚本启动的服务）由各自用例覆盖，
+  不计入父进程覆盖率。
+- 基线已有约 5 个百分点余量；后续新增模块需自带测试，否则门禁会直接变红。
