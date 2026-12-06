@@ -15,7 +15,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # Must stay inside the range ADK's own `extensions` extra declares.
-litellm = ["litellm>=1.84,<1.111.1"]
+litellm = ["litellm>=1.84,<1.112.2"]
 gemini = ["google-genai>=2.0"]
 claude = ["anthropic>=0.78"]
 http = ["uvicorn>=0.30"]
