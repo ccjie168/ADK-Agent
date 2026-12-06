@@ -64,3 +64,138 @@ vulnerabilities:
       deletes. The merged filesystem has no setuptools, pip cannot show it,
       and the app cannot import it.
     expired_at: 2027-05-01
+  - id: CVE-2026-144333
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144334
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144335
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144336
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144338
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144339
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144340
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144342
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144352
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144353
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144381
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144382
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144383
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144384
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144385
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144386
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144387
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144388
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144389
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144391
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144392
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144393
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144394
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144395
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144403
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144404
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
+  - id: CVE-2026-144405
+    statement: >-
+      Same filelock constraint as CVE-2026-112940; published after the
+      original review.
+    expired_at: 2027-05-01
