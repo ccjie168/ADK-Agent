@@ -37,7 +37,9 @@ v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。�
 
 ### 2. 包格式
 
-一个资产包是目录或 zip，根目录有 `market.json`：
+一个资产包是目录或 zip，根目录有 `market.json`。zip 允许单个顶层目录包裹，此时
+`market.json` 在该目录内，该目录就是包根；不接受多个顶层条目、也不接受
+`market.json` 与包裹目录并列：
 
 ```json
 {
@@ -78,6 +80,9 @@ v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。�
 
 - 只允许相对 POSIX 路径；拒绝绝对路径、盘符、反斜杠、空段、`.`、`..` 与符号
   链接（zip 的 symlink 条目、目录包里的符号链接）。
+- 在 Windows 上额外拒绝 `:`（NTFS 备用数据流）、控制字符、保留设备名
+  （`CON`、`NUL`、`PRN`、`AUX`、`COM1` 到 `COM9`、`LPT1` 到 `LPT9`，含带扩展名
+  形式）以及结尾的点或空格。
 - 每个路径解析后必须仍位于包根或安装根内；实现用 `Path.resolve()` 加
   `is_relative_to()`，参照 `src/adk_agent/scenarios.py:170`；归档解压参照
   `src/adk_agent/backup.py:140` 的 `filter="data"`。
@@ -128,16 +133,19 @@ v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。�
 
 ### 4. 信任模型
 
-- 信任锚是**目录签名公钥与发布者签名公钥**，通过 `--market-keys FILE` 或
-  `ADK_MARKET_KEYS` 配置，格式与工件信任键一致：
-  `key_id -> 64 hex Ed25519 公钥`。
+- 信任锚分两类，按角色分开存放，避免发布者键冒充目录键：`--market-keys FILE`
+  与 `ADK_MARKET_KEYS` 都是带角色分组的 JSON：
+  `{"catalog": {"catalog-1": "<64 hex>"}, "publishers": {"sap-publisher-1": "<64 hex>"}}`；
+  每个值仍是 64 hex Ed25519 公钥。
+- 目录索引只接受 `catalog` 组里的 `key_id`；包签名只接受 `publishers` 组里的
+  `key_id`。同一个键可以同时列入两组，但必须显式重复声明。
 - 目录签名验证通过后，条目才可信；包摘要必须与条目一致；包内资产摘要必须与
   `market.json` 一致。
 - 发布者签名在 v1 必填。目录签名是第二层：目录签名保证“这个条目被目录维护者
   收录”，发布者签名保证“这个包由声明的发布者产出”。单独执行
   `market verify PATH` 只要求发布者签名与包内一致性，不要求目录。
 - 第一方资产的发布者键由目录维护者持有；外部发布者提供公钥，由部署方带外加入
-  `--market-keys`。
+  `--market-keys` 的 `publishers` 组。
 - 离线包包含目录索引、包文件与校验清单，但**不包含信任公钥**；公钥仍由部署方
   带外配置。
 - 密钥轮换沿用信任键多 id 机制；旧 id 保留到过期。
@@ -186,6 +194,8 @@ adk-agent market import-bundle FILE [--market-keys FILE] [--force]
   `--allow-downgrade`；不同 id 互不影响。目录签名本身不提供抗回滚，这条由
   客户端记录已安装版本后强制执行。
 - 安装不自动注册工具、不自动启用、不自动运行。
+- 离线包是 zip 容器，内含 `index.json`、包文件与校验清单；沿用第 2 节的路径、
+  大小与压缩规则，导入前做与在线安装相同的校验。
 - 离线包在内网导入时只做本地校验，不访问公网。
 - 控制台 v1 只做目录浏览与连接器安装：
   - `GET /api/market/catalog` 使用 `connectors.read`；
@@ -231,8 +241,8 @@ adk-agent market import-bundle FILE [--market-keys FILE] [--force]
 ## 切片
 
 1. SLICE-374：包模型（`market.json`）、`canonical_digest`、Ed25519 发布者签名、
-   路径与归档安全、`market verify`、Schema 与契约 `docs/contracts/market.md`；
-   先红后绿。
+   带角色的信任键、路径与归档安全、`market verify`、Schema 与契约
+   `docs/contracts/market.md`；先红后绿。
 2. SLICE-375：目录索引与 `catalog_digest` 范围、信任键、
    `market list/show/install/bundle/import-bundle`、降级保护；文件与离线路径优先。
 3. SLICE-376：一致性认证规则、内置连接器/模板迁移、目录 CI 与 10 到 15 个第一方
