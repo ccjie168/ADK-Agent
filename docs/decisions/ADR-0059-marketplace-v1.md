@@ -9,7 +9,8 @@
 
 平台的连接器、场景模板、策略包与评估集目前以“内置示例 + 手工导入”为主：
 
-- 连接器示例在包里，OpenAPI 导入只接受内置示例；没有版本、Owner、兼容范围与
+- 连接器示例在包里，控制台的 OpenAPI 导入只接受内置示例（CLI
+  `connectors import-openapi --spec` 接受任意文档）；没有版本、Owner、兼容范围与
   签名。
 - 场景模板只有 5 个内置文件，没有目录、更新与来源校验。
 - 插件有 entry point 与宿主隔离，但没有包格式、签名与安装流程。
@@ -56,7 +57,7 @@ v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。�
   "data_classes": ["internal"],
   "risk_level": "L2",
   "assets": [
-    {"path": "openapi.json", "type": "openapi", "digest": "sha256:<64 hex>"}
+    {"path": "openapi.json", "type": "openapi", "digest": "<64 hex>"}
   ],
   "signature": "<128 hex>",
   "key_id": "market-1",
@@ -69,9 +70,22 @@ v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。�
 - `platform` 是平台版本范围，超出范围拒绝安装。
 - `permissions.read_only` 在 v1 必须为 `true`；写连接器不接受。
 - 包摘要 `package_digest` 使用现有 `canonical_digest`，覆盖除
-  `signature`/`created_at` 外的全部字段（`key_id` 参与签名）。
+  `signature`/`created_at` 外的全部字段（`key_id` 参与摘要）。
 - 签名使用 Ed25519，密钥与 `--artifact-keys` 同格式；`signature` 覆盖
   `package_digest`。
+
+包内路径与归档安全是 v1 的强制控制，目录包、zip 包、离线包与安装目标全部适用：
+
+- 只允许相对 POSIX 路径；拒绝绝对路径、盘符、反斜杠、空段、`.`、`..` 与符号
+  链接（zip 的 symlink 条目、目录包里的符号链接）。
+- 每个路径解析后必须仍位于包根或安装根内；实现用 `Path.resolve()` 加
+  `is_relative_to()`，参照 `src/adk_agent/scenarios.py:170`；归档解压参照
+  `src/adk_agent/backup.py:140` 的 `filter="data"`。
+- 条目上限 256，单文件解压上限 8 MiB，整包解压上限 64 MiB；压缩比超过 100:1
+  或声明大小与实际大小不符即拒绝。
+- zip 成员只按存储或 Deflate 读取，不解压嵌套归档、不执行任何成员。
+- 安装先解压到同目录临时目录，校验通过后原子替换；目标已存在且未给 `--force`
+  时拒绝覆盖。
 
 ### 3. 目录索引
 
@@ -103,17 +117,27 @@ v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。�
 ```
 
 - 目录索引单独签名；`key_id` 参与签名内容。
+- `catalog_digest` 是 `canonical_digest` 覆盖除 `signature` 与 `generated_at`
+  外的全部字段；`signature` 覆盖 `catalog_digest`。`generated_at` 不入摘要，
+  避免每次重签都改变签名内容；其余字段（含 `key_id` 与每个条目的
+  `package_digest`、`package_path`）都被覆盖。
+- `package_path` 遵循第 2 节的路径规则，只允许目录内相对路径。
 - 客户端可配置多个目录（官方、企业私有），各自固定信任键。
 - 条目只引用包摘要与相对路径；安装前重新校验包摘要与签名。
 - 目录本身不执行代码，不依赖账号体系。
 
 ### 4. 信任模型
 
-- 信任锚是**目录签名公钥**，通过 `--market-keys FILE` 或 `ADK_MARKET_KEYS`
-  配置，格式与工件信任键一致：`key_id -> 64 hex Ed25519 公钥`。
+- 信任锚是**目录签名公钥与发布者签名公钥**，通过 `--market-keys FILE` 或
+  `ADK_MARKET_KEYS` 配置，格式与工件信任键一致：
+  `key_id -> 64 hex Ed25519 公钥`。
 - 目录签名验证通过后，条目才可信；包摘要必须与条目一致；包内资产摘要必须与
   `market.json` 一致。
-- 发布者签名可选；v1 以目录签名为准，第一方资产由目录维护者签名。
+- 发布者签名在 v1 必填。目录签名是第二层：目录签名保证“这个条目被目录维护者
+  收录”，发布者签名保证“这个包由声明的发布者产出”。单独执行
+  `market verify PATH` 只要求发布者签名与包内一致性，不要求目录。
+- 第一方资产的发布者键由目录维护者持有；外部发布者提供公钥，由部署方带外加入
+  `--market-keys`。
 - 离线包包含目录索引、包文件与校验清单，但**不包含信任公钥**；公钥仍由部署方
   带外配置。
 - 密钥轮换沿用信任键多 id 机制；旧 id 保留到过期。
@@ -121,18 +145,20 @@ v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。�
 
 ### 5. 一致性认证
 
-`market verify PATH|ID` 必须检查：
+`market verify PATH` 必须检查：
 
 1. `market.json` 与资产 Schema 合法；id/version/owner/license 齐全。
-2. 包摘要、资产摘要、签名与 `key_id` 正确。
-3. 不含真实密钥；只允许 `secret://` 引用；detect-secrets 无命中。
-4. 连接器：OpenAPI 3.x 合法；`servers` 为 https 或回环 http；只读；不声明写方法；
+2. 包与归档路径满足第 2 节安全规则；条目数、单文件大小、整包大小与压缩比在限
+   内；解压前后不出现符号链接或路径逃逸。
+3. 包摘要、资产摘要、发布者签名与 `key_id` 正确。
+4. 不含真实密钥；只允许 `secret://` 引用；detect-secrets 无命中。
+5. 连接器：OpenAPI 3.x 合法；`servers` 为 https 或回环 http；只读；不声明写方法；
    风险等级不低于目录策略；`auth_ref` 只允许 `secret://`。
-5. 场景模板：可 dry-run 实例化；声明的连接器依赖存在；不内嵌凭据。
-6. 策略包：`AccessPolicy` Schema 合法；不包含通配 admin 授权。
-7. 评估集：`EvalSuiteSpec` 合法；用例可在本地运行。
-8. 平台版本范围满足；不满足时拒绝安装并给出原因。
-9. 插件包：v1 直接拒绝，错误码固定。
+6. 场景模板：可 dry-run 实例化；声明的连接器依赖存在；不内嵌凭据。
+7. 策略包：`AccessPolicy` Schema 合法；不包含通配 admin 授权。
+8. 评估集：`EvalSuiteSpec` 合法；用例可在本地运行。
+9. 平台版本范围满足；不满足时拒绝安装并给出原因。
+10. 插件包：v1 直接拒绝，错误码固定。
 
 认证失败的资产不得进入目录；目录 CI 对每次提交运行同一套认证。
 
@@ -142,17 +168,23 @@ CLI：
 
 ```
 adk-agent market list [--catalog DIR|URL] [--market-keys FILE]
-adk-agent market show ID [--version V]
-adk-agent market verify PATH|ID
+adk-agent market show ID [--version V] [--market-keys FILE]
+adk-agent market verify PATH [--market-keys FILE]
 adk-agent market install ID|PATH [--target connectors|templates|policies|evals]
-adk-agent market bundle --out FILE [--catalog DIR|URL]
-adk-agent market import-bundle FILE
+                          [--market-keys FILE] [--force] [--allow-downgrade]
+adk-agent market bundle --out FILE [--catalog DIR|URL] [--market-keys FILE]
+adk-agent market import-bundle FILE [--market-keys FILE] [--force]
 ```
 
 - 连接器安装到现有 connector store（文件或 Postgres），**默认 disabled**；
   启用仍需 `connectors enable --id --auth-ref secret://...`。
 - 模板安装到 `--scenarios-templates-dir`；策略包安装到策略目录；评估集安装到
   评估目录。
+- 安装与导入都走第 2 节路径规则：先校验再落盘，写到临时目录后原子替换；同名
+  资产已存在且未给 `--force` 时拒绝。
+- 降级保护：目标位置已有同 id 的更高 semver 时拒绝安装，除非显式
+  `--allow-downgrade`；不同 id 互不影响。目录签名本身不提供抗回滚，这条由
+  客户端记录已安装版本后强制执行。
 - 安装不自动注册工具、不自动启用、不自动运行。
 - 离线包在内网导入时只做本地校验，不访问公网。
 - 控制台 v1 只做目录浏览与连接器安装：
@@ -166,7 +198,9 @@ adk-agent market import-bundle FILE
 - 每个资产必须有 Owner、semver、平台兼容范围、许可证、数据分级与风险等级。
 - 弃用提前一个版本公告；目录保留历史版本，不删除已安装版本。
 - id 命名空间归发布者所有；目录维护者负责防抢注与安全复核。
-- 目录 CI 校验签名、认证与兼容性；不合规直接失败。
+- 目录 CI 校验签名、认证、路径安全与兼容性；不合规直接失败。
+- 抗回滚：客户端记录每个 id 已安装的最高版本；没有显式 `--allow-downgrade`
+  时拒绝降级（第 6 节）。
 - 指标：认证通过率、安装成功率、离线导入成功率、新连接器上线时间、外部贡献数。
 
 ### 8. 明确不做
@@ -196,10 +230,11 @@ adk-agent market import-bundle FILE
 
 ## 切片
 
-1. SLICE-374：包模型（`market.json`）、`canonical_digest`、Ed25519 签名、
-   `market verify`、Schema 与契约 `docs/contracts/market.md`；先红后绿。
-2. SLICE-375：目录索引、信任键、`market list/show/install/bundle/import-bundle`；
-   文件与离线路径优先。
+1. SLICE-374：包模型（`market.json`）、`canonical_digest`、Ed25519 发布者签名、
+   路径与归档安全、`market verify`、Schema 与契约 `docs/contracts/market.md`；
+   先红后绿。
+2. SLICE-375：目录索引与 `catalog_digest` 范围、信任键、
+   `market list/show/install/bundle/import-bundle`、降级保护；文件与离线路径优先。
 3. SLICE-376：一致性认证规则、内置连接器/模板迁移、目录 CI 与 10 到 15 个第一方
    资产。
 4. SLICE-377：控制台目录页与连接器安装（复用现有能力）；贡献指南与运维手册。
