@@ -7,11 +7,9 @@ import json
 import re
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
-from .release import canonical_digest
 
 MARKET_SCHEMA_VERSION = 1
 MARKET_KINDS = ("connector", "template", "policy", "eval")
@@ -100,8 +98,8 @@ class MarketPermissions(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     read_only: bool
-    network_hosts: list[str] = Field(default_factory=list, max_length=32)
-    secrets: list[str] = Field(default_factory=list, max_length=32)
+    network_hosts: list[str] = Field(max_length=32)
+    secrets: list[str] = Field(max_length=32)
 
     @field_validator("read_only")
     @classmethod
@@ -208,18 +206,6 @@ class MarketPackage(BaseModel):
         return self
 
 
-def market_payload(package: MarketPackage) -> dict[str, Any]:
-    """The manifest content covered by the member digest."""
-    payload = package.model_dump(mode="json")
-    for key in _DIGEST_FIELDS:
-        payload.pop(key, None)
-    return payload
-
-
-def market_digest(package: MarketPackage) -> str:
-    return canonical_digest(market_payload(package))
-
-
 def _normalized_manifest(raw: bytes) -> bytes:
     try:
         document = json.loads(raw)
@@ -267,8 +253,6 @@ __all__ = [
     "MarketPackage",
     "MarketPermissions",
     "MarketPlatform",
-    "market_digest",
-    "market_payload",
     "package_tree_digest",
     "platform_supports",
     "safe_market_path",

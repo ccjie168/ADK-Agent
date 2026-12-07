@@ -38,8 +38,8 @@
 - `version`：semver，`^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$`。
 - `owner`/`description`：1–200 字符；`license`：1–100 字符。
 - `platform`：`min`/`max` 为 semver，闭区间；当前平台版本为 `adk_agent.__version__`。
-- `permissions.read_only` 必须为 `true`；`network_hosts` 最多 32 项；`secrets`
-  最多 32 项且每项 `secret://` 开头。
+- `permissions.read_only` 必须为 `true`；`network_hosts` 与 `secrets` 必填（可为
+  空数组），最多各 32 项；`secrets` 每项以 `secret://` 开头。
 - `data_classes`：`public`/`internal`/`confidential`/`restricted`，最多 4 项。
 - `risk_level`：`L1`–`L4`。
 - `assets`：1–128 项，`path` 唯一；`digest` 是资产文件的裸 sha256（bare hex）。
@@ -59,8 +59,9 @@ separators=(",", ":"), ensure_ascii=False)` 的 sha256，返回裸小写十六�
 
 1. 按相对 POSIX 路径排序全部成员（目录包与 zip 相同）。
 2. 每个成员记为 `path + NUL + 文件 sha256 + 换行`。
-3. `market.json` 的成员摘要用第 2 步的 `canonical_digest(market_payload)` 序列化
-   的 sha256，而不是原始文件字节（避免签名自身的循环引用）。
+3. `market.json` 的成员摘要用“去掉 `signature` 与 `created_at` 后按 `sort_keys`、
+   紧凑分隔符、`ensure_ascii=False` 序列化”的 sha256，而不是原始文件字节（避免
+   签名自身的循环引用）。`core.market.package_tree_digest` 是唯一实现。
 4. 对第 2 步的字节串求 sha256，输出裸十六进制。
 
 `signature` 是 Ed25519 对裸十六进制 `package_digest` 字符串的签名；签名原像编码与
@@ -98,8 +99,8 @@ separators=(",", ":"), ensure_ascii=False)` 的 sha256，返回裸小写十六�
 
 | 码 | 含义 |
 | --- | --- |
-| `market_invalid` | 模型/字段非法、kind 不接受、`read_only` 非 true、平台范围外、缺信任键 |
-| `market_untrusted` | 签名缺失、key_id 未知、签名无效 |
+| `market_invalid` | 模型/字段非法（含签名缺失或格式错）、kind 不接受、`read_only` 非 true、平台范围外、缺信任键 |
+| `market_untrusted` | key_id 未知、签名无效 |
 | `market_mismatch` | 包摘要、资产摘要或成员集合与声明不符 |
 | `market_unsafe` | 路径逃逸、符号链接、Windows 危险文件名 |
 | `market_limit` | 条目数、大小或压缩比超限 |
@@ -123,5 +124,7 @@ verified <kind> <id>@<version> package_digest=<hex> key=<key_id>
 
 - `tests/test_market_package.py::test_market_verify_rejects_an_undeclared_member`
 - `tests/test_market_package.py::test_market_path_rejects_windows_hazards`
+- `tests/test_market_package.py::test_market_loader_rejects_a_directory_junction`
+- `tests/test_market_package.py::test_market_loader_rejects_a_corrupt_deflate_stream`
 - `tests/test_market_package.py::test_market_trust_requires_role_groups`
 - `tests/test_market_package.py::test_market_verify_cli_reports_codes`

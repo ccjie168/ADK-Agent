@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,6 +23,7 @@ from adk_agent.core.market import (
     package_tree_digest,
     safe_market_path,
 )
+from adk_agent.registry import market as market_module
 from adk_agent.registry.market import (
     MarketError,
     MarketTrust,
@@ -127,6 +130,35 @@ def _zip_dir(source: Path, target: Path, *, wrapper: str | None = None) -> Path:
     return target
 
 
+def _mark_encrypted(archive: Path) -> None:
+    data = bytearray(archive.read_bytes())
+    for signature, flag_offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+        position = 0
+        while True:
+            position = data.find(signature, position)
+            if position < 0:
+                break
+            flags = int.from_bytes(
+                data[position + flag_offset : position + flag_offset + 2], "little"
+            )
+            data[position + flag_offset : position + flag_offset + 2] = (flags | 1).to_bytes(
+                2, "little"
+            )
+            position += 4
+    archive.write_bytes(data)
+
+
+def _flip_member_byte(archive: Path, name: str, *, offset: int) -> None:
+    with zipfile.ZipFile(archive) as source:
+        info = source.getinfo(name)
+    data = bytearray(archive.read_bytes())
+    start = info.header_offset + 30
+    start += int.from_bytes(data[info.header_offset + 26 : info.header_offset + 28], "little")
+    start += int.from_bytes(data[info.header_offset + 28 : info.header_offset + 30], "little")
+    data[start + offset] ^= 0xFF
+    archive.write_bytes(data)
+
+
 def test_market_package_accepts_a_valid_directory(tmp_path):
     key = _keypair()
     root = _write_package(tmp_path, key)
@@ -158,6 +190,10 @@ def test_package_tree_digest_is_stable_across_dir_and_zip(tmp_path):
     from_zip = load_market_package(archive)
 
     assert from_dir.package_digest == from_zip.package_digest
+    assert from_dir.package_digest != "0" * 64
+    changed = {path: path_data for path, path_data in from_dir.files.items()}
+    changed["openapi.json"] += b" "
+    assert package_tree_digest(changed) != from_dir.package_digest
 
 
 def test_market_verify_rejects_a_tampered_asset(tmp_path):
@@ -193,6 +229,7 @@ def test_market_verify_rejects_duplicate_and_case_colliding_members(tmp_path):
     with pytest.raises(MarketError) as duplicate:
         verify_market_package(archive, trust)
     assert duplicate.value.code == "market_mismatch"
+    assert "duplicate or case-colliding" in str(duplicate.value)
 
     archive = _zip_dir(root, tmp_path / "pkg2.zip")
     with zipfile.ZipFile(archive, "a") as extra:
@@ -200,6 +237,7 @@ def test_market_verify_rejects_duplicate_and_case_colliding_members(tmp_path):
     with pytest.raises(MarketError) as colliding:
         verify_market_package(archive, trust)
     assert colliding.value.code == "market_mismatch"
+    assert "duplicate or case-colliding" in str(colliding.value)
 
 
 def test_market_path_rejects_parent_and_absolute():
@@ -230,6 +268,74 @@ def test_market_loader_rejects_a_zip_symlink(tmp_path):
         load_market_package(archive)
 
     assert exc.value.code == "market_unsafe"
+
+
+def test_market_loader_rejects_a_directory_junction(tmp_path):
+    if os.name != "nt":
+        pytest.skip("directory junctions are Windows-only")
+    key = _keypair()
+    root = _write_package(tmp_path, key)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("host", encoding="utf-8")
+    result = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(root / "junc"), str(outside)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        pytest.skip("junction creation is not available")
+
+    with pytest.raises(MarketError) as exc:
+        load_market_package(root)
+
+    assert exc.value.code == "market_unsafe"
+
+
+def test_market_loader_rejects_an_encrypted_member(tmp_path):
+    key = _keypair()
+    root = _write_package(tmp_path, key)
+    archive = _zip_dir(root, tmp_path / "pkg.zip")
+    _mark_encrypted(archive)
+
+    with pytest.raises(MarketError) as exc:
+        load_market_package(archive)
+
+    assert exc.value.code == "market_unsafe"
+
+
+def test_market_loader_rejects_unsupported_compression(tmp_path):
+    archive = tmp_path / "pkg.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_BZIP2) as out:
+        out.writestr("market.json", "{}")
+
+    with pytest.raises(MarketError) as exc:
+        load_market_package(archive)
+
+    assert exc.value.code == "market_unsafe"
+
+
+def test_market_loader_rejects_a_corrupt_deflate_stream(tmp_path):
+    key = _keypair()
+    root = _write_package(tmp_path, key)
+    archive = _zip_dir(root, tmp_path / "pkg.zip")
+    _flip_member_byte(archive, "openapi.json", offset=2)
+
+    with pytest.raises(MarketError) as exc:
+        load_market_package(archive)
+
+    assert exc.value.code == "market_unavailable"
+
+
+def test_market_loader_rejects_the_total_size_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(market_module, "MAX_TOTAL_BYTES", 10)
+    key = _keypair()
+    root = _write_package(tmp_path, key)
+
+    with pytest.raises(MarketError) as exc:
+        load_market_package(root)
+
+    assert exc.value.code == "market_limit"
 
 
 def test_market_loader_rejects_too_many_entries(tmp_path):
@@ -362,6 +468,16 @@ def test_market_verify_cli_prints_identity(tmp_path, capsys):
         "verified connector connector.sap.material@1.0.0 "
         f"package_digest={load_market_package(root).package_digest} key=market-1"
     ) in capsys.readouterr().out
+
+
+def test_market_verify_cli_uses_environment_keys(tmp_path, monkeypatch, capsys):
+    key = _keypair()
+    root = _write_package(tmp_path, key)
+    monkeypatch.setenv("ADK_MARKET_KEYS", _trust(tmp_path, key).read_text())
+
+    cli.main(["market", "verify", str(root)])
+
+    assert "verified connector connector.sap.material@1.0.0" in capsys.readouterr().out
 
 
 def test_market_verify_cli_requires_keys(tmp_path, monkeypatch, capsys):

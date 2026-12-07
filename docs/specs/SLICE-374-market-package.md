@@ -33,8 +33,8 @@
 - [x] `MarketPackage`/`MarketAsset`/`MarketPlatform`/`MarketPermissions` 模型，
   `extra="forbid"`，kind 只允许 connector/template/policy/eval，`read_only` 必为
   true -> `test_market_package_accepts_a_valid_directory`
-- [x] `market_digest` 与 `package_tree_digest` 独立实现且只依赖 `canonical_digest`
-  的序列化规则；目录与 zip 的摘要一致 ->
+- [x] `package_tree_digest` 是唯一的包摘要算法（`market.json` 规范化后参与）；
+  目录与 zip 的摘要一致，改动任一字节即改变摘要 ->
   `test_package_tree_digest_is_stable_across_dir_and_zip`
 - [x] zip 允许单个顶层目录包裹 ->
   `test_market_package_accepts_a_zip_with_a_wrapper_directory`
@@ -47,9 +47,16 @@
   `test_market_path_rejects_parent_and_absolute`、
   `test_market_path_rejects_windows_hazards`
 - [x] zip 符号链接条目拒绝 -> `test_market_loader_rejects_a_zip_symlink`
+- [x] 目录成员的解析路径必须仍在包根内；Windows 目录联接（junction）不能把
+  包外文件读成成员 -> `test_market_loader_rejects_a_directory_junction`
+- [x] 加密成员、非存储/Deflate 压缩、损坏的 Deflate 流都拒绝 ->
+  `test_market_loader_rejects_an_encrypted_member`、
+  `test_market_loader_rejects_unsupported_compression`、
+  `test_market_loader_rejects_a_corrupt_deflate_stream`
 - [x] 条目数、单文件大小、整包大小、压缩比边界 ->
   `test_market_loader_rejects_too_many_entries`、
   `test_market_loader_rejects_oversize_members`、
+  `test_market_loader_rejects_the_total_size_cap`、
   `test_market_loader_rejects_a_suspicious_compression_ratio`
 - [x] 信任键角色分组：缺 `publishers`、发布者键只出现在 `catalogs` 都拒绝 ->
   `test_market_trust_requires_role_groups`
@@ -63,7 +70,8 @@
   `verified <kind> <id>@<version> package_digest=<hex> key=<key_id>` ->
   `test_market_verify_cli_prints_identity`
 - [x] CLI 缺少信任键或 `ADK_MARKET_KEYS` 时拒绝 ->
-  `test_market_verify_cli_requires_keys`
+  `test_market_verify_cli_requires_keys`；环境变量回退可用 ->
+  `test_market_verify_cli_uses_environment_keys`
 - [x] CLI 失败输出固定错误码并退出 1 ->
   `test_market_verify_cli_reports_codes`
 - [x] `docs/contracts/market.md` 与 `docs/contracts/market.schema.json` 入库，契约
@@ -83,6 +91,9 @@
   在解压前拒绝（`test_market_loader_rejects_a_suspicious_compression_ratio`）
 - [x] 信任键文件把发布者键放到 `catalogs` 组，`market verify` 必须拒绝
   （`test_market_trust_requires_role_groups`）
+- [x] 在包目录里用 `mklink /J` 把外部目录挂成子目录，`rglob` 会把包外文件读成
+  成员；`resolve()` 包含检查必须拒绝
+  （`test_market_loader_rejects_a_directory_junction`）
 
 ## 契约（如涉及对外接口）
 

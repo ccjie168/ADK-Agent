@@ -6,6 +6,7 @@ import hashlib
 import json
 import stat
 import zipfile
+import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -141,9 +142,12 @@ def _installed_version() -> str:
 def _read_directory(root: Path) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     total = 0
+    base = root.resolve()
     for entry in sorted(root.rglob("*")):
         if entry.is_symlink():
             raise MarketError("market_unsafe", f"symlink member {entry.name!r}")
+        if not entry.resolve().is_relative_to(base):
+            raise MarketError("market_unsafe", f"member {entry.name!r} escapes the package root")
         if entry.is_dir():
             continue
         if not entry.is_file():
@@ -207,7 +211,7 @@ def _read_archive(path: Path) -> dict[str, bytes]:
             total += info.file_size
             try:
                 files[name] = archive.read(info)
-            except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
+            except (OSError, RuntimeError, zipfile.BadZipFile, zlib.error) as exc:
                 raise MarketError("market_unavailable", f"cannot read {name!r}: {exc}") from None
     return files
 
@@ -229,8 +233,6 @@ def _build_package(files: Mapping[str, bytes]) -> LoadedMarketPackage:
     if raw is None:
         raise MarketError("market_invalid", "package has no market.json")
     names = list(files)
-    if len(set(names)) != len(names):
-        raise MarketError("market_mismatch", "package has duplicate members")
     if len({name.lower() for name in names}) != len(names):
         raise MarketError("market_mismatch", "package has case-colliding members")
     try:

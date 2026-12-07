@@ -5610,7 +5610,15 @@ def main(argv: list[str] | None = None) -> None:
     elif args.cmd == "market":
         from .registry.market import MarketError, MarketTrust, verify_market_package
 
-        keys = args.market_keys or os.environ.get("ADK_MARKET_KEYS")
+        keys: str | None
+        if args.market_keys:
+            try:
+                keys = Path(args.market_keys).read_text(encoding="utf-8")
+            except OSError as exc:
+                print(f"market verify failed: market_unavailable: {exc}", file=sys.stderr)
+                raise SystemExit(1) from None
+        else:
+            keys = os.environ.get("ADK_MARKET_KEYS")
         if not keys:
             print(
                 "market verify failed: market_invalid: "
@@ -5619,7 +5627,7 @@ def main(argv: list[str] | None = None) -> None:
             )
             raise SystemExit(1)
         try:
-            market_trust = MarketTrust.from_json(Path(keys).read_text(encoding="utf-8"))
+            market_trust = MarketTrust.from_json(keys)
             verified = verify_market_package(args.path, market_trust)
         except MarketError as exc:
             print(f"market verify failed: {exc.code}: {exc}", file=sys.stderr)

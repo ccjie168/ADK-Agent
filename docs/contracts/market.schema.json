@@ -56,7 +56,9 @@
         }
       },
       "required": [
-        "read_only"
+        "read_only",
+        "network_hosts",
+        "secrets"
       ],
       "title": "MarketPermissions",
       "type": "object"
