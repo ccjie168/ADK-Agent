@@ -50,17 +50,23 @@
   `test_market_install_connector_is_disabled`
 - [x] 包内 id/kind/version 与目录条目不一致拒绝 ->
   `test_market_install_rejects_identity_mismatch`
-- [x] 安装记录 `<target-dir>/.market-installed.json` ->
-  `test_market_install_records_the_installed_version`
+- [x] 安装记录 `<target-dir>/.market/installed.json`，且不破坏连接器/模板的
+  `*.json` 扫描 -> `test_market_install_records_the_installed_version`、
+  `test_market_install_keeps_the_connector_store_readable`；状态文件损坏时
+  拒绝 -> `test_market_install_rejects_a_malformed_state_file`
+- [x] 条目摘要与包不符时拒绝 -> `test_market_install_rejects_a_digest_mismatch`
+- [x] URL 目录的包路径相对索引目录解析 ->
+  `test_catalog_url_resolves_packages_under_the_index_directory`
 - [x] 降级默认拒绝，显式 `--allow-downgrade` 允许 ->
   `test_market_install_refuses_a_downgrade`（同一用例覆盖两种分支）
 - [x] 同名目标已存在且未给 `--force` 时拒绝 ->
   `test_market_install_refuses_to_overwrite_without_force`
 - [x] 离线包只含 `index.json` 与条目引用的包 ->
   `test_market_bundle_contains_index_and_referenced_packages_only`
-- [x] `import-bundle` 校验后安装；未引用成员、被篡改包拒绝 ->
+- [x] `import-bundle` 校验后安装；未引用/重复成员、被篡改包拒绝 ->
   `test_market_import_bundle_verifies_and_installs`、
   `test_market_import_bundle_rejects_unreferenced_members`、
+  `test_market_import_bundle_rejects_duplicate_members`、
   `test_market_import_bundle_rejects_a_tampered_package`
 - [x] 契约更新 `docs/contracts/market.md` 与 `docs/contracts/cli.md`
 - [x] `python scripts/check.py --full` 全绿

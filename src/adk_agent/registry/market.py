@@ -189,7 +189,8 @@ def verify_market_package_bytes(
 
 
 MAX_INDEX_BYTES = 1024 * 1024
-STATE_FILE = ".market-installed.json"
+STATE_DIR = ".market"
+STATE_FILE = "installed.json"
 TARGET_KINDS = {
     "connectors": "connector",
     "templates": "template",
@@ -211,11 +212,13 @@ def load_market_index(source: str | Path) -> LoadedMarketCatalog:
     if text.startswith(("http://", "https://")):
         _check_catalog_url(text)
         raw = _fetch_bytes(text, MAX_INDEX_BYTES)
-        base = text
+        base = text.rsplit("/", 1)[0] + "/"
     else:
         root = Path(source)
         path = root / "index.json" if root.is_dir() else root
         try:
+            if path.stat().st_size > MAX_INDEX_BYTES:
+                raise MarketError("market_limit", "catalog index exceeds 1 MiB")
             raw = path.read_bytes()
         except OSError as exc:
             raise MarketError("market_unavailable", f"cannot read index: {exc}") from None
@@ -244,7 +247,7 @@ def select_market_entry(
         matches = [entry for entry in matches if entry.version == version]
     if not matches:
         raise MarketError("market_invalid", f"catalog has no {package_id!r} entry")
-    return max(matches, key=lambda entry: _version_tuple(entry.version))
+    return max(matches, key=lambda entry: _version_key(entry.version))
 
 
 def fetch_market_package(
@@ -288,7 +291,7 @@ async def install_market_package(
     current = state.get(package.id)
     if (
         current is not None
-        and _safe_version_tuple(current) > _version_tuple(package.version)
+        and _version_key(current) > _version_key(package.version)
         and not allow_downgrade
     ):
         raise MarketError(
@@ -373,6 +376,8 @@ def _build_catalog(raw: bytes, base: str) -> LoadedMarketCatalog:
 def _check_catalog_url(url: str) -> None:
     parts = urlsplit(url)
     host = (parts.hostname or "").lower()
+    if parts.username is not None or parts.password is not None:
+        raise MarketError("market_unsafe", "catalog URLs must not carry credentials")
     if parts.scheme == "https":
         return
     if parts.scheme == "http" and host in {"127.0.0.1", "localhost", "::1"}:
@@ -412,17 +417,14 @@ def _check_identity(entry: MarketIndexEntry, loaded: LoadedMarketPackage) -> Non
         raise MarketError("market_mismatch", "package digest does not match the catalog entry")
 
 
-def _version_tuple(value: str) -> tuple[int, int, int]:
-    core = value.split("-", 1)[0].split("+", 1)[0]
-    major, minor, patch = (int(part) for part in core.split("."))
-    return major, minor, patch
-
-
-def _safe_version_tuple(value: str) -> tuple[int, int, int]:
+def _version_key(value: str) -> tuple[int, int, int, int, str]:
+    core, _, prerelease = value.partition("-")
+    core = core.split("+", 1)[0]
     try:
-        return _version_tuple(value)
+        major, minor, patch = (int(part) for part in core.split("."))
     except ValueError:
-        return (0, 0, 0)
+        raise MarketError("market_invalid", f"invalid semver {value!r}") from None
+    return (major, minor, patch, 0 if prerelease else 1, prerelease)
 
 
 async def _install_connector(
@@ -454,13 +456,16 @@ async def _install_connector(
         }
     )
     path = directory / f"{spec.connector_id}.json"
-    if path.exists():
-        if not force:
-            raise MarketError("market_invalid", f"{path.name} exists; --force is required")
+    backup = path.read_bytes() if path.exists() else None
+    if backup is not None and not force:
+        raise MarketError("market_invalid", f"{path.name} exists; --force is required")
+    if backup is not None:
         path.unlink()
     try:
         await FileConnectorStore(directory).add(spec)
     except ConnectorStoreError as exc:
+        if backup is not None:
+            _atomic_write(path, backup)
         raise MarketError("market_mismatch", f"connector store rejected the asset: {exc}") from None
     return path
 
@@ -480,19 +485,28 @@ def _install_asset(
 
 
 def _state_path(directory: Path) -> Path:
-    return directory / STATE_FILE
+    return directory / STATE_DIR / STATE_FILE
 
 
 def _read_state(directory: Path) -> dict[str, str]:
+    path = _state_path(directory)
     try:
-        data = json.loads(_state_path(directory).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return {}
-    if not isinstance(data, dict):
-        return {}
-    return {
-        key: value for key, value in data.items() if isinstance(key, str) and isinstance(value, str)
-    }
+    except OSError as exc:
+        raise MarketError("market_unavailable", f"cannot read state file: {exc}") from None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise MarketError("market_invalid", "state file is not valid JSON") from None
+    if not isinstance(data, dict) or any(
+        not isinstance(key, str) or not isinstance(value, str) for key, value in data.items()
+    ):
+        raise MarketError("market_invalid", "state file must map package ids to versions")
+    for value in data.values():
+        _version_key(value)
+    return dict(data)
 
 
 def _write_state(directory: Path, state: Mapping[str, str]) -> None:

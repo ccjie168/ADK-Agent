@@ -90,8 +90,12 @@
 ## 目录来源
 
 - `--catalog DIR` 读取 `DIR/index.json`；`--catalog URL` 只接受 `https://` 与
-  回环 `http://127.0.0.1`、`http://localhost`、`http://[::1]`。
-- 不跟随重定向、不读代理环境变量、超时 10 秒；索引不超过 1 MiB。
+  回环 `http://127.0.0.1`、`http://localhost`、`http://[::1]`；URL 不得携带
+  用户名或密码。
+- URL 目录的包路径相对索引 URL 所在目录解析（`.../dir/index.json` 的包在
+  `.../dir/<package_path>`）。
+- 不跟随重定向、不读代理环境变量、超时 10 秒；索引不超过 1 MiB，本地与远端都
+  在读取前/流式读取时截断。
 - 索引的 `catalog_id` 不在 `catalogs` 中时直接拒绝，不回退到其他组。
 
 ## 安装
@@ -110,8 +114,10 @@ adk-agent market install ID --catalog DIR|URL --market-keys FILE \
   - `templates`/`policies`/`evals`：把资产文件写到
     `<target-dir>/<id>-<version><原扩展名>`。
 - 所有写入先写同目录临时文件再原子替换；目标已存在且未给 `--force` 时拒绝。
-- `<target-dir>/.market-installed.json` 记录 `{id: version}`。目标已有同 id 的
-  更高 semver 时拒绝，除非显式 `--allow-downgrade`。
+- `<target-dir>/.market/installed.json` 记录 `{id: version}`（放在隐藏子目录，
+  避免被连接器/模板的 `*.json` 扫描当成资产）。目标已有同 id 的更高 semver 时
+  拒绝，除非显式 `--allow-downgrade`；状态文件损坏时按 `market_invalid` 拒绝，
+  不静默放行降级。semver 预发布版本低于同号的正式版本。
 - 安装不启用连接器、不注册工具、不运行评估集。
 
 ## 离线包

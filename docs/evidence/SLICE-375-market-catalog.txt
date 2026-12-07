@@ -15,7 +15,7 @@ SLICE-375 生态市场目录、安装与离线包 — 证据（ADR-0059）
 
 ## 绿态
 
-- `tests/test_market_catalog.py`：22 passed。
+- `tests/test_market_catalog.py`：27 passed。
 - 新增 `MarketIndex`/`MarketIndexEntry`、`catalog_digest`、`MarketTrust.verify_catalog`、
   `load_market_index`/`verify_market_index`、`install_market_package`、
   `write_market_bundle`/`read_market_bundle`，以及五个 CLI 子命令。
@@ -26,7 +26,7 @@ SLICE-375 生态市场目录、安装与离线包 — 证据（ADR-0059）
 
     --fast: [PASS] format / lint / types / layering / specs / test / secrets
             ALL PASS
-            test 步: 3090 passed, 114 skipped，覆盖率 81.43%
+            test 步: 3095 passed, 114 skipped，覆盖率 81.43%
 
     --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
             ALL PASS（test 步骤与 --fast 同一调用）
@@ -44,6 +44,25 @@ SLICE-375 生态市场目录、安装与离线包 — 证据（ADR-0059）
   `--force` 拒绝覆盖。所有写入先写临时文件再原子替换。
 - 离线包成员恰好为 `index.json` 与条目 `package_path`；追加成员、重复/大小写
   冲突、被替换的包都拒绝。`bundle` 先验证字节再写入，避免校验与读取之间的漂移。
+
+## 独立验证与修复
+
+独立只读代理对 52bb2d2 给出 REJECT：
+
+- BLOCKING：状态文件 `.market-installed.json` 放在目标目录顶层，连接器与模板
+  加载器会 `glob("*.json")` 把它当资产解析，安装后 `connectors list`/`serve-tool-gateway`
+  与 `load_templates` 直接失败。已改为 `<target-dir>/.market/installed.json`，
+  并添加安装后 `FileConnectorStore.list` 可读的用例。
+- 非阻断：状态文件损坏会静默放行降级；已改为 `market_invalid` 拒绝。
+- 非阻断：远端目录的 `base` 是完整 index URL，包 URL 会拼成
+  `.../index.json/packages/...`；已改为索引所在目录，并加解析用例。
+- 非阻断：本地索引先整读再判断 1 MiB；已改为先 `stat`。
+- 非阻断：预发布版本与正式版本比较相等；版本键加入预发布标记。
+- 非阻断：`--force` 安装连接器先删旧文件，失败会丢数据；已改为失败回滚。
+- 非阻断：URL 可携带 userinfo 并出现在错误里；已在来源检查中拒绝。
+- 非阻断：补条目摘要不符、损坏状态、重复 bundle 成员、远端 basename 用例。
+
+修复后 `--fast` 与 `--full` 均 ALL PASS，数字见上。
 
 ## 已知边界
 

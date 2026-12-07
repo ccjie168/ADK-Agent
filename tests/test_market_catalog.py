@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from adk_agent import cli
 from adk_agent.core.market import MarketError, MarketIndex, catalog_digest
+from adk_agent.registry import market as market_module
 from adk_agent.registry.market import load_market_index, verify_market_index
 from adk_agent.registry.signing import sign_digest
 
@@ -515,7 +516,7 @@ def test_market_install_records_the_installed_version(tmp_path):
 
     _install(root, keys, "templates", tmp_path / "templates")
 
-    state = json.loads((tmp_path / "templates/.market-installed.json").read_text())
+    state = json.loads((tmp_path / "templates/.market/installed.json").read_text())
     assert state == {"template.support.ticket": "1.0.0"}
 
 
@@ -551,7 +552,7 @@ def test_market_install_refuses_a_downgrade(tmp_path):
     assert exc.value.code == 1
 
     _install(root, keys, "templates", directory, "--version", "1.0.0", "--allow-downgrade")
-    state = json.loads((directory / ".market-installed.json").read_text())
+    state = json.loads((directory / ".market/installed.json").read_text())
     assert state == {"template.support.ticket": "1.0.0"}
 
 
@@ -760,3 +761,179 @@ def test_market_import_bundle_rejects_a_tampered_package(tmp_path, capsys):
 
     assert exc.value.code == 1
     assert "market_unavailable" in capsys.readouterr().err
+
+
+def test_catalog_url_resolves_packages_under_the_index_directory(monkeypatch):
+    key = _keypair()
+    entry = {
+        "id": "connector.sap.material",
+        "kind": "connector",
+        "version": "1.0.0",
+        "owner": "ADK",
+        "summary": "sap",
+        "platform": {"min": "0.1.0", "max": "0.2.0"},
+        "permissions": {"read_only": True},
+        "data_classes": ["internal"],
+        "risk_level": "L2",
+        "package_digest": "a" * 64,
+        "package_path": "packages/sap.zip",
+    }
+    raw = _signed_index(key, [entry]).model_dump_json().encode()
+    monkeypatch.setattr(market_module, "_fetch_bytes", lambda url, limit: raw)
+
+    catalog = load_market_index("https://example.com/dir/index.json")
+
+    assert catalog.base == "https://example.com/dir/"
+
+
+def test_market_install_keeps_the_connector_store_readable(tmp_path):
+    import asyncio
+
+    from adk_agent.registry import FileConnectorStore
+
+    catalog_key, publisher_key = _keypair(), _keypair()
+    root = _catalog(tmp_path, catalog_key, publisher_key, [{}])
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+    directory = tmp_path / "connectors"
+
+    cli.main(
+        [
+            "market",
+            "install",
+            "connector.sap.material",
+            "--catalog",
+            str(root),
+            "--market-keys",
+            str(keys),
+            "--target",
+            "connectors",
+            "--target-dir",
+            str(directory),
+        ]
+    )
+
+    specs = asyncio.run(FileConnectorStore(directory).list(None))
+    assert [spec.connector_id for spec in specs] == ["connector.sap.material"]
+
+
+def test_market_install_rejects_a_digest_mismatch(tmp_path, capsys):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    root = tmp_path / "catalog"
+    root.mkdir()
+    package = _package(
+        tmp_path,
+        publisher_key,
+        kind="template",
+        package_id="template.x.y",
+        asset_name="scenario.json",
+        asset_type="template",
+        data=b"{}",
+    )
+    target = root / "packages/template.x.y-1.0.0.zip"
+    target.parent.mkdir()
+    _zip_package(package, target)
+    entry = _entry(package, digest="b" * 64)
+    (root / "index.json").write_text(
+        _signed_index(catalog_key, [entry]).model_dump_json(), encoding="utf-8"
+    )
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(
+            [
+                "market",
+                "install",
+                "template.x.y",
+                "--catalog",
+                str(root),
+                "--market-keys",
+                str(keys),
+                "--target",
+                "templates",
+                "--target-dir",
+                str(tmp_path / "templates"),
+            ]
+        )
+
+    assert exc.value.code == 1
+    assert "market_mismatch" in capsys.readouterr().err
+
+
+def test_market_install_rejects_a_malformed_state_file(tmp_path, capsys):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    root = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        [
+            {
+                "kind": "template",
+                "package_id": "template.support.ticket",
+                "asset_name": "scenario.json",
+                "asset_type": "template",
+                "data": b"{}",
+            }
+        ],
+    )
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+    directory = tmp_path / "templates"
+    (directory / ".market").mkdir(parents=True)
+    (directory / ".market/installed.json").write_text("not json", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exc:
+        _install(root, keys, "templates", directory)
+
+    assert exc.value.code == 1
+    assert "market_invalid" in capsys.readouterr().err
+
+
+def test_market_import_bundle_rejects_duplicate_members(tmp_path, capsys):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    root = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        [
+            {
+                "kind": "template",
+                "package_id": "template.support.ticket",
+                "asset_name": "scenario.json",
+                "asset_type": "template",
+                "data": b"{}",
+            }
+        ],
+    )
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+    bundle = tmp_path / "bundle.zip"
+    cli.main(
+        [
+            "market",
+            "bundle",
+            "--out",
+            str(bundle),
+            "--catalog",
+            str(root),
+            "--market-keys",
+            str(keys),
+        ]
+    )
+    with zipfile.ZipFile(bundle, "a") as extra:
+        extra.writestr("index.json", b"duplicate")
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(
+            [
+                "market",
+                "import-bundle",
+                str(bundle),
+                "--market-keys",
+                str(keys),
+                "--target",
+                "templates",
+                "--target-dir",
+                str(tmp_path / "imported"),
+            ]
+        )
+
+    assert exc.value.code == 1
+    assert "market_mismatch" in capsys.readouterr().err
