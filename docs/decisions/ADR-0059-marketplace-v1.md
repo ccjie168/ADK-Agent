@@ -1,0 +1,214 @@
+# ADR-0059 生态市场 v1：签名目录、一致性认证与离线包（Proposed）
+
+状态: Proposed
+日期: 2026-12-07
+依赖: ADR-0008（工件与信任）、ADR-0044（载入侧构建签名）、ADR-0048（场景模板）、
+      ADR-0054（插件隔离）、ADR-0057（签名发布记录）
+
+## 背景
+
+平台的连接器、场景模板、策略包与评估集目前以“内置示例 + 手工导入”为主：
+
+- 连接器示例在包里，OpenAPI 导入只接受内置示例；没有版本、Owner、兼容范围与
+  签名。
+- 场景模板只有 5 个内置文件，没有目录、更新与来源校验。
+- 插件有 entry point 与宿主隔离，但没有包格式、签名与安装流程。
+- 控制台只能看内置示例，没有可搜索、可安装、可离线导入的资产目录。
+
+试点条件受限期间，先把“资产化”做扎实，既能形成生态，也能为将来的跨系统 PoC
+准备连接器与模板。单人、半年、私有化的约束要求 v1 简单、可验证、可离线。
+
+## 决策
+
+v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。资产以声明式为主，
+代码型插件后置。
+
+### 1. 资产类型与优先级
+
+| 类型 | v1 | 说明 |
+| --- | --- | --- |
+| 连接器（OpenAPI/MCP） | 支持 | 只读优先；安装后默认 disabled |
+| 场景模板 | 支持 | 声明依赖的连接器与凭据引用 |
+| 策略包 | 支持 | `AccessPolicy` 与工具授权/审批模板 |
+| 评估集 | 支持 | `EvalSuiteSpec`，可在 CI 运行 |
+| 工具插件 | 不支持 | 代码执行与沙箱签名另开 ADR |
+| Agent 蓝图 | 后置 | 先复用模板与 manifest |
+
+### 2. 包格式
+
+一个资产包是目录或 zip，根目录有 `market.json`：
+
+```json
+{
+  "schema_version": 1,
+  "id": "connector.sap.material",
+  "kind": "connector",
+  "version": "1.0.0",
+  "owner": "ADK First Party",
+  "description": "SAP material master read-only connector",
+  "license": "Apache-2.0",
+  "platform": {"min": "0.1.0", "max": "0.2.0"},
+  "permissions": {
+    "read_only": true,
+    "network_hosts": ["sap.example.com"],
+    "secrets": ["secret://local/sap"]
+  },
+  "data_classes": ["internal"],
+  "risk_level": "L2",
+  "assets": [
+    {"path": "openapi.json", "type": "openapi", "digest": "sha256:<64 hex>"}
+  ],
+  "signature": "<128 hex>",
+  "key_id": "market-1",
+  "created_at": "2026-12-07T10:00:00Z"
+}
+```
+
+- `id` 使用 `<kind>.<publisher>.<name>`，小写安全字符，全局唯一。
+- `version` 使用 semver；同一 id 的新版本不得改变既有字段语义。
+- `platform` 是平台版本范围，超出范围拒绝安装。
+- `permissions.read_only` 在 v1 必须为 `true`；写连接器不接受。
+- 包摘要 `package_digest` 使用现有 `canonical_digest`，覆盖除
+  `signature`/`created_at` 外的全部字段（`key_id` 参与签名）。
+- 签名使用 Ed25519，密钥与 `--artifact-keys` 同格式；`signature` 覆盖
+  `package_digest`。
+
+### 3. 目录索引
+
+目录是一个静态 `index.json`，可放在 Git 仓库、对象存储或企业内网文件服务：
+
+```json
+{
+  "schema_version": 1,
+  "catalog_id": "official",
+  "generated_at": "2026-12-07T10:00:00Z",
+  "entries": [
+    {
+      "id": "connector.sap.material",
+      "kind": "connector",
+      "version": "1.0.0",
+      "owner": "ADK First Party",
+      "summary": "SAP material master, read-only",
+      "platform": {"min": "0.1.0", "max": "0.2.0"},
+      "permissions": {"read_only": true},
+      "data_classes": ["internal"],
+      "risk_level": "L2",
+      "package_digest": "<64 hex>",
+      "package_path": "packages/connector.sap.material-1.0.0.zip"
+    }
+  ],
+  "signature": "<128 hex>",
+  "key_id": "catalog-1"
+}
+```
+
+- 目录索引单独签名；`key_id` 参与签名内容。
+- 客户端可配置多个目录（官方、企业私有），各自固定信任键。
+- 条目只引用包摘要与相对路径；安装前重新校验包摘要与签名。
+- 目录本身不执行代码，不依赖账号体系。
+
+### 4. 信任模型
+
+- 信任锚是**目录签名公钥**，通过 `--market-keys FILE` 或 `ADK_MARKET_KEYS`
+  配置，格式与工件信任键一致：`key_id -> 64 hex Ed25519 公钥`。
+- 目录签名验证通过后，条目才可信；包摘要必须与条目一致；包内资产摘要必须与
+  `market.json` 一致。
+- 发布者签名可选；v1 以目录签名为准，第一方资产由目录维护者签名。
+- 离线包包含目录索引、包文件与校验清单，但**不包含信任公钥**；公钥仍由部署方
+  带外配置。
+- 密钥轮换沿用信任键多 id 机制；旧 id 保留到过期。
+- 不信任匿名目录、未签名目录与 HTTP 明文目录（回环开发地址除外）。
+
+### 5. 一致性认证
+
+`market verify PATH|ID` 必须检查：
+
+1. `market.json` 与资产 Schema 合法；id/version/owner/license 齐全。
+2. 包摘要、资产摘要、签名与 `key_id` 正确。
+3. 不含真实密钥；只允许 `secret://` 引用；detect-secrets 无命中。
+4. 连接器：OpenAPI 3.x 合法；`servers` 为 https 或回环 http；只读；不声明写方法；
+   风险等级不低于目录策略；`auth_ref` 只允许 `secret://`。
+5. 场景模板：可 dry-run 实例化；声明的连接器依赖存在；不内嵌凭据。
+6. 策略包：`AccessPolicy` Schema 合法；不包含通配 admin 授权。
+7. 评估集：`EvalSuiteSpec` 合法；用例可在本地运行。
+8. 平台版本范围满足；不满足时拒绝安装并给出原因。
+9. 插件包：v1 直接拒绝，错误码固定。
+
+认证失败的资产不得进入目录；目录 CI 对每次提交运行同一套认证。
+
+### 6. 安装与离线
+
+CLI：
+
+```
+adk-agent market list [--catalog DIR|URL] [--market-keys FILE]
+adk-agent market show ID [--version V]
+adk-agent market verify PATH|ID
+adk-agent market install ID|PATH [--target connectors|templates|policies|evals]
+adk-agent market bundle --out FILE [--catalog DIR|URL]
+adk-agent market import-bundle FILE
+```
+
+- 连接器安装到现有 connector store（文件或 Postgres），**默认 disabled**；
+  启用仍需 `connectors enable --id --auth-ref secret://...`。
+- 模板安装到 `--scenarios-templates-dir`；策略包安装到策略目录；评估集安装到
+  评估目录。
+- 安装不自动注册工具、不自动启用、不自动运行。
+- 离线包在内网导入时只做本地校验，不访问公网。
+- 控制台 v1 只做目录浏览与连接器安装：
+  - `GET /api/market/catalog` 使用 `connectors.read`；
+  - `POST /api/market/install` 使用 `connectors.manage`；
+  - 不新增能力，不改变现有 RBAC。
+- 现有 `/api/connector-examples` 保留一个版本，目录页优先读取市场。
+
+### 7. 治理
+
+- 每个资产必须有 Owner、semver、平台兼容范围、许可证、数据分级与风险等级。
+- 弃用提前一个版本公告；目录保留历史版本，不删除已安装版本。
+- id 命名空间归发布者所有；目录维护者负责防抢注与安全复核。
+- 目录 CI 校验签名、认证与兼容性；不合规直接失败。
+- 指标：认证通过率、安装成功率、离线导入成功率、新连接器上线时间、外部贡献数。
+
+### 8. 明确不做
+
+- 账号、评分、评论、支付、分成。
+- 托管市场服务与公网 registry。
+- 代码型插件上架与执行。
+- 允许资产携带真实密钥、直连生产库或声明写操作。
+- 未签名目录与未签名包的信任。
+- 自动启用连接器或自动运行评估集。
+
+## 后果
+
+- 企业内网可以在无公网条件下获得可验证的资产；第一方连接器与模板可以快速复制
+  到试点。
+- 目录与包格式成为新的对外契约，需要长期兼容；v1 字段冻结后只做加法。
+- 单人维护成本集中在目录 CI 与认证规则；不做交易市场，避免账号与支付负担。
+- 插件市场推迟，直到签名、沙箱与权限声明成熟。
+
+## 备选方案
+
+1. **托管市场 + 账号/评分/支付**：被否，v1 无此需求，私有化部署也不兼容。
+2. **直接用 PyPI/npm 分发**：被否，信任模型与声明式资产不匹配，且无法离线。
+3. **无签名 Git 目录**：被否，供应链风险不可接受。
+4. **v1 直接支持代码插件**：被否，沙箱、签名与权限声明尚未验证。
+5. **只做内置示例，不做目录**：被否，无法形成生态与版本治理。
+
+## 切片
+
+1. SLICE-374：包模型（`market.json`）、`canonical_digest`、Ed25519 签名、
+   `market verify`、Schema 与契约 `docs/contracts/market.md`；先红后绿。
+2. SLICE-375：目录索引、信任键、`market list/show/install/bundle/import-bundle`；
+   文件与离线路径优先。
+3. SLICE-376：一致性认证规则、内置连接器/模板迁移、目录 CI 与 10 到 15 个第一方
+   资产。
+4. SLICE-377：控制台目录页与连接器安装（复用现有能力）；贡献指南与运维手册。
+5. SLICE-378（后置）：插件包规范与沙箱签名，需另开 ADR。
+
+## 待用户确认
+
+- 接受 v1 只做签名目录、认证与离线包，不做交易型市场。
+- 接受 v1 只支持声明式资产，代码插件后置。
+- 接受连接器安装后默认 disabled，启用仍需显式 `connectors enable`。
+- 接受复用 `connectors.read`/`connectors.manage`，不新增能力。
+- 接受目录信任锚由部署方带外配置，离线包不携带公钥。
