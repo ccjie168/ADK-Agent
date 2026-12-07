@@ -53,10 +53,14 @@
 - [x] 安装记录 `<target-dir>/.market/installed.json`，且不破坏连接器/模板的
   `*.json` 扫描 -> `test_market_install_records_the_installed_version`、
   `test_market_install_keeps_the_connector_store_readable`；状态文件损坏时
-  拒绝 -> `test_market_install_rejects_a_malformed_state_file`
+  拒绝 -> `test_market_install_rejects_a_malformed_state_file`、
+  `test_market_install_rejects_a_non_utf8_state_file`
 - [x] 条目摘要与包不符时拒绝 -> `test_market_install_rejects_a_digest_mismatch`
-- [x] URL 目录的包路径相对索引目录解析 ->
-  `test_catalog_url_resolves_packages_under_the_index_directory`
+- [x] URL 目录的包路径相对索引目录解析（含裸主机） ->
+  `test_catalog_url_resolves_packages_under_the_index_directory`、
+  `test_catalog_url_accepts_a_bare_host`
+- [x] 预发布版本按 semver 排序（`rc.10 > rc.2`，正式版高于同号预发布） ->
+  `test_market_select_prefers_the_highest_prerelease`
 - [x] 降级默认拒绝，显式 `--allow-downgrade` 允许 ->
   `test_market_install_refuses_a_downgrade`（同一用例覆盖两种分支）
 - [x] 同名目标已存在且未给 `--force` 时拒绝 ->

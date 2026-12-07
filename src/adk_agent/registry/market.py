@@ -13,7 +13,7 @@ import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from pydantic import ValidationError
 
@@ -212,7 +212,11 @@ def load_market_index(source: str | Path) -> LoadedMarketCatalog:
     if text.startswith(("http://", "https://")):
         _check_catalog_url(text)
         raw = _fetch_bytes(text, MAX_INDEX_BYTES)
-        base = text.rsplit("/", 1)[0] + "/"
+        parts = urlsplit(text)
+        directory = parts.path.rsplit("/", 1)[0]
+        base = urlunsplit(
+            (parts.scheme, parts.netloc, f"{directory}/" if directory else "/", "", "")
+        )
     else:
         root = Path(source)
         path = root / "index.json" if root.is_dir() else root
@@ -417,14 +421,19 @@ def _check_identity(entry: MarketIndexEntry, loaded: LoadedMarketPackage) -> Non
         raise MarketError("market_mismatch", "package digest does not match the catalog entry")
 
 
-def _version_key(value: str) -> tuple[int, int, int, int, str]:
+def _version_key(value: str) -> tuple[int, int, int, int, tuple[tuple[int, object], ...]]:
     core, _, prerelease = value.partition("-")
     core = core.split("+", 1)[0]
     try:
         major, minor, patch = (int(part) for part in core.split("."))
     except ValueError:
         raise MarketError("market_invalid", f"invalid semver {value!r}") from None
-    return (major, minor, patch, 0 if prerelease else 1, prerelease)
+    if not prerelease:
+        return (major, minor, patch, 1, ())
+    identifiers: list[tuple[int, object]] = []
+    for part in prerelease.split("."):
+        identifiers.append((0, int(part)) if part.isdigit() else (1, part))
+    return (major, minor, patch, 0, tuple(identifiers))
 
 
 async def _install_connector(
@@ -494,6 +503,8 @@ def _read_state(directory: Path) -> dict[str, str]:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return {}
+    except UnicodeDecodeError:
+        raise MarketError("market_invalid", "state file is not valid UTF-8") from None
     except OSError as exc:
         raise MarketError("market_unavailable", f"cannot read state file: {exc}") from None
     try:

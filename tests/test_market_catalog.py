@@ -14,7 +14,12 @@ from pydantic import ValidationError
 from adk_agent import cli
 from adk_agent.core.market import MarketError, MarketIndex, catalog_digest
 from adk_agent.registry import market as market_module
-from adk_agent.registry.market import load_market_index, verify_market_index
+from adk_agent.registry.market import (
+    LoadedMarketCatalog,
+    load_market_index,
+    select_market_entry,
+    verify_market_index,
+)
 from adk_agent.registry.signing import sign_digest
 
 NOW = datetime(2026, 12, 7, tzinfo=timezone.utc)
@@ -937,3 +942,78 @@ def test_market_import_bundle_rejects_duplicate_members(tmp_path, capsys):
 
     assert exc.value.code == 1
     assert "market_mismatch" in capsys.readouterr().err
+
+
+def test_market_install_rejects_a_non_utf8_state_file(tmp_path, capsys):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    root = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        [
+            {
+                "kind": "template",
+                "package_id": "template.support.ticket",
+                "asset_name": "scenario.json",
+                "asset_type": "template",
+                "data": b"{}",
+            }
+        ],
+    )
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+    directory = tmp_path / "templates"
+    (directory / ".market").mkdir(parents=True)
+    (directory / ".market/installed.json").write_bytes(b"\xff\xfe\x00")
+
+    with pytest.raises(SystemExit) as exc:
+        _install(root, keys, "templates", directory)
+
+    assert exc.value.code == 1
+    assert "market_invalid" in capsys.readouterr().err
+
+
+def test_catalog_url_accepts_a_bare_host(monkeypatch):
+    key = _keypair()
+    entry = {
+        "id": "connector.sap.material",
+        "kind": "connector",
+        "version": "1.0.0",
+        "owner": "ADK",
+        "summary": "sap",
+        "platform": {"min": "0.1.0", "max": "0.2.0"},
+        "permissions": {"read_only": True},
+        "data_classes": ["internal"],
+        "risk_level": "L2",
+        "package_digest": "a" * 64,
+        "package_path": "packages/sap.zip",
+    }
+    raw = _signed_index(key, [entry]).model_dump_json().encode()
+    monkeypatch.setattr(market_module, "_fetch_bytes", lambda url, limit: raw)
+
+    catalog = load_market_index("https://example.com")
+
+    assert catalog.base == "https://example.com/"
+
+
+def test_market_select_prefers_the_highest_prerelease():
+    key = _keypair()
+    entries = [
+        {
+            "id": "connector.sap.material",
+            "kind": "connector",
+            "version": version,
+            "owner": "ADK",
+            "summary": "sap",
+            "platform": {"min": "0.1.0", "max": "0.2.0"},
+            "permissions": {"read_only": True},
+            "data_classes": ["internal"],
+            "risk_level": "L2",
+            "package_digest": "a" * 64,
+            "package_path": "packages/sap.zip",
+        }
+        for version in ("1.0.0-rc.2", "1.0.0-rc.10")
+    ]
+    index = _signed_index(key, entries)
+    catalog = LoadedMarketCatalog(index=index, catalog_digest="", base="", raw=b"")
+
+    assert select_market_entry(catalog, "connector.sap.material").version == "1.0.0-rc.10"

@@ -15,7 +15,7 @@ SLICE-375 生态市场目录、安装与离线包 — 证据（ADR-0059）
 
 ## 绿态
 
-- `tests/test_market_catalog.py`：27 passed。
+- `tests/test_market_catalog.py`：30 passed。
 - 新增 `MarketIndex`/`MarketIndexEntry`、`catalog_digest`、`MarketTrust.verify_catalog`、
   `load_market_index`/`verify_market_index`、`install_market_package`、
   `write_market_bundle`/`read_market_bundle`，以及五个 CLI 子命令。
@@ -26,7 +26,7 @@ SLICE-375 生态市场目录、安装与离线包 — 证据（ADR-0059）
 
     --fast: [PASS] format / lint / types / layering / specs / test / secrets
             ALL PASS
-            test 步: 3095 passed, 114 skipped，覆盖率 81.43%
+            test 步: 3098 passed, 114 skipped，覆盖率 81.44%
 
     --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
             ALL PASS（test 步骤与 --fast 同一调用）
@@ -63,6 +63,12 @@ SLICE-375 生态市场目录、安装与离线包 — 证据（ADR-0059）
 - 非阻断：补条目摘要不符、损坏状态、重复 bundle 成员、远端 basename 用例。
 
 修复后 `--fast` 与 `--full` 均 ALL PASS，数字见上。
+
+第二轮增量验证 PASS，另指出三处非阻断：非 UTF-8 状态文件会抛
+`UnicodeDecodeError`；裸主机目录的 base 解析成 `https://`；预发布标识按字符串
+比较（`rc.10 < rc.2`）。均已修复：状态读取映射 `market_invalid`；base 用
+`urlsplit`/`urlunsplit`；预发布标识按 semver 数字/字母分段比较。新增三个用例
+覆盖这三处。
 
 ## 已知边界
 
