@@ -1,0 +1,53 @@
+SLICE-375 生态市场目录、安装与离线包 — 证据（ADR-0059）
+日期: 2026-12-07
+分支: slice/375-market-catalog
+基线: cf27d36（SLICE-374）
+
+## 红态
+
+在基线运行：
+
+    python -m pytest -q tests/test_market_catalog.py
+    ImportError: cannot import name 'MarketIndex' from 'adk_agent.core.market'
+
+基线也没有 `market list/show/install/bundle/import-bundle` 子命令。红态来自新模型
+与命令缺失，不是环境跳过。
+
+## 绿态
+
+- `tests/test_market_catalog.py`：22 passed。
+- 新增 `MarketIndex`/`MarketIndexEntry`、`catalog_digest`、`MarketTrust.verify_catalog`、
+  `load_market_index`/`verify_market_index`、`install_market_package`、
+  `write_market_bundle`/`read_market_bundle`，以及五个 CLI 子命令。
+- `docs/contracts/market_index.schema.json` 由 `scripts/export_contracts.py` 生成，
+  现共 26 个 schema；契约与 CLI 文档已更新。
+
+## 门禁
+
+    --fast: [PASS] format / lint / types / layering / specs / test / secrets
+            ALL PASS
+            test 步: 3090 passed, 114 skipped，覆盖率 81.43%
+
+    --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
+            ALL PASS（test 步骤与 --fast 同一调用）
+
+## 反例与边界
+
+- 目录签名覆盖除 `signature`/`generated_at` 外的全部字段；改动条目的 `summary`
+  后验签失败（`market_untrusted`）。
+- `catalog_id` 必须是信任文件里 `catalogs` 的键；未知 id 拒绝，不用发布者键代替。
+- 非回环 `http://` 目录在发请求前就 `market_unsafe`；目录下载按 1 MiB 流式截断，
+  包下载按 64 MiB + 1 MiB 截断，不在内存里先收完再判断。
+- 安装重算包摘要并要求 `id`/`kind`/`version` 与条目一致；模板/策略/评估集写文件，
+  连接器进 `FileConnectorStore` 且 `enabled=false`。
+- 状态文件记录最高版本；降级默认拒绝，`--allow-downgrade` 放行；同名文件未给
+  `--force` 拒绝覆盖。所有写入先写临时文件再原子替换。
+- 离线包成员恰好为 `index.json` 与条目 `package_path`；追加成员、重复/大小写
+  冲突、被替换的包都拒绝。`bundle` 先验证字节再写入，避免校验与读取之间的漂移。
+
+## 已知边界
+
+- 目录来源只校验 scheme 与回环主机，不做证书固定；离线包不包含信任公钥。
+- 状态文件是单机记录，不防手工删除；v1 不做跨机器同步。
+- 连接器安装依赖 OpenAPI `servers`；缺少时按 `market_invalid` 拒绝。
+- 控制台目录页与一致性认证规则仍属 SLICE-376/377。

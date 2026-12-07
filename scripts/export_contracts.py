@@ -28,6 +28,7 @@ from adk_agent.core import (  # noqa: E402
     EvalReport,
     EvalSuiteSpec,
     Invocation,
+    MarketIndex,
     MarketPackage,
     ModelGatewayRequest,
     OrchestrationPlan,
@@ -68,6 +69,7 @@ SCHEMAS: dict[str, type[BaseModel]] = {
     "oidc_config.schema.json": OidcConfig,
     "release.schema.json": ConfigRelease,
     "market.schema.json": MarketPackage,
+    "market_index.schema.json": MarketIndex,
 }
 
 

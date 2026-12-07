@@ -3439,7 +3439,7 @@ def main(argv: list[str] | None = None) -> None:
         help="Postgres session URL (defaults to $SESSION_URL)",
     )
 
-    p_market = sub.add_parser("market", help="verify marketplace packages")
+    p_market = sub.add_parser("market", help="browse, verify and install marketplace packages")
     market_sub = p_market.add_subparsers(dest="market_cmd", required=True)
     p_market_verify = market_sub.add_parser("verify", help="verify a package")
     p_market_verify.add_argument("path", help="package directory or zip")
@@ -3448,6 +3448,44 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="JSON market keys (catalogs + publishers); defaults to $ADK_MARKET_KEYS",
     )
+    for name, help_text in (
+        ("list", "list verified catalog entries"),
+        ("show", "show one verified catalog entry"),
+    ):
+        command = market_sub.add_parser(name, help=help_text)
+        if name == "show":
+            command.add_argument("id", help="package id")
+            command.add_argument("--version", default=None)
+        command.add_argument("--catalog", required=True, help="catalog directory or URL")
+        command.add_argument("--market-keys", default=None)
+    p_market_install = market_sub.add_parser("install", help="install a catalog package")
+    p_market_install.add_argument("id", help="package id")
+    p_market_install.add_argument("--version", default=None)
+    p_market_install.add_argument("--catalog", required=True)
+    p_market_install.add_argument("--market-keys", default=None)
+    p_market_install.add_argument(
+        "--target",
+        required=True,
+        choices=["connectors", "templates", "policies", "evals"],
+    )
+    p_market_install.add_argument("--target-dir", required=True)
+    p_market_install.add_argument("--force", action="store_true")
+    p_market_install.add_argument("--allow-downgrade", action="store_true")
+    p_market_bundle = market_sub.add_parser("bundle", help="write an offline bundle")
+    p_market_bundle.add_argument("--out", required=True)
+    p_market_bundle.add_argument("--catalog", required=True)
+    p_market_bundle.add_argument("--market-keys", default=None)
+    p_market_import = market_sub.add_parser("import-bundle", help="verify and install a bundle")
+    p_market_import.add_argument("path", help="offline bundle zip")
+    p_market_import.add_argument("--market-keys", default=None)
+    p_market_import.add_argument(
+        "--target",
+        required=True,
+        choices=["connectors", "templates", "policies", "evals"],
+    )
+    p_market_import.add_argument("--target-dir", required=True)
+    p_market_import.add_argument("--force", action="store_true")
+    p_market_import.add_argument("--allow-downgrade", action="store_true")
 
     p_connectors = sub.add_parser("connectors", help="register and list external API connectors")
     connectors_sub = p_connectors.add_subparsers(dest="connectors_cmd", required=True)
@@ -5608,38 +5646,92 @@ def main(argv: list[str] | None = None) -> None:
         payload = result if isinstance(result, (dict, list)) else result.model_dump(mode="json")
         print(json.dumps(payload))
     elif args.cmd == "market":
-        from .registry.market import MarketError, MarketTrust, verify_market_package
+        from .registry.market import (
+            MarketError,
+            MarketTrust,
+            fetch_market_package,
+            install_market_package,
+            read_market_bundle,
+            select_market_entry,
+            verify_market_index,
+            verify_market_package,
+            write_market_bundle,
+        )
 
+        verb = args.market_cmd
         keys: str | None
         if args.market_keys:
             try:
                 keys = Path(args.market_keys).read_text(encoding="utf-8")
             except OSError as exc:
-                print(f"market verify failed: market_unavailable: {exc}", file=sys.stderr)
+                print(f"market {verb} failed: market_unavailable: {exc}", file=sys.stderr)
                 raise SystemExit(1) from None
         else:
             keys = os.environ.get("ADK_MARKET_KEYS")
         if not keys:
             print(
-                "market verify failed: market_invalid: "
+                f"market {verb} failed: market_invalid: "
                 "--market-keys or ADK_MARKET_KEYS is required",
                 file=sys.stderr,
             )
             raise SystemExit(1)
         try:
             market_trust = MarketTrust.from_json(keys)
-            verified = verify_market_package(args.path, market_trust)
+            if verb == "verify":
+                verified = verify_market_package(args.path, market_trust)
+                package = verified.package
+                print(
+                    f"verified {package.kind} {package.id}@{package.version} "
+                    f"package_digest={verified.package_digest} key={package.key_id}"
+                )
+            elif verb == "list":
+                catalog = verify_market_index(args.catalog, market_trust)
+                print(
+                    json.dumps([entry.model_dump(mode="json") for entry in catalog.index.entries])
+                )
+            elif verb == "show":
+                catalog = verify_market_index(args.catalog, market_trust)
+                entry = select_market_entry(catalog, args.id, args.version)
+                print(json.dumps(entry.model_dump(mode="json")))
+            elif verb == "install":
+                catalog = verify_market_index(args.catalog, market_trust)
+                entry = select_market_entry(catalog, args.id, args.version)
+                market_loaded = fetch_market_package(catalog, entry, market_trust)
+                path = asyncio.run(
+                    install_market_package(
+                        entry,
+                        market_loaded,
+                        target=args.target,
+                        target_dir=args.target_dir,
+                        force=args.force,
+                        allow_downgrade=args.allow_downgrade,
+                    )
+                )
+                print(f"installed {entry.id}@{entry.version} -> {path}")
+            elif verb == "bundle":
+                catalog = verify_market_index(args.catalog, market_trust)
+                path = write_market_bundle(catalog, market_trust, args.out)
+                print(f"bundled {path}")
+            elif verb == "import-bundle":
+                _, packages = read_market_bundle(args.path, market_trust)
+                for entry, market_loaded in packages:
+                    asyncio.run(
+                        install_market_package(
+                            entry,
+                            market_loaded,
+                            target=args.target,
+                            target_dir=args.target_dir,
+                            force=args.force,
+                            allow_downgrade=args.allow_downgrade,
+                        )
+                    )
+                print(f"imported {len(packages)} packages")
         except MarketError as exc:
-            print(f"market verify failed: {exc.code}: {exc}", file=sys.stderr)
+            print(f"market {verb} failed: {exc.code}: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
         except OSError as exc:
-            print(f"market verify failed: market_unavailable: {exc}", file=sys.stderr)
+            print(f"market {verb} failed: market_unavailable: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
-        package = verified.package
-        print(
-            f"verified {package.kind} {package.id}@{package.version} "
-            f"package_digest={verified.package_digest} key={package.key_id}"
-        )
     elif args.cmd == "connectors":
         from pydantic import ValidationError
 

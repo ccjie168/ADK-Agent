@@ -176,6 +176,20 @@
 - 成功后 stdout 输出 `restored <N> files to <path>`，退出 0。
 - 解包失败不留下半成品目录。
 
+## `adk-agent market list|show|install|bundle|import-bundle`
+
+- `market list [--catalog DIR|URL] [--market-keys FILE]` 输出已认证条目 JSON 数组。
+- `market show ID [--version V] [--catalog DIR|URL] [--market-keys FILE]` 输出一个
+  条目 JSON；缺省取最高 semver。
+- `market install ID --catalog DIR|URL --market-keys FILE --target
+  connectors|templates|policies|evals --target-dir DIR [--version V] [--force]
+  [--allow-downgrade]`；规则见 `docs/contracts/market.md` 的“安装”。
+- `market bundle --out FILE --catalog DIR` 生成离线包。
+- `market import-bundle FILE --market-keys FILE --target ... --target-dir DIR
+  [--force] [--allow-downgrade]` 校验后安装。
+- 失败统一 `market <verb> failed: <code>: <detail>` 退出 1；码与 `market verify`
+  相同。
+
 ## `adk-agent market verify PATH [--market-keys FILE]`
 
 校验生态市场包（ADR-0059）：`market.json` 模型、成员集合与 `package_digest`、

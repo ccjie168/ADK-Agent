@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import os
 import stat
+import tempfile
 import zipfile
 import zlib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 from pydantic import ValidationError
 
@@ -19,7 +23,10 @@ from ..core.market import (
     MAX_MEMBERS,
     MAX_TOTAL_BYTES,
     MarketError,
+    MarketIndex,
+    MarketIndexEntry,
     MarketPackage,
+    catalog_digest,
     package_tree_digest,
     platform_supports,
     safe_market_path,
@@ -76,18 +83,31 @@ class MarketTrust:
         key_bytes = self._publishers.get(key_id)
         if key_bytes is None:
             raise MarketError("market_untrusted", "publisher key id is not trusted")
-        try:
-            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        _verify_key(key_bytes, digest, signature, "publisher")
 
-            public_key = Ed25519PublicKey.from_public_bytes(key_bytes)
-        except ImportError:
-            raise MarketError("market_unavailable", "cryptography is not installed") from None
-        except Exception:
-            raise MarketError(
-                "market_untrusted", "trusted key is not a valid Ed25519 public key"
-            ) from None
-        if not verify_digest(digest, signature, public_key):
-            raise MarketError("market_untrusted", "publisher signature is invalid")
+    def verify_catalog(self, catalog_id: str, digest: str, signature: str, key_id: str) -> None:
+        group = self._catalogs.get(catalog_id)
+        if group is None:
+            raise MarketError("market_invalid", f"catalog {catalog_id!r} is not configured")
+        key_bytes = group.get(key_id)
+        if key_bytes is None:
+            raise MarketError("market_untrusted", "catalog key id is not trusted")
+        _verify_key(key_bytes, digest, signature, "catalog")
+
+
+def _verify_key(key_bytes: bytes, digest: str, signature: str, role: str) -> None:
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+        public_key = Ed25519PublicKey.from_public_bytes(key_bytes)
+    except ImportError:
+        raise MarketError("market_unavailable", "cryptography is not installed") from None
+    except Exception:
+        raise MarketError(
+            "market_untrusted", "trusted key is not a valid Ed25519 public key"
+        ) from None
+    if not verify_digest(digest, signature, public_key):
+        raise MarketError("market_untrusted", f"{role} signature is invalid")
 
 
 def _key_bytes(value: object) -> bytes:
@@ -139,6 +159,354 @@ def _installed_version() -> str:
     return __version__
 
 
+def load_market_package_bytes(data: bytes) -> LoadedMarketPackage:
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise MarketError("market_unavailable", f"cannot open archive: {exc}") from None
+    with archive:
+        files = _read_zip(archive)
+    return _build_package(files)
+
+
+def verify_market_package_bytes(
+    data: bytes,
+    trust: MarketTrust,
+    *,
+    platform_version: str | None = None,
+) -> LoadedMarketPackage:
+    loaded = load_market_package_bytes(data)
+    package = loaded.package
+    trust.verify_publisher(loaded.package_digest, package.signature, package.key_id)
+    version = platform_version or _installed_version()
+    if not platform_supports(package.platform, version):
+        raise MarketError(
+            "market_invalid",
+            f"package supports {package.platform.min}..{package.platform.max}, "
+            f"platform is {version}",
+        )
+    return loaded
+
+
+MAX_INDEX_BYTES = 1024 * 1024
+STATE_FILE = ".market-installed.json"
+_TARGET_KINDS = {
+    "connectors": "connector",
+    "templates": "template",
+    "policies": "policy",
+    "evals": "eval",
+}
+
+
+@dataclass(frozen=True)
+class LoadedMarketCatalog:
+    index: MarketIndex
+    catalog_digest: str
+    base: str
+    raw: bytes
+
+
+def load_market_index(source: str | Path) -> LoadedMarketCatalog:
+    text = str(source)
+    if text.startswith(("http://", "https://")):
+        _check_catalog_url(text)
+        raw = _fetch_bytes(text, MAX_INDEX_BYTES)
+        base = text
+    else:
+        root = Path(source)
+        path = root / "index.json" if root.is_dir() else root
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            raise MarketError("market_unavailable", f"cannot read index: {exc}") from None
+        if len(raw) > MAX_INDEX_BYTES:
+            raise MarketError("market_limit", "catalog index exceeds 1 MiB")
+        base = str(path.parent)
+    return _build_catalog(raw, base)
+
+
+def verify_market_index(source: str | Path, trust: MarketTrust) -> LoadedMarketCatalog:
+    catalog = load_market_index(source)
+    trust.verify_catalog(
+        catalog.index.catalog_id,
+        catalog.catalog_digest,
+        catalog.index.signature,
+        catalog.index.key_id,
+    )
+    return catalog
+
+
+def select_market_entry(
+    catalog: LoadedMarketCatalog, package_id: str, version: str | None = None
+) -> MarketIndexEntry:
+    matches = [entry for entry in catalog.index.entries if entry.id == package_id]
+    if version is not None:
+        matches = [entry for entry in matches if entry.version == version]
+    if not matches:
+        raise MarketError("market_invalid", f"catalog has no {package_id!r} entry")
+    return max(matches, key=lambda entry: _version_tuple(entry.version))
+
+
+def fetch_market_package(
+    catalog: LoadedMarketCatalog,
+    entry: MarketIndexEntry,
+    trust: MarketTrust,
+    *,
+    platform_version: str | None = None,
+) -> LoadedMarketPackage:
+    if catalog.base.startswith(("http://", "https://")):
+        url = urljoin(catalog.base.rstrip("/") + "/", entry.package_path)
+        _check_catalog_url(url)
+        data = _fetch_bytes(url, MAX_TOTAL_BYTES + MAX_INDEX_BYTES)
+        loaded = verify_market_package_bytes(data, trust, platform_version=platform_version)
+    else:
+        loaded = verify_market_package(
+            Path(catalog.base) / entry.package_path,
+            trust,
+            platform_version=platform_version,
+        )
+    _check_identity(entry, loaded)
+    return loaded
+
+
+async def install_market_package(
+    entry: MarketIndexEntry,
+    loaded: LoadedMarketPackage,
+    *,
+    target: str,
+    target_dir: str | Path,
+    force: bool = False,
+    allow_downgrade: bool = False,
+) -> Path:
+    if _TARGET_KINDS.get(target) != entry.kind:
+        raise MarketError("market_invalid", f"target {target!r} does not accept {entry.kind!r}")
+    package = loaded.package
+    _check_identity(entry, loaded)
+    directory = Path(target_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    state = _read_state(directory)
+    current = state.get(package.id)
+    if (
+        current is not None
+        and _version_tuple(current) > _version_tuple(package.version)
+        and not allow_downgrade
+    ):
+        raise MarketError(
+            "market_invalid",
+            f"{package.id} {current} is installed; --allow-downgrade is required",
+        )
+    if target == "connectors":
+        path = await _install_connector(directory, package, loaded.files, force)
+    else:
+        path = _install_asset(directory, package, loaded.files, force)
+    state[package.id] = package.version
+    _write_state(directory, state)
+    return path
+
+
+def write_market_bundle(catalog: LoadedMarketCatalog, trust: MarketTrust, out: str | Path) -> Path:
+    if catalog.base.startswith(("http://", "https://")):
+        raise MarketError("market_invalid", "bundles need a local catalog directory")
+    target = Path(out)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=".market-bundle-")
+    os.close(fd)
+    tmp = Path(name)
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("index.json", catalog.raw)
+            for entry in catalog.index.entries:
+                source = Path(catalog.base) / entry.package_path
+                data = source.read_bytes()
+                loaded = verify_market_package_bytes(data, trust)
+                _check_identity(entry, loaded)
+                archive.writestr(entry.package_path, data)
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return target
+
+
+def read_market_bundle(
+    path: str | Path, trust: MarketTrust
+) -> tuple[MarketIndex, list[tuple[MarketIndexEntry, LoadedMarketPackage]]]:
+    try:
+        archive = zipfile.ZipFile(path)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise MarketError("market_unavailable", f"cannot open bundle: {exc}") from None
+    with archive:
+        files = _read_zip(archive)
+    raw = files.get("index.json")
+    if raw is None:
+        raise MarketError("market_invalid", "bundle has no index.json")
+    catalog = _build_catalog(raw, "")
+    trust.verify_catalog(
+        catalog.index.catalog_id,
+        catalog.catalog_digest,
+        catalog.index.signature,
+        catalog.index.key_id,
+    )
+    expected = {"index.json"} | {entry.package_path for entry in catalog.index.entries}
+    if set(files) != expected:
+        raise MarketError("market_mismatch", "bundle members do not match the catalog")
+    loaded: list[tuple[MarketIndexEntry, LoadedMarketPackage]] = []
+    for entry in catalog.index.entries:
+        package = verify_market_package_bytes(files[entry.package_path], trust)
+        _check_identity(entry, package)
+        loaded.append((entry, package))
+    return catalog.index, loaded
+
+
+def _build_catalog(raw: bytes, base: str) -> LoadedMarketCatalog:
+    try:
+        index = MarketIndex.model_validate_json(raw)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        raise MarketError(
+            "market_invalid", f"{first.get('loc', ())}: {first.get('msg', 'invalid')}"
+        ) from None
+    return LoadedMarketCatalog(
+        index=index, catalog_digest=catalog_digest(index), base=base, raw=raw
+    )
+
+
+def _check_catalog_url(url: str) -> None:
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.scheme == "https":
+        return
+    if parts.scheme == "http" and host in {"127.0.0.1", "localhost", "::1"}:
+        return
+    raise MarketError("market_unsafe", "catalog URLs must be https or loopback http")
+
+
+def _fetch_bytes(url: str, limit: int) -> bytes:
+    try:
+        import httpx
+    except ImportError:
+        raise MarketError("market_unavailable", "httpx is not installed") from None
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        with (
+            httpx.Client(trust_env=False, follow_redirects=False, timeout=10.0) as client,
+            client.stream("GET", url) as response,
+        ):
+            if response.status_code != 200:
+                raise MarketError("market_unavailable", f"{url} returned {response.status_code}")
+            for chunk in response.iter_bytes():
+                total += len(chunk)
+                if total > limit:
+                    raise MarketError("market_limit", "downloaded content exceeds its cap")
+                chunks.append(chunk)
+    except httpx.HTTPError as exc:
+        raise MarketError("market_unavailable", f"cannot fetch {url}: {exc}") from None
+    return b"".join(chunks)
+
+
+def _check_identity(entry: MarketIndexEntry, loaded: LoadedMarketPackage) -> None:
+    package = loaded.package
+    if (package.id, package.kind, package.version) != (entry.id, entry.kind, entry.version):
+        raise MarketError("market_mismatch", "package identity does not match the catalog entry")
+    if loaded.package_digest != entry.package_digest:
+        raise MarketError("market_mismatch", "package digest does not match the catalog entry")
+
+
+def _version_tuple(value: str) -> tuple[int, int, int]:
+    core = value.split("-", 1)[0].split("+", 1)[0]
+    major, minor, patch = (int(part) for part in core.split("."))
+    return major, minor, patch
+
+
+async def _install_connector(
+    directory: Path,
+    package: MarketPackage,
+    files: Mapping[str, bytes],
+    force: bool,
+) -> Path:
+    from ..core.connectors import ConnectorStoreError
+    from ..tools.openapi_import import OpenApiImportError, import_openapi
+    from .connectors import FileConnectorStore
+
+    assets = [asset for asset in package.assets if asset.type == "openapi"]
+    if not assets:
+        raise MarketError("market_invalid", "connector packages need an openapi asset")
+    try:
+        document = json.loads(files[assets[0].path])
+    except ValueError:
+        raise MarketError("market_invalid", "openapi asset is not valid JSON") from None
+    try:
+        imported = import_openapi(document, package.id)
+    except OpenApiImportError as exc:
+        raise MarketError("market_invalid", f"openapi: {exc.code}") from None
+    spec = imported.connector.model_copy(
+        update={
+            "enabled": False,
+            "risk_level": package.risk_level,
+            "data_classes": package.data_classes,
+        }
+    )
+    path = directory / f"{spec.connector_id}.json"
+    if path.exists():
+        if not force:
+            raise MarketError("market_invalid", f"{path.name} exists; --force is required")
+        path.unlink()
+    try:
+        await FileConnectorStore(directory).add(spec)
+    except ConnectorStoreError as exc:
+        raise MarketError("market_mismatch", f"connector store rejected the asset: {exc}") from None
+    return path
+
+
+def _install_asset(
+    directory: Path,
+    package: MarketPackage,
+    files: Mapping[str, bytes],
+    force: bool,
+) -> Path:
+    asset = package.assets[0]
+    path = directory / f"{package.id}-{package.version}{Path(asset.path).suffix}"
+    if path.exists() and not force:
+        raise MarketError("market_invalid", f"{path.name} exists; --force is required")
+    _atomic_write(path, files[asset.path])
+    return path
+
+
+def _state_path(directory: Path) -> Path:
+    return directory / STATE_FILE
+
+
+def _read_state(directory: Path) -> dict[str, str]:
+    try:
+        data = json.loads(_state_path(directory).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        key: value for key, value in data.items() if isinstance(key, str) and isinstance(value, str)
+    }
+
+
+def _write_state(directory: Path, state: Mapping[str, str]) -> None:
+    payload = json.dumps(dict(sorted(state.items())), indent=2, sort_keys=True) + "\n"
+    _atomic_write(_state_path(directory), payload.encode("utf-8"))
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".market-")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def _read_directory(root: Path) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     total = 0
@@ -175,44 +543,46 @@ def _read_archive(path: Path) -> dict[str, bytes]:
     except (OSError, zipfile.BadZipFile) as exc:
         raise MarketError("market_unavailable", f"cannot open archive: {exc}") from None
     with archive:
-        entries = [info for info in archive.infolist() if not info.is_dir()]
-        for info in entries:
-            safe_market_path(info.filename)
-        names = _strip_wrapper([info.filename for info in entries])
-        if len(entries) > MAX_MEMBERS:
-            raise MarketError("market_limit", "package has too many members")
-        if len({name.lower() for name in names}) != len(names):
-            raise MarketError("market_mismatch", "package has duplicate or case-colliding members")
-        files: dict[str, bytes] = {}
-        total = 0
-        for info, name in zip(entries, names, strict=True):
-            if info.flag_bits & 0x1:
-                raise MarketError("market_unsafe", "encrypted members are not accepted")
-            mode = info.external_attr >> 16
-            if stat.S_ISLNK(mode):
-                raise MarketError("market_unsafe", f"symlink member {name!r}")
-            if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-                raise MarketError("market_unsafe", f"unsupported compression for {name!r}")
-            safe_market_path(name)
-            if info.file_size > MAX_MEMBER_BYTES:
-                raise MarketError("market_limit", f"member {name!r} exceeds the size cap")
-            if info.file_size == 0:
-                ratio = 0.0
-            elif info.compress_size == 0:
-                ratio = float("inf")
-            else:
-                ratio = info.file_size / info.compress_size
-            if ratio > MAX_COMPRESSION_RATIO:
-                raise MarketError(
-                    "market_limit", f"member {name!r} exceeds the compression ratio cap"
-                )
-            if total + info.file_size > MAX_TOTAL_BYTES:
-                raise MarketError("market_limit", "package exceeds the total size cap")
-            total += info.file_size
-            try:
-                files[name] = archive.read(info)
-            except (OSError, RuntimeError, zipfile.BadZipFile, zlib.error) as exc:
-                raise MarketError("market_unavailable", f"cannot read {name!r}: {exc}") from None
+        return _read_zip(archive)
+
+
+def _read_zip(archive: zipfile.ZipFile) -> dict[str, bytes]:
+    entries = [info for info in archive.infolist() if not info.is_dir()]
+    for info in entries:
+        safe_market_path(info.filename)
+    names = _strip_wrapper([info.filename for info in entries])
+    if len(entries) > MAX_MEMBERS:
+        raise MarketError("market_limit", "package has too many members")
+    if len({name.lower() for name in names}) != len(names):
+        raise MarketError("market_mismatch", "package has duplicate or case-colliding members")
+    files: dict[str, bytes] = {}
+    total = 0
+    for info, name in zip(entries, names, strict=True):
+        if info.flag_bits & 0x1:
+            raise MarketError("market_unsafe", "encrypted members are not accepted")
+        mode = info.external_attr >> 16
+        if stat.S_ISLNK(mode):
+            raise MarketError("market_unsafe", f"symlink member {name!r}")
+        if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise MarketError("market_unsafe", f"unsupported compression for {name!r}")
+        safe_market_path(name)
+        if info.file_size > MAX_MEMBER_BYTES:
+            raise MarketError("market_limit", f"member {name!r} exceeds the size cap")
+        if info.file_size == 0:
+            ratio = 0.0
+        elif info.compress_size == 0:
+            ratio = float("inf")
+        else:
+            ratio = info.file_size / info.compress_size
+        if ratio > MAX_COMPRESSION_RATIO:
+            raise MarketError("market_limit", f"member {name!r} exceeds the compression ratio cap")
+        if total + info.file_size > MAX_TOTAL_BYTES:
+            raise MarketError("market_limit", "package exceeds the total size cap")
+        total += info.file_size
+        try:
+            files[name] = archive.read(info)
+        except (OSError, RuntimeError, zipfile.BadZipFile, zlib.error) as exc:
+            raise MarketError("market_unavailable", f"cannot read {name!r}: {exc}") from None
     return files
 
 
