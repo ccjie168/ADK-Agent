@@ -73,13 +73,15 @@ v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。�
 - `permissions.read_only` 在 v1 必须为 `true`；写连接器不接受。
 - `package_digest` 是**包内容摘要**，覆盖成员集合与每个文件的字节：按相对路径
   排序，把每个成员记为 `path + NUL + 文件 sha256 + 换行`；`market.json` 先去掉
-  `signature` 字段再按 `canonical_digest` 序列化，用该序列化的 sha256 作为成员
-  摘要。对整串求 sha256，输出 bare hex。目录包与 zip 包使用同一算法，因此未
-  声明的成员无法混入。
+  `signature` 与 `created_at` 字段再按 `canonical_digest` 序列化，用该序列化的
+  sha256 作为成员摘要。对整串求 sha256，输出 bare hex。目录包与 zip 包使用同一
+  算法，因此未声明的成员无法混入。
 - `assets[].digest` 是单个资产文件的裸 sha256（bare hex），用于逐资产校验。
 - `created_at` 不入摘要，仅作信息字段，不用于新鲜度或排序判断。
 - 签名使用 Ed25519；密钥材料与 `--artifact-keys` 相同（64 hex Ed25519 公钥），
-  文件结构不同（本 ADR 按角色分组）。`signature` 覆盖 `package_digest`。
+  文件结构不同（本 ADR 按角色分组）。`signature` 是对裸十六进制
+  `package_digest` 字符串的签名，与 ADR-0008 及 `docs/contracts/release.md`
+  的既有约定一致。
 
 包内路径与归档安全是 v1 的强制控制，目录包、zip 包、离线包与安装目标全部适用：
 
@@ -210,7 +212,7 @@ adk-agent market import-bundle FILE [--market-keys FILE] [--force]
 - 安装不自动注册工具、不自动启用、不自动运行。
 - 离线包是 zip 容器，内含 `index.json` 与条目引用的包文件，不含未引用成员；
   沿用第 2 节的路径、大小与压缩规则，导入前做与在线安装相同的校验。只安装
-  条目引用的包，包外成员忽略。
+  条目引用的包；出现未引用成员即拒绝。
 - 离线包在内网导入时只做本地校验，不访问公网。
 - 控制台 v1 只做目录浏览与连接器安装：
   - `GET /api/market/catalog` 使用 `connectors.read`；
@@ -256,10 +258,11 @@ adk-agent market import-bundle FILE [--market-keys FILE] [--force]
 ## 切片
 
 1. SLICE-374：包模型（`market.json`）、`canonical_digest`、Ed25519 发布者签名、
-   带角色的信任键、路径与归档安全、`market verify`、Schema 与契约
-   `docs/contracts/market.md`；先红后绿。
-2. SLICE-375：目录索引与 `catalog_digest` 范围、信任键、
-   `market list/show/install/bundle/import-bundle`、降级保护；文件与离线路径优先。
+   信任键文件格式（`catalogs` + `publishers`）与发布者校验、路径与归档安全、
+   `market verify`、Schema 与契约 `docs/contracts/market.md`；先红后绿。
+2. SLICE-375：目录索引与 `catalog_digest` 范围、按 `catalog_id` 接入 `catalogs`
+   信任键、`market list/show/install/bundle/import-bundle`、降级保护；文件与离线
+   路径优先。
 3. SLICE-376：一致性认证规则、内置连接器/模板迁移、目录 CI 与 10 到 15 个第一方
    资产。
 4. SLICE-377：控制台目录页与连接器安装（复用现有能力）；贡献指南与运维手册。
