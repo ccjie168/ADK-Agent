@@ -319,7 +319,7 @@ def test_market_loader_rejects_a_corrupt_deflate_stream(tmp_path):
     key = _keypair()
     root = _write_package(tmp_path, key)
     archive = _zip_dir(root, tmp_path / "pkg.zip")
-    _flip_member_byte(archive, "openapi.json", offset=2)
+    _flip_member_byte(archive, "openapi.json", offset=0)
 
     with pytest.raises(MarketError) as exc:
         load_market_package(archive)

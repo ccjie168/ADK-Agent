@@ -53,8 +53,6 @@
 `canonical_digest(payload)` 与发布记录相同：`json.dumps(payload, sort_keys=True,
 separators=(",", ":"), ensure_ascii=False)` 的 sha256，返回裸小写十六进制。
 
-`market_payload(market.json)` = 去掉 `signature` 与 `created_at` 的全部字段。
-
 `package_digest` 覆盖成员集合与每个成员的字节：
 
 1. 按相对 POSIX 路径排序全部成员（目录包与 zip 相同）。
