@@ -1017,3 +1017,69 @@ def test_market_select_prefers_the_highest_prerelease():
     catalog = LoadedMarketCatalog(index=index, catalog_digest="", base="", raw=b"")
 
     assert select_market_entry(catalog, "connector.sap.material").version == "1.0.0-rc.10"
+
+
+def test_market_state_version_with_unicode_digit_does_not_crash(tmp_path):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    root = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        [
+            {
+                "kind": "template",
+                "package_id": "template.support.ticket",
+                "asset_name": "scenario.json",
+                "asset_type": "template",
+                "data": b"{}",
+            }
+        ],
+    )
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+    directory = tmp_path / "templates"
+    (directory / ".market").mkdir(parents=True)
+    (directory / ".market/installed.json").write_text(
+        json.dumps({"template.support.ticket": "1.0.0-\u00b2"}), encoding="utf-8"
+    )
+
+    _install(root, keys, "templates", directory)
+
+    assert (directory / "template.support.ticket-1.0.0.json").exists()
+
+
+def test_market_install_rejects_an_oversized_state_version(tmp_path, capsys):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    root = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        [
+            {
+                "kind": "template",
+                "package_id": "template.support.ticket",
+                "asset_name": "scenario.json",
+                "asset_type": "template",
+                "data": b"{}",
+            }
+        ],
+    )
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+    directory = tmp_path / "templates"
+    (directory / ".market").mkdir(parents=True)
+    (directory / ".market/installed.json").write_text(
+        json.dumps({"template.support.ticket": "1.0.0-rc." + "9" * 5000}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        _install(root, keys, "templates", directory)
+
+    assert exc.value.code == 1
+    assert "market_invalid" in capsys.readouterr().err
+
+
+def test_market_version_key_ignores_build_metadata():
+    assert market_module._version_key("1.0.0-rc.1+build.5") == market_module._version_key(
+        "1.0.0-rc.1+build.10"
+    )
+    assert market_module._version_key("1.0.0+b1") == market_module._version_key("1.0.0+b2")

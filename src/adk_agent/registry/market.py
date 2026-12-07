@@ -422,8 +422,8 @@ def _check_identity(entry: MarketIndexEntry, loaded: LoadedMarketPackage) -> Non
 
 
 def _version_key(value: str) -> tuple[int, int, int, int, tuple[tuple[int, object], ...]]:
-    core, _, prerelease = value.partition("-")
-    core = core.split("+", 1)[0]
+    version = value.split("+", 1)[0]
+    core, _, prerelease = version.partition("-")
     try:
         major, minor, patch = (int(part) for part in core.split("."))
     except ValueError:
@@ -432,7 +432,13 @@ def _version_key(value: str) -> tuple[int, int, int, int, tuple[tuple[int, objec
         return (major, minor, patch, 1, ())
     identifiers: list[tuple[int, object]] = []
     for part in prerelease.split("."):
-        identifiers.append((0, int(part)) if part.isdigit() else (1, part))
+        if part.isascii() and part.isdigit():
+            try:
+                identifiers.append((0, int(part)))
+            except ValueError:
+                raise MarketError("market_invalid", f"invalid semver {value!r}") from None
+        else:
+            identifiers.append((1, part))
     return (major, minor, patch, 0, tuple(identifiers))
 
 

@@ -15,7 +15,7 @@ SLICE-375 生态市场目录、安装与离线包 — 证据（ADR-0059）
 
 ## 绿态
 
-- `tests/test_market_catalog.py`：30 passed。
+- `tests/test_market_catalog.py`：33 passed。
 - 新增 `MarketIndex`/`MarketIndexEntry`、`catalog_digest`、`MarketTrust.verify_catalog`、
   `load_market_index`/`verify_market_index`、`install_market_package`、
   `write_market_bundle`/`read_market_bundle`，以及五个 CLI 子命令。
@@ -26,7 +26,7 @@ SLICE-375 生态市场目录、安装与离线包 — 证据（ADR-0059）
 
     --fast: [PASS] format / lint / types / layering / specs / test / secrets
             ALL PASS
-            test 步: 3098 passed, 114 skipped，覆盖率 81.44%
+            test 步: 3101 passed, 114 skipped，覆盖率 81.44%
 
     --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
             ALL PASS（test 步骤与 --fast 同一调用）
@@ -69,6 +69,10 @@ SLICE-375 生态市场目录、安装与离线包 — 证据（ADR-0059）
 比较（`rc.10 < rc.2`）。均已修复：状态读取映射 `market_invalid`；base 用
 `urlsplit`/`urlunsplit`；预发布标识按 semver 数字/字母分段比较。新增三个用例
 覆盖这三处。
+
+第三轮增量验证指出 `int()` 对 Unicode 数字与超长数字会抛裸 `ValueError`，且
+build 元数据未在预发布解析前剥离。已修复为 `isascii() and isdigit()` 加异常
+映射，并在解析前去掉 `+` 之后的内容；再补三个用例。
 
 ## 已知边界
 
