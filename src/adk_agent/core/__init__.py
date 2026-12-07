@@ -66,6 +66,16 @@ from .manifest import (
     declared_execution_tier,
     manifest_digest,
 )
+from .market import (
+    MarketAsset,
+    MarketError,
+    MarketPackage,
+    MarketPermissions,
+    MarketPlatform,
+    package_tree_digest,
+    platform_supports,
+    safe_market_path,
+)
 from .model import (
     EmbeddingRequest,
     EmbeddingResponse,
@@ -277,6 +287,14 @@ __all__ = [
     "AgentManifest",
     "AgentRef",
     "AgentRuntime",
+    "MarketAsset",
+    "MarketError",
+    "MarketPackage",
+    "MarketPermissions",
+    "MarketPlatform",
+    "package_tree_digest",
+    "platform_supports",
+    "safe_market_path",
     "AgentRegistry",
     "AgentTrigger",
     "ArtifactLoader",

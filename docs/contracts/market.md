@@ -1,0 +1,128 @@
+# 生态市场包契约（ADR-0059）
+
+一个市场包是目录或 zip，包根有 `market.json`；包内含声明式资产文件。v1 只接受
+只读资产，安装后默认 disabled。包本身不执行代码。
+
+## `market.json`
+
+```json
+{
+  "schema_version": 1,
+  "id": "connector.sap.material",
+  "kind": "connector",
+  "version": "1.0.0",
+  "owner": "ADK First Party",
+  "description": "SAP material master read-only connector",
+  "license": "Apache-2.0",
+  "platform": {"min": "0.1.0", "max": "0.2.0"},
+  "permissions": {
+    "read_only": true,
+    "network_hosts": ["sap.example.com"],
+    "secrets": ["secret://local/sap"]
+  },
+  "data_classes": ["internal"],
+  "risk_level": "L2",
+  "assets": [
+    {"path": "openapi.json", "type": "openapi", "digest": "<64 hex>"}
+  ],
+  "signature": "<128 hex>",
+  "key_id": "market-1",
+  "created_at": "2026-12-07T10:00:00Z"
+}
+```
+
+- `schema_version` 固定为 `1`。
+- `id`：`^[a-z0-9][a-z0-9._-]*$`，至少三段，第一段等于 `kind`，全局唯一。
+- `kind`：`connector`、`template`、`policy`、`eval`。`plugin` 及未知值拒绝
+  （`market_invalid`）。
+- `version`：semver，`^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$`。
+- `owner`/`description`：1–200 字符；`license`：1–100 字符。
+- `platform`：`min`/`max` 为 semver，闭区间；当前平台版本为 `adk_agent.__version__`。
+- `permissions.read_only` 必须为 `true`；`network_hosts` 与 `secrets` 必填（可为
+  空数组），最多各 32 项；`secrets` 每项以 `secret://` 开头。
+- `data_classes`：`public`/`internal`/`confidential`/`restricted`，最多 4 项。
+- `risk_level`：`L1`–`L4`。
+- `assets`：1–128 项，`path` 唯一；`digest` 是资产文件的裸 sha256（bare hex）。
+  未列入 `assets` 的文件不得出现在包内（`market.json` 除外）。
+- `signature`：128 hex；`key_id`：1–64 安全字符。
+- `created_at` 必须带时区；不参与摘要。
+- `extra="forbid"`，未知字段拒绝。
+
+## 摘要
+
+`canonical_digest(payload)` 与发布记录相同：`json.dumps(payload, sort_keys=True,
+separators=(",", ":"), ensure_ascii=False)` 的 sha256，返回裸小写十六进制。
+
+`package_digest` 覆盖成员集合与每个成员的字节：
+
+1. 按相对 POSIX 路径排序全部成员（目录包与 zip 相同）。
+2. 每个成员记为 `path + NUL + 文件 sha256 + 换行`。
+3. `market.json` 的成员摘要用“去掉 `signature` 与 `created_at` 后按 `sort_keys`、
+   紧凑分隔符、`ensure_ascii=False` 序列化”的 sha256，而不是原始文件字节（避免
+   签名自身的循环引用）。`core.market.package_tree_digest` 是唯一实现。
+4. 对第 2 步的字节串求 sha256，输出裸十六进制。
+
+`signature` 是 Ed25519 对裸十六进制 `package_digest` 字符串的签名；签名原像编码与
+`docs/contracts/release.md` 相同。
+
+## 信任键
+
+`--market-keys FILE` 与 `ADK_MARKET_KEYS` 是 JSON：
+
+```json
+{
+  "catalogs": {"official": {"catalog-1": "<64 hex>"}},
+  "publishers": {"market-1": "<64 hex>"}
+}
+```
+
+- 两个组都必须存在；`publishers` 为空时所有包都未受信任。
+- 目录索引只接受其 `catalog_id` 对应组内的键；未知 `catalog_id` 拒绝。
+- 包签名只接受 `publishers` 组内的 `key_id`；同一键可同时出现在两处。
+- 每个值必须是 64 hex Ed25519 公钥；键材料与 `--artifact-keys` 相同，文件结构
+  不同。
+
+## 路径安全
+
+目录包、zip 包与后续离线包共用：
+
+- 只允许相对 POSIX 路径；拒绝空路径、绝对路径、盘符、反斜杠、空段、`.`、`..`、
+  符号链接；Windows 上额外拒绝 `:`、控制字符、保留设备名（大小写不敏感）与结尾
+  点或空格。
+- 每个路径解析后必须仍在包根内。
+- 条目最多 256，单文件解压不超过 8 MiB，整包解压不超过 64 MiB，压缩比不超过
+  100:1；zip 成员只按存储或 Deflate 读取。
+
+## 错误码
+
+| 码 | 含义 |
+| --- | --- |
+| `market_invalid` | 模型/字段非法（含签名缺失或格式错）、kind 不接受、`read_only` 非 true、平台范围外、缺信任键 |
+| `market_untrusted` | key_id 未知、签名无效 |
+| `market_mismatch` | 包摘要、资产摘要或成员集合与声明不符 |
+| `market_unsafe` | 路径逃逸、符号链接、Windows 危险文件名 |
+| `market_limit` | 条目数、大小或压缩比超限 |
+| `market_unavailable` | 路径不可读、zip 损坏、非目录/zip |
+
+CLI 失败时向 stderr 输出 `market verify failed: <code>: <detail>` 并退出 1。
+
+## CLI
+
+```
+adk-agent market verify PATH [--market-keys FILE]
+```
+
+成功输出：
+
+```
+verified <kind> <id>@<version> package_digest=<hex> key=<key_id>
+```
+
+## 守护用例
+
+- `tests/test_market_package.py::test_market_verify_rejects_an_undeclared_member`
+- `tests/test_market_package.py::test_market_path_rejects_windows_hazards`
+- `tests/test_market_package.py::test_market_loader_rejects_a_directory_junction`
+- `tests/test_market_package.py::test_market_loader_rejects_a_corrupt_deflate_stream`
+- `tests/test_market_package.py::test_market_trust_requires_role_groups`
+- `tests/test_market_package.py::test_market_verify_cli_reports_codes`

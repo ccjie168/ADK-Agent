@@ -1,6 +1,6 @@
-# ADR-0059 生态市场 v1：签名目录、一致性认证与离线包（Proposed）
+# ADR-0059 生态市场 v1：签名目录、一致性认证与离线包
 
-状态: Proposed
+状态: Accepted（2026-12-07）
 日期: 2026-12-07
 依赖: ADR-0008（工件与信任）、ADR-0044（载入侧构建签名）、ADR-0048（场景模板）、
       ADR-0054（插件隔离）、ADR-0057（签名发布记录）
@@ -268,10 +268,14 @@ adk-agent market import-bundle FILE [--market-keys FILE] [--force]
 4. SLICE-377：控制台目录页与连接器安装（复用现有能力）；贡献指南与运维手册。
 5. SLICE-378（后置）：插件包规范与沙箱签名，需另开 ADR。
 
-## 待用户确认
+## 确认记录
 
-- 接受 v1 只做签名目录、认证与离线包，不做交易型市场。
-- 接受 v1 只支持声明式资产，代码插件后置。
-- 接受连接器安装后默认 disabled，启用仍需显式 `connectors enable`。
-- 接受复用 `connectors.read`/`connectors.manage`，不新增能力。
-- 接受目录信任锚由部署方带外配置，离线包不携带公钥。
+用户于 2026-12-07 确认以下五点（全部接受）：
+
+- v1 只做签名目录、认证与离线包，不做交易型市场。
+- v1 只支持声明式资产，代码插件后置。
+- 连接器安装后默认 disabled，启用仍需显式 `connectors enable`。
+- 复用 `connectors.read`/`connectors.manage`，不新增能力。
+- 目录信任锚由部署方带外配置，离线包不携带公钥。
+
+实现从 SLICE-374 开始；本 ADR 在 SLICE-374 内标 Accepted。

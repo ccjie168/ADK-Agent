@@ -176,6 +176,19 @@
 - 成功后 stdout 输出 `restored <N> files to <path>`，退出 0。
 - 解包失败不留下半成品目录。
 
+## `adk-agent market verify PATH [--market-keys FILE]`
+
+校验生态市场包（ADR-0059）：`market.json` 模型、成员集合与 `package_digest`、
+Ed25519 发布者签名、路径与归档限制。信任键来自 `--market-keys FILE` 或
+`$ADK_MARKET_KEYS`，格式见 `docs/contracts/market.md`（`catalogs` 与 `publishers`
+两组）。
+
+- 成功输出 `verified <kind> <id>@<version> package_digest=<hex> key=<key_id>`。
+- 失败向 stderr 输出 `market verify failed: <code>: <detail>` 并退出 1；码为
+  `market_invalid`、`market_untrusted`、`market_mismatch`、`market_unsafe`、
+  `market_limit`、`market_unavailable`。
+- 未给信任键（flag 与环境变量都为空）按 `market_invalid` 退出 1。
+
 ## `adk-agent connectors list|register|disable`
 
 管理外部 API 连接器（ADR-0013）。

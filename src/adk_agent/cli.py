@@ -3439,6 +3439,16 @@ def main(argv: list[str] | None = None) -> None:
         help="Postgres session URL (defaults to $SESSION_URL)",
     )
 
+    p_market = sub.add_parser("market", help="verify marketplace packages")
+    market_sub = p_market.add_subparsers(dest="market_cmd", required=True)
+    p_market_verify = market_sub.add_parser("verify", help="verify a package")
+    p_market_verify.add_argument("path", help="package directory or zip")
+    p_market_verify.add_argument(
+        "--market-keys",
+        default=None,
+        help="JSON market keys (catalogs + publishers); defaults to $ADK_MARKET_KEYS",
+    )
+
     p_connectors = sub.add_parser("connectors", help="register and list external API connectors")
     connectors_sub = p_connectors.add_subparsers(dest="connectors_cmd", required=True)
 
@@ -5597,6 +5607,39 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit(1) from None
         payload = result if isinstance(result, (dict, list)) else result.model_dump(mode="json")
         print(json.dumps(payload))
+    elif args.cmd == "market":
+        from .registry.market import MarketError, MarketTrust, verify_market_package
+
+        keys: str | None
+        if args.market_keys:
+            try:
+                keys = Path(args.market_keys).read_text(encoding="utf-8")
+            except OSError as exc:
+                print(f"market verify failed: market_unavailable: {exc}", file=sys.stderr)
+                raise SystemExit(1) from None
+        else:
+            keys = os.environ.get("ADK_MARKET_KEYS")
+        if not keys:
+            print(
+                "market verify failed: market_invalid: "
+                "--market-keys or ADK_MARKET_KEYS is required",
+                file=sys.stderr,
+            )
+            raise SystemExit(1)
+        try:
+            market_trust = MarketTrust.from_json(keys)
+            verified = verify_market_package(args.path, market_trust)
+        except MarketError as exc:
+            print(f"market verify failed: {exc.code}: {exc}", file=sys.stderr)
+            raise SystemExit(1) from None
+        except OSError as exc:
+            print(f"market verify failed: market_unavailable: {exc}", file=sys.stderr)
+            raise SystemExit(1) from None
+        package = verified.package
+        print(
+            f"verified {package.kind} {package.id}@{package.version} "
+            f"package_digest={verified.package_digest} key={package.key_id}"
+        )
     elif args.cmd == "connectors":
         from pydantic import ValidationError
 
