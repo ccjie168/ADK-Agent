@@ -71,10 +71,15 @@ v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。�
 - `version` 使用 semver；同一 id 的新版本不得改变既有字段语义。
 - `platform` 是平台版本范围，超出范围拒绝安装。
 - `permissions.read_only` 在 v1 必须为 `true`；写连接器不接受。
-- 包摘要 `package_digest` 使用现有 `canonical_digest`，覆盖除
-  `signature`/`created_at` 外的全部字段（`key_id` 参与摘要）。
-- 签名使用 Ed25519，密钥与 `--artifact-keys` 同格式；`signature` 覆盖
-  `package_digest`。
+- `package_digest` 是**包内容摘要**，覆盖成员集合与每个文件的字节：按相对路径
+  排序，把每个成员记为 `path + NUL + 文件 sha256 + 换行`；`market.json` 先去掉
+  `signature` 字段再按 `canonical_digest` 序列化，用该序列化的 sha256 作为成员
+  摘要。对整串求 sha256，输出 bare hex。目录包与 zip 包使用同一算法，因此未
+  声明的成员无法混入。
+- `assets[].digest` 是单个资产文件的裸 sha256（bare hex），用于逐资产校验。
+- `created_at` 不入摘要，仅作信息字段，不用于新鲜度或排序判断。
+- 签名使用 Ed25519；密钥材料与 `--artifact-keys` 相同（64 hex Ed25519 公钥），
+  文件结构不同（本 ADR 按角色分组）。`signature` 覆盖 `package_digest`。
 
 包内路径与归档安全是 v1 的强制控制，目录包、zip 包、离线包与安装目标全部适用：
 
@@ -82,7 +87,7 @@ v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。�
   链接（zip 的 symlink 条目、目录包里的符号链接）。
 - 在 Windows 上额外拒绝 `:`（NTFS 备用数据流）、控制字符、保留设备名
   （`CON`、`NUL`、`PRN`、`AUX`、`COM1` 到 `COM9`、`LPT1` 到 `LPT9`，含带扩展名
-  形式）以及结尾的点或空格。
+  形式，大小写不敏感）以及结尾的点或空格。
 - 每个路径解析后必须仍位于包根或安装根内；实现用 `Path.resolve()` 加
   `is_relative_to()`，参照 `src/adk_agent/scenarios.py:170`；归档解压参照
   `src/adk_agent/backup.py:140` 的 `filter="data"`。
@@ -127,18 +132,24 @@ v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。�
   避免每次重签都改变签名内容；其余字段（含 `key_id` 与每个条目的
   `package_digest`、`package_path`）都被覆盖。
 - `package_path` 遵循第 2 节的路径规则，只允许目录内相对路径。
-- 客户端可配置多个目录（官方、企业私有），各自固定信任键。
+- 安装时包内 `market.json` 的 `id`、`kind`、`version` 必须与条目一致；不一致
+  拒绝。`generated_at` 仅作信息字段，不用于新鲜度或排序判断。
+- 客户端可配置多个目录（官方、企业私有），每个 `catalog_id` 固定自己的信任键
+  （第 4 节）。
 - 条目只引用包摘要与相对路径；安装前重新校验包摘要与签名。
 - 目录本身不执行代码，不依赖账号体系。
 
 ### 4. 信任模型
 
-- 信任锚分两类，按角色分开存放，避免发布者键冒充目录键：`--market-keys FILE`
-  与 `ADK_MARKET_KEYS` 都是带角色分组的 JSON：
-  `{"catalog": {"catalog-1": "<64 hex>"}, "publishers": {"sap-publisher-1": "<64 hex>"}}`；
+- 信任锚按角色与目录分开存放，既避免发布者键冒充目录键，也避免一个目录的键签
+  另一个目录的索引。`--market-keys FILE` 与 `ADK_MARKET_KEYS` 是 JSON：
+  `{"catalogs": {"official": {"catalog-1": "<64 hex>"},
+  "corp": {"catalog-2": "<64 hex>"}},
+  "publishers": {"sap-publisher-1": "<64 hex>"}}`；
   每个值仍是 64 hex Ed25519 公钥。
-- 目录索引只接受 `catalog` 组里的 `key_id`；包签名只接受 `publishers` 组里的
-  `key_id`。同一个键可以同时列入两组，但必须显式重复声明。
+- 索引的 `catalog_id` 必须在 `catalogs` 中；只接受该组内的 `key_id`；未知
+  `catalog_id` 直接拒绝，不回退到其他组。包签名只接受 `publishers` 组里的
+  `key_id`。同一个键可以出现在多处，但必须显式重复声明。
 - 目录签名验证通过后，条目才可信；包摘要必须与条目一致；包内资产摘要必须与
   `market.json` 一致。
 - 发布者签名在 v1 必填。目录签名是第二层：目录签名保证“这个条目被目录维护者
@@ -146,19 +157,22 @@ v1 做**签名目录 + 一致性认证 + 离线包**，不做交易型市场。�
   `market verify PATH` 只要求发布者签名与包内一致性，不要求目录。
 - 第一方资产的发布者键由目录维护者持有；外部发布者提供公钥，由部署方带外加入
   `--market-keys` 的 `publishers` 组。
-- 离线包包含目录索引、包文件与校验清单，但**不包含信任公钥**；公钥仍由部署方
-  带外配置。
-- 密钥轮换沿用信任键多 id 机制；旧 id 保留到过期。
+- 离线包包含 `index.json` 与条目引用的包文件，不含未引用成员，也**不包含信任
+  公钥**；公钥仍由部署方带外配置。
+- 密钥轮换沿用信任键多 id 机制；撤销即从对应组删除。过渡期可保留旧 id，但文件
+  不携带过期时间，删除是唯一的撤销手段。
 - 不信任匿名目录、未签名目录与 HTTP 明文目录（回环开发地址除外）。
 
 ### 5. 一致性认证
 
 `market verify PATH` 必须检查：
 
-1. `market.json` 与资产 Schema 合法；id/version/owner/license 齐全。
+1. `market.json` 与资产 Schema 合法；id/version/owner/license 齐全；按目录安装
+   时，包内 `id`/`kind`/`version` 与条目一致。
 2. 包与归档路径满足第 2 节安全规则；条目数、单文件大小、整包大小与压缩比在限
    内；解压前后不出现符号链接或路径逃逸。
-3. 包摘要、资产摘要、发布者签名与 `key_id` 正确。
+3. 包成员集合恰好等于 `market.json` 加 `assets[].path`；拒绝未声明成员、重复
+   成员与仅大小写不同的成员。包摘要、资产摘要、发布者签名与 `key_id` 正确。
 4. 不含真实密钥；只允许 `secret://` 引用；detect-secrets 无命中。
 5. 连接器：OpenAPI 3.x 合法；`servers` 为 https 或回环 http；只读；不声明写方法；
    风险等级不低于目录策略；`auth_ref` 只允许 `secret://`。
@@ -194,8 +208,9 @@ adk-agent market import-bundle FILE [--market-keys FILE] [--force]
   `--allow-downgrade`；不同 id 互不影响。目录签名本身不提供抗回滚，这条由
   客户端记录已安装版本后强制执行。
 - 安装不自动注册工具、不自动启用、不自动运行。
-- 离线包是 zip 容器，内含 `index.json`、包文件与校验清单；沿用第 2 节的路径、
-  大小与压缩规则，导入前做与在线安装相同的校验。
+- 离线包是 zip 容器，内含 `index.json` 与条目引用的包文件，不含未引用成员；
+  沿用第 2 节的路径、大小与压缩规则，导入前做与在线安装相同的校验。只安装
+  条目引用的包，包外成员忽略。
 - 离线包在内网导入时只做本地校验，不访问公网。
 - 控制台 v1 只做目录浏览与连接器安装：
   - `GET /api/market/catalog` 使用 `connectors.read`；
