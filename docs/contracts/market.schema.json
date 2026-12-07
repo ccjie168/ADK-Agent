@@ -1,0 +1,200 @@
+{
+  "$defs": {
+    "MarketAsset": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "title": "Digest",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "eval",
+            "mcp",
+            "openapi",
+            "policy",
+            "template"
+          ],
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "type",
+        "digest"
+      ],
+      "title": "MarketAsset",
+      "type": "object"
+    },
+    "MarketPermissions": {
+      "additionalProperties": false,
+      "properties": {
+        "network_hosts": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Network Hosts",
+          "type": "array"
+        },
+        "read_only": {
+          "title": "Read Only",
+          "type": "boolean"
+        },
+        "secrets": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Secrets",
+          "type": "array"
+        }
+      },
+      "required": [
+        "read_only"
+      ],
+      "title": "MarketPermissions",
+      "type": "object"
+    },
+    "MarketPlatform": {
+      "additionalProperties": false,
+      "properties": {
+        "max": {
+          "title": "Max",
+          "type": "string"
+        },
+        "min": {
+          "title": "Min",
+          "type": "string"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "title": "MarketPlatform",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "assets": {
+      "items": {
+        "$ref": "#/$defs/MarketAsset"
+      },
+      "maxItems": 128,
+      "minItems": 1,
+      "title": "Assets",
+      "type": "array"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "data_classes": {
+      "items": {
+        "enum": [
+          "confidential",
+          "internal",
+          "public",
+          "restricted"
+        ],
+        "type": "string"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "title": "Data Classes",
+      "type": "array"
+    },
+    "description": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Description",
+      "type": "string"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "key_id": {
+      "title": "Key Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "connector",
+        "eval",
+        "policy",
+        "template"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "license": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "License",
+      "type": "string"
+    },
+    "owner": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Owner",
+      "type": "string"
+    },
+    "permissions": {
+      "$ref": "#/$defs/MarketPermissions"
+    },
+    "platform": {
+      "$ref": "#/$defs/MarketPlatform"
+    },
+    "risk_level": {
+      "enum": [
+        "L1",
+        "L2",
+        "L3",
+        "L4"
+      ],
+      "title": "Risk Level",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "signature": {
+      "title": "Signature",
+      "type": "string"
+    },
+    "version": {
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "kind",
+    "version",
+    "owner",
+    "description",
+    "license",
+    "platform",
+    "permissions",
+    "data_classes",
+    "risk_level",
+    "assets",
+    "signature",
+    "key_id",
+    "created_at"
+  ],
+  "title": "MarketPackage",
+  "type": "object"
+}

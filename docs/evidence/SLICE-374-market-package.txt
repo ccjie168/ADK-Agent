@@ -1,0 +1,55 @@
+SLICE-374 生态市场包模型与校验 — 证据（ADR-0059）
+日期: 2026-12-07
+分支: slice/374-market-package
+基线: 04781d2（ADR-0059 以 Proposed 合并）
+
+## 红态
+
+在基线运行：
+
+    python -m pytest -q tests/test_market_package.py
+    ModuleNotFoundError: No module named 'adk_agent.core.market'
+
+CLI 的 `market` 子命令在基线不存在。红态来自新模块缺失，不是环境跳过。
+
+## 绿态
+
+- `tests/test_market_package.py`：22 passed（1 个 zipfile 重复名告警来自构造用例）。
+- `tests/core/test_contracts.py`：契约导出同步通过；新增 `market.schema.json`，
+  `scripts/export_contracts.py` 共导出 25 个 schema。
+- 新增实现：`src/adk_agent/core/market.py`、`src/adk_agent/registry/market.py`、
+  CLI `market verify`、`docs/contracts/market.md`、`docs/contracts/cli.md` 条目。
+
+## 门禁
+
+    --fast: [PASS] format / lint / types / layering / specs / test / secrets
+            ALL PASS
+            test 步: 3062 passed, 114 skipped，覆盖率 81.35%
+
+    --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
+            ALL PASS
+
+`--full` 的 test 步骤与 `--fast` 使用同一 pytest 调用，数字相同；deps 报告
+`No known vulnerabilities found, 40 ignored`。
+
+## 反例与边界
+
+- 只签 `market.json` 时，追加 `extra.txt` 仍可通过；本切片的成员集合校验让
+  `test_market_verify_rejects_an_undeclared_member` 失败（修正前为绿）。
+- zip 的重复成员与仅大小写不同的成员都拒绝：
+  `test_market_verify_rejects_duplicate_and_case_colliding_members`。
+- 路径：`..`、绝对路径、盘符、反斜杠、空段、`.`、`a.txt:hidden`、`CON`、
+  `con.txt`、`AUX.tar.gz`、`com1`、结尾点或空格、控制字符全部 `market_unsafe`。
+- 归档：符号链接、加密成员、非存储/Deflate 压缩都拒绝；条目 257 条、单文件
+  8 MiB+1、1 MiB 全零（压缩比 >100:1）都 `market_limit`。
+- 信任：缺 `publishers` 组 `market_invalid`；发布者键只放在 `catalogs` 时
+  `market_untrusted`；未知 key_id 与篡改签名都 `market_untrusted`。
+- 平台：`min=9.0.0` 对平台 `0.1.0` 拒绝 `market_invalid`；插件 kind 在模型层
+  拒绝，CLI 映射为 `market_invalid`。
+
+## 已知边界
+
+- 归档读取以 zip 中央目录声明的 `file_size` 做上限判断；若声明与实际不符，
+  `zipfile` 在读取时的 CRC/大小校验会抛错并映射为 `market_unavailable`。
+- 目录索引、安装、离线包与连接器语义认证不在本切片（SLICE-375/376）。
+- `market_digest` 只覆盖 `market.json` 载荷；包完整性以 `package_digest` 为准。

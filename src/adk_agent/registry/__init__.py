@@ -42,6 +42,12 @@ from .loader import (
     verify_published_artifact,
 )
 from .manifest import load_manifest, published_from
+from .market import (
+    LoadedMarketPackage,
+    MarketTrust,
+    load_market_package,
+    verify_market_package,
+)
 from .model_provider_keys import FileModelProviderKeyStore
 from .model_providers import FileModelProviderStore
 from .oauth_tokens import OAuthTokenError, OAuthTokenStore
@@ -102,6 +108,10 @@ __all__ = [
     "FileConnectorStore",
     "FileReleaseStore",
     "FileScenarioStore",
+    "LoadedMarketPackage",
+    "MarketTrust",
+    "load_market_package",
+    "verify_market_package",
     "ScenarioConflict",
     "ScenarioStoreError",
     "ScenarioStoreUnavailable",

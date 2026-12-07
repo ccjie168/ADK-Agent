@@ -28,6 +28,7 @@ from adk_agent.core import (  # noqa: E402
     EvalReport,
     EvalSuiteSpec,
     Invocation,
+    MarketPackage,
     ModelGatewayRequest,
     OrchestrationPlan,
     Principal,
@@ -66,6 +67,7 @@ SCHEMAS: dict[str, type[BaseModel]] = {
     "quota_config.schema.json": QuotaConfig,
     "oidc_config.schema.json": OidcConfig,
     "release.schema.json": ConfigRelease,
+    "market.schema.json": MarketPackage,
 }
 
 
