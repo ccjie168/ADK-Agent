@@ -5647,6 +5647,7 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(payload))
     elif args.cmd == "market":
         from .registry.market import (
+            TARGET_KINDS,
             MarketError,
             MarketTrust,
             fetch_market_package,
@@ -5714,6 +5715,12 @@ def main(argv: list[str] | None = None) -> None:
                 print(f"bundled {path}")
             elif verb == "import-bundle":
                 _, packages = read_market_bundle(args.path, market_trust)
+                expected_kind = TARGET_KINDS[args.target]
+                if any(entry.kind != expected_kind for entry, _ in packages):
+                    raise MarketError(
+                        "market_invalid",
+                        f"bundle entries do not match --target {args.target!r}",
+                    )
                 for entry, market_loaded in packages:
                     asyncio.run(
                         install_market_package(

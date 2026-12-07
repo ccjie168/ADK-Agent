@@ -190,7 +190,7 @@ def verify_market_package_bytes(
 
 MAX_INDEX_BYTES = 1024 * 1024
 STATE_FILE = ".market-installed.json"
-_TARGET_KINDS = {
+TARGET_KINDS = {
     "connectors": "connector",
     "templates": "template",
     "policies": "policy",
@@ -278,7 +278,7 @@ async def install_market_package(
     force: bool = False,
     allow_downgrade: bool = False,
 ) -> Path:
-    if _TARGET_KINDS.get(target) != entry.kind:
+    if TARGET_KINDS.get(target) != entry.kind:
         raise MarketError("market_invalid", f"target {target!r} does not accept {entry.kind!r}")
     package = loaded.package
     _check_identity(entry, loaded)
@@ -288,7 +288,7 @@ async def install_market_package(
     current = state.get(package.id)
     if (
         current is not None
-        and _version_tuple(current) > _version_tuple(package.version)
+        and _safe_version_tuple(current) > _version_tuple(package.version)
         and not allow_downgrade
     ):
         raise MarketError(
@@ -416,6 +416,13 @@ def _version_tuple(value: str) -> tuple[int, int, int]:
     core = value.split("-", 1)[0].split("+", 1)[0]
     major, minor, patch = (int(part) for part in core.split("."))
     return major, minor, patch
+
+
+def _safe_version_tuple(value: str) -> tuple[int, int, int]:
+    try:
+        return _version_tuple(value)
+    except ValueError:
+        return (0, 0, 0)
 
 
 async def _install_connector(
