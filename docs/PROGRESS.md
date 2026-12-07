@@ -32,6 +32,7 @@
   `python scripts/check.py --fast`（现在包含 80% 覆盖率门禁）；从缺口清单选一项或等用户指令。
 - 工作区只有本地工具与评审输入未跟踪，均不入库。
 - 六个月标杆计划草案：`docs/plans/2026-benchmark-plan.md`（待用户确认；不启动实现）。
+- 2026-12-07 转入生态市场 v1 的 ADR-0059（Proposed，待确认）；在确认前不启动实现。
 
 ## 切片状态标记
 
@@ -1421,6 +1422,13 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     默认模型，不覆盖 agent 显式声明的模型；OIDC `serve` 使用进程级单条 release，
     release 租户只表示记录出处。实现由 SLICE-369 起（运行时参数与校验），
     SLICE-370 补迁移手册运行时一节。
+23. ADR-0059（生态市场 v1：签名目录、一致性认证与离线包）2026-12-07 提出，
+    待用户确认（`docs/decisions/ADR-0059-marketplace-v1.md`）：v1 做签名目录 +
+    一致性认证 + 离线包，不做交易型市场；资产以声明式连接器、场景模板、策略包
+    与评估集为主，代码插件后置；目录与包用 Ed25519 签名，信任锚由部署方带外
+    配置；连接器安装后默认 disabled，启用仍需显式 `connectors enable`；控制台
+    复用 `connectors.read`/`connectors.manage`；离线包不携带公钥。实现切片从
+    SLICE-374 起。
 
 其余方向从 `docs/specs/ROADMAP.md` 的里程碑状态里选。
 
