@@ -150,6 +150,9 @@ def verify_market_package(
             f"package supports {package.platform.min}..{package.platform.max}, "
             f"platform is {version}",
         )
+    from .market_conformance import validate_market_conformance
+
+    validate_market_conformance(loaded)
     return loaded
 
 
@@ -185,6 +188,9 @@ def verify_market_package_bytes(
             f"package supports {package.platform.min}..{package.platform.max}, "
             f"platform is {version}",
         )
+    from .market_conformance import validate_market_conformance
+
+    validate_market_conformance(loaded)
     return loaded
 
 
@@ -305,7 +311,7 @@ async def install_market_package(
     if target == "connectors":
         path = await _install_connector(directory, package, loaded.files, force)
     else:
-        path = _install_asset(directory, package, loaded.files, force)
+        path = _install_asset(directory, package, loaded.files, force, TARGET_KINDS[target])
     state[package.id] = package.version
     _write_state(directory, state)
     return path
@@ -490,8 +496,9 @@ def _install_asset(
     package: MarketPackage,
     files: Mapping[str, bytes],
     force: bool,
+    kind: str,
 ) -> Path:
-    asset = package.assets[0]
+    asset = next(asset for asset in package.assets if asset.type == kind)
     path = directory / f"{package.id}-{package.version}{Path(asset.path).suffix}"
     if path.exists() and not force:
         raise MarketError("market_invalid", f"{path.name} exists; --force is required")

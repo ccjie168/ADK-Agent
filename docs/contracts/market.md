@@ -98,6 +98,36 @@
   在读取前/流式读取时截断。
 - 索引的 `catalog_id` 不在 `catalogs` 中时直接拒绝，不回退到其他组。
 
+## 一致性认证
+
+`market verify` 在包摘要、发布者签名与平台检查之后执行；`install` 与
+`import-bundle` 复用同一套判断。失败统一 `market_invalid`，错误里带规则名与
+资产路径，不回显内容。
+
+- 所有可 UTF-8 或 UTF-16 解码的资产文本扫描常见真实密钥形态（AWS access key、
+  PEM 私钥、`sk-`/`ghp_` 前缀 token）；可解析为 JSON 的资产再对解析后的规范化
+  文本扫一遍。命中即拒绝；只允许 `secret://` 引用。
+- `connector`：至少一个 `openapi` 资产；`openapi` 以 `3.` 开头；`servers`
+  非空；每个 URL 为 https 或回环 http；`paths` 的路径项只允许
+  `get`/`head`/`summary`/`description`/`servers`/`parameters` 与 `x-*` 扩展；
+  拒绝 `$ref` 路径项与顶层 `webhooks`。
+- `template`：资产可解析为 `ScenarioTemplate`；每个 `openapi_spec` 必须是包内
+  资产路径；`auth_ref` 只允许 `secret://`（模型层已有）。
+- `policy`：资产可解析为 `AccessPolicy`；任何 `role="admin"` 且 `allow` 含
+  `*` 的绑定拒绝。
+- `eval`：资产可解析为 `EvalSuiteSpec`；v1 只做静态校验，运行评估集仍是显式
+  操作，不在 `verify`/安装中执行。
+- 规则失败时 `verify` 与 `install` 均拒绝；目录 CI 不执行资产内容。
+
+目录 CI：
+
+```
+python scripts/check_market.py --catalog DIR|URL --market-keys FILE
+```
+
+校验索引签名、条目身份与每个包的摘要/签名/一致性，成功输出
+`verified <N> entries`；失败输出 `market check failed: <code>: <detail>` 并退出 1。
+
 ## 安装
 
 ```
@@ -113,6 +143,8 @@ adk-agent market install ID --catalog DIR|URL --market-keys FILE \
   - `connectors`：OpenAPI 资产导入 `FileConnectorStore`，默认 disabled；
   - `templates`/`policies`/`evals`：把资产文件写到
     `<target-dir>/<id>-<version><原扩展名>`。
+- 安装写入与目标 kind 匹配的资产（不是 `assets[0]`）；校验过的类型与落盘的
+  类型必须一致。
 - 所有写入先写同目录临时文件再原子替换；目标已存在且未给 `--force` 时拒绝。
 - `<target-dir>/.market/installed.json` 记录 `{id: version}`（放在隐藏子目录，
   避免被连接器/模板的 `*.json` 扫描当成资产）。目标已有同 id 的更高 semver 时
