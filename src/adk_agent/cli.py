@@ -5664,7 +5664,7 @@ def main(argv: list[str] | None = None) -> None:
         if args.market_keys:
             try:
                 keys = Path(args.market_keys).read_text(encoding="utf-8")
-            except OSError as exc:
+            except (OSError, UnicodeDecodeError) as exc:
                 print(f"market {verb} failed: market_unavailable: {exc}", file=sys.stderr)
                 raise SystemExit(1) from None
         else:

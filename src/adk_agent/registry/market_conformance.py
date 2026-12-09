@@ -69,12 +69,24 @@ def _scan_secrets(files: Mapping[str, bytes]) -> None:
 
 
 def _decoded_text(data: bytes) -> str | None:
-    for encoding in ("utf-8", "utf-16"):
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         try:
-            return data.decode(encoding)
+            return data.decode("utf-16")
         except UnicodeDecodeError:
-            continue
-    return None
+            return None
+    if b"\x00" in data:
+        for encoding in ("utf-16-le", "utf-16-be"):
+            try:
+                text = data.decode(encoding)
+            except UnicodeDecodeError:
+                continue
+            if "\x00" not in text:
+                return text
+        return None
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
 
 
 def _contains_secret(text: str) -> bool:

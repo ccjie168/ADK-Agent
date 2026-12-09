@@ -433,3 +433,35 @@ def test_connector_conformance_rejects_a_ref_path_item(tmp_path):
         _verify(root, _trust_file(tmp_path, _keypair(), key))
 
     assert exc.value.code == "market_invalid"
+
+
+def test_package_conformance_rejects_a_utf16_secret(tmp_path):
+    key = _keypair()
+    spec = json.loads(json.dumps(OPENAPI))
+    spec["info"]["description"] = "token AKIAABCDEFGHIJKLMNOP"  # pragma: allowlist secret
+    root = _connector(tmp_path, key, spec)
+    (root / "openapi.json").write_bytes(json.dumps(spec).encode("utf-16-le"))
+    # Re-sign the modified package so only conformance can reject it.
+    market = json.loads((root / "market.json").read_text(encoding="utf-8"))
+    market["assets"][0]["digest"] = hashlib.sha256((root / "openapi.json").read_bytes()).hexdigest()
+    market["signature"] = "0" * 128
+    members = {asset["path"]: (root / asset["path"]).read_bytes() for asset in market["assets"]}
+    members["market.json"] = json.dumps(market).encode()
+    market["signature"] = sign_digest(package_tree_digest(members), key)
+    (root / "market.json").write_text(json.dumps(market), encoding="utf-8")
+
+    with pytest.raises(MarketError) as exc:
+        _verify(root, _trust_file(tmp_path, _keypair(), key))
+
+    assert exc.value.code == "market_invalid"
+
+
+def test_market_cli_reports_a_non_utf8_key_file(tmp_path, capsys):
+    keys = tmp_path / "keys.json"
+    keys.write_bytes(b"\xff\xfe\x00")
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["market", "list", "--catalog", str(tmp_path), "--market-keys", str(keys)])
+
+    assert exc.value.code == 1
+    assert "market_unavailable" in capsys.readouterr().err
