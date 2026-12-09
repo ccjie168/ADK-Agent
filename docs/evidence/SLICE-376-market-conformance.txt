@@ -1,0 +1,51 @@
+SLICE-376 生态市场一致性认证与目录 CI — 证据（ADR-0059）
+日期: 2026-12-09
+分支: slice/376-conformance
+基线: 914ae02
+
+## 红态
+
+在基线运行：
+
+    python -m pytest -q tests/test_market_conformance.py
+    ModuleNotFoundError: No module named 'adk_agent.registry.market_conformance'
+
+基线也没有 `scripts/check_market.py`。红态来自新模块缺失，不是环境跳过。
+
+## 绿态
+
+- `tests/test_market_conformance.py`：11 passed。
+- `validate_market_conformance` 在 `verify_market_package` 与
+  `verify_market_package_bytes` 的平台检查之后运行；`market verify`、`install`
+  与 `import-bundle` 因此共用同一套规则。
+- 新增 `scripts/check_market.py`：校验索引、条目身份、每个包的摘要/签名/一致性；
+  成功输出 `verified N entries`，失败输出固定码并退出 1。
+- 契约 `docs/contracts/market.md` 增加一致性认证与脚本用法。
+
+## 门禁
+
+    --fast: [PASS] format / lint / types / layering / specs / test / secrets
+            ALL PASS
+            test 步: 3112 passed, 114 skipped，覆盖率 81.44%
+
+    --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
+            ALL PASS
+
+## 反例与边界
+
+- 连接器含 `post`/`put`/`delete` 任一方法即拒；`servers` 只接受 https 与回环
+  http。
+- 模板的 `openapi_spec` 不在包资产集合内即拒；`auth_ref` 非 `secret://` 在模型层
+  拒绝。
+- 策略包 `role=admin` 且 `allow` 含 `*`/`**`/`.*` 即拒。
+- 评估集只做静态 `EvalSuiteSpec` 校验，不执行用例（契约已写明）。
+- 资产文本命中 AWS access key、PEM 私钥、`sk-`/`ghp_` token 形态即拒；测试用
+  假 key 加了 detect-secrets allowlist 注释。
+- 目录脚本逐包重算摘要并跑同一套认证；单个包被替换不会被索引签名遮住。
+
+## 已知边界
+
+- 内置连接器/模板的包化迁移与签名构建脚本不在本切片（376b）；仓库不保存
+  私钥或签名生成物。
+- 密钥扫描是形态匹配，不是熵检测；目录 CI 仍应叠加 detect-secrets。
+- `read_only` 的语义最终仍取决于发布者声明的 OpenAPI 方法面。

@@ -43,7 +43,8 @@
   路径与归档安全、`market verify`、契约与 `market.schema.json`。
 - SLICE-375 已交付：签名目录 `catalog_digest`、按 `catalog_id` 的目录信任、
   `market list/show/install/bundle/import-bundle`、原子安装与降级保护。下一刀
-  SLICE-376：一致性认证规则、内置资产迁移与目录 CI。
+  SLICE-376：一致性认证规则与目录 CI（已完成）；376b：内置资产包化与签名
+  构建脚本。
 - 验证代理对 ADR 的最终判定：PASS（2026-12-07，无阻断项）。
 
 ## 切片状态标记
@@ -1400,6 +1401,15 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         元数据后 PASS。门禁 3101/114，覆盖率 81.44%，`--full` 9 步 ALL PASS。
         PR #481；证据 `docs/evidence/SLICE-375-market-catalog.txt`。下一刀
         SLICE-376：一致性认证、内置资产迁移与目录 CI。
+      - SLICE-376 市场一致性认证与目录 CI（standard，ADR-0059）：
+        `validate_market_conformance` 在验签与平台检查后运行，`market verify`、
+        `install`、`import-bundle` 共用：连接器只允许 GET/HEAD 与 https/回环
+        servers；模板引用的 `openapi_spec` 必须在包内；策略拒绝 admin 通配；
+        评估集做静态 `EvalSuiteSpec` 校验；资产文本扫描常见真实密钥形态。新增
+        `scripts/check_market.py` 逐包校验目录。11 个新测试；门禁 3112/114，
+        覆盖率 81.44%，`--full` 9 步 ALL PASS；证据
+        `docs/evidence/SLICE-376-market-conformance.txt`。下一刀 376b：内置
+        连接器/模板包化与签名构建脚本；随后 377 控制台目录页。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由
@@ -1465,7 +1475,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
     `connectors.read`/`connectors.manage`；离线包不携带公钥。实现切片从
     SLICE-374 起，ADR 在该切片内标 Accepted。
 24. ADR-0060（CLI 集成面：声明式 CLI 工具资产与受控执行）2026-12-09 提出，
-    待用户确认（`docs/decisions/ADR-0060-cli-integration.md`）：把 CLI 分成
+    用户同日确认五点（`docs/decisions/ADR-0060-cli-integration.md`）：把 CLI 分成
     平台客户端契约与外部 CLI 工具两种能力；市场新增 `kind: cli`，只支持
     声明式只读命令模板（argv、子命令/参数白名单、`secret://` 环境变量、
     超时与输出上限），在 `serve-tool-gateway` 内无 shell 执行；二进制不分发，

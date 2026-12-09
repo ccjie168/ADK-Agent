@@ -189,6 +189,8 @@
   [--force] [--allow-downgrade]` 校验后安装。
 - 失败统一 `market <verb> failed: <code>: <detail>` 退出 1；码与 `market verify`
   相同。
+- 目录 CI 用 `python scripts/check_market.py --catalog DIR|URL --market-keys FILE`
+  校验索引与每个包，不经过 `adk-agent` 子命令。
 
 ## `adk-agent market verify PATH [--market-keys FILE]`
 

@@ -23,6 +23,7 @@ from adk_agent.registry.market import (
 from adk_agent.registry.signing import sign_digest
 
 NOW = datetime(2026, 12, 7, tzinfo=timezone.utc)
+TEMPLATE_DATA = Path("templates/scenarios/support-ticket.json").read_text(encoding="utf-8").encode()
 
 
 def _keypair():
@@ -373,7 +374,7 @@ def test_market_install_template_copies_the_asset(tmp_path):
                 "package_id": "template.support.ticket",
                 "asset_name": "scenario.json",
                 "asset_type": "template",
-                "data": b'{"name": "support"}',
+                "data": TEMPLATE_DATA,
             }
         ],
     )
@@ -382,7 +383,7 @@ def test_market_install_template_copies_the_asset(tmp_path):
     _install(root, keys, "templates", tmp_path / "templates")
 
     installed = tmp_path / "templates/template.support.ticket-1.0.0.json"
-    assert installed.read_bytes() == b'{"name": "support"}'
+    assert installed.read_bytes() == TEMPLATE_DATA
 
 
 def test_market_install_policy_and_eval(tmp_path):
@@ -397,14 +398,14 @@ def test_market_install_policy_and_eval(tmp_path):
                 "package_id": "policy.acme.readonly",
                 "asset_name": "policy.json",
                 "asset_type": "policy",
-                "data": b'{"roles": []}',
+                "data": b'{"version": "1", "bindings": []}',
             },
             {
                 "kind": "eval",
                 "package_id": "eval.acme.smoke",
                 "asset_name": "eval.json",
                 "asset_type": "eval",
-                "data": b'{"cases": []}',
+                "data": b'{"suite_id": "s", "version": "1", "agent": "a", "cases": [{"id": "c", "input": "i", "expected": "o"}]}',
             },
         ],
     )
@@ -470,7 +471,7 @@ def test_market_install_rejects_identity_mismatch(tmp_path):
         package_id="template.x.y",
         asset_name="scenario.json",
         asset_type="template",
-        data=b"{}",
+        data=TEMPLATE_DATA,
     )
     target = root / "packages/template.x.y-1.0.0.zip"
     target.parent.mkdir()
@@ -513,7 +514,7 @@ def test_market_install_records_the_installed_version(tmp_path):
                 "package_id": "template.support.ticket",
                 "asset_name": "scenario.json",
                 "asset_type": "template",
-                "data": b"{}",
+                "data": TEMPLATE_DATA,
             }
         ],
     )
@@ -539,7 +540,7 @@ def test_market_install_refuses_a_downgrade(tmp_path):
             version=version,
             asset_name="scenario.json",
             asset_type="template",
-            data=b"{}",
+            data=TEMPLATE_DATA,
         )
         target = root / f"packages/template.support.ticket-{version}.zip"
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -573,7 +574,7 @@ def test_market_install_refuses_to_overwrite_without_force(tmp_path):
                 "package_id": "template.support.ticket",
                 "asset_name": "scenario.json",
                 "asset_type": "template",
-                "data": b"{}",
+                "data": TEMPLATE_DATA,
             }
         ],
     )
@@ -624,7 +625,7 @@ def test_market_import_bundle_verifies_and_installs(tmp_path):
                 "package_id": "template.support.ticket",
                 "asset_name": "scenario.json",
                 "asset_type": "template",
-                "data": b'{"name": "support"}',
+                "data": TEMPLATE_DATA,
             }
         ],
     )
@@ -673,7 +674,7 @@ def test_market_import_bundle_rejects_unreferenced_members(tmp_path, capsys):
                 "package_id": "template.support.ticket",
                 "asset_name": "scenario.json",
                 "asset_type": "template",
-                "data": b"{}",
+                "data": TEMPLATE_DATA,
             }
         ],
     )
@@ -725,7 +726,7 @@ def test_market_import_bundle_rejects_a_tampered_package(tmp_path, capsys):
                 "package_id": "template.support.ticket",
                 "asset_name": "scenario.json",
                 "asset_type": "template",
-                "data": b"{}",
+                "data": TEMPLATE_DATA,
             }
         ],
     )
@@ -832,7 +833,7 @@ def test_market_install_rejects_a_digest_mismatch(tmp_path, capsys):
         package_id="template.x.y",
         asset_name="scenario.json",
         asset_type="template",
-        data=b"{}",
+        data=TEMPLATE_DATA,
     )
     target = root / "packages/template.x.y-1.0.0.zip"
     target.parent.mkdir()
@@ -876,7 +877,7 @@ def test_market_install_rejects_a_malformed_state_file(tmp_path, capsys):
                 "package_id": "template.support.ticket",
                 "asset_name": "scenario.json",
                 "asset_type": "template",
-                "data": b"{}",
+                "data": TEMPLATE_DATA,
             }
         ],
     )
@@ -904,7 +905,7 @@ def test_market_import_bundle_rejects_duplicate_members(tmp_path, capsys):
                 "package_id": "template.support.ticket",
                 "asset_name": "scenario.json",
                 "asset_type": "template",
-                "data": b"{}",
+                "data": TEMPLATE_DATA,
             }
         ],
     )
@@ -956,7 +957,7 @@ def test_market_install_rejects_a_non_utf8_state_file(tmp_path, capsys):
                 "package_id": "template.support.ticket",
                 "asset_name": "scenario.json",
                 "asset_type": "template",
-                "data": b"{}",
+                "data": TEMPLATE_DATA,
             }
         ],
     )
@@ -1031,7 +1032,7 @@ def test_market_state_version_with_unicode_digit_does_not_crash(tmp_path):
                 "package_id": "template.support.ticket",
                 "asset_name": "scenario.json",
                 "asset_type": "template",
-                "data": b"{}",
+                "data": TEMPLATE_DATA,
             }
         ],
     )
@@ -1059,7 +1060,7 @@ def test_market_install_rejects_an_oversized_state_version(tmp_path, capsys):
                 "package_id": "template.support.ticket",
                 "asset_name": "scenario.json",
                 "asset_type": "template",
-                "data": b"{}",
+                "data": TEMPLATE_DATA,
             }
         ],
     )

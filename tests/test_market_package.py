@@ -32,7 +32,11 @@ from adk_agent.registry.market import (
 )
 from adk_agent.registry.signing import sign_digest
 
-OPENAPI = b'{"openapi": "3.0.0", "info": {"title": "sap", "version": "1"}}'
+OPENAPI = (
+    b'{"openapi": "3.0.0", "info": {"title": "sap", "version": "1"}, '
+    b'"servers": [{"url": "https://sap.example.com"}], '
+    b'"paths": {"/items": {"get": {"operationId": "listItems"}}}}'
+)
 
 
 def _keypair():

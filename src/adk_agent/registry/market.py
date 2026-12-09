@@ -150,6 +150,9 @@ def verify_market_package(
             f"package supports {package.platform.min}..{package.platform.max}, "
             f"platform is {version}",
         )
+    from .market_conformance import validate_market_conformance
+
+    validate_market_conformance(loaded)
     return loaded
 
 
@@ -185,6 +188,9 @@ def verify_market_package_bytes(
             f"package supports {package.platform.min}..{package.platform.max}, "
             f"platform is {version}",
         )
+    from .market_conformance import validate_market_conformance
+
+    validate_market_conformance(loaded)
     return loaded
 
 
