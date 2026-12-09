@@ -67,6 +67,12 @@ SLICE-376 生态市场一致性认证与目录 CI — 证据（ADR-0059）
 UTF-16BE 只尝试 LE。已改为对同一资产尝试 UTF-8 与各 UTF-16/32 候选并全部扫描，
 另补 NUL 与 UTF-16BE 用例。再验出 UTF-16LE BOM 且正文以 NUL 开头时只走 UTF-32 分支；已改为对每个资产尝试全部 UTF-8/16/32 编码并去重扫描，补 BOM+NUL 用例。
 
+## CI 镜像修复
+
+PR 的 CI gate 在 Trivy 镜像扫描上报 Debian `libc6`/`libc-bin`
+CVE-2026-136270（安装 2.41-12+deb13u4，修复 2.41-12+deb13u6）。Dockerfile 的
+apt 升级列加入 `libc6 libc-bin`，重建镜像取修复版本。
+
 ## 已知边界
 
 - 内置连接器/模板的包化迁移与签名构建脚本不在本切片（376b）；仓库不保存
