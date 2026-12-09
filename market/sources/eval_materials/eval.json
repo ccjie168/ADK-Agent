@@ -1,0 +1,12 @@
+{
+  "suite_id": "eval.official.materials",
+  "version": "1",
+  "agent": "materials-bot",
+  "cases": [
+    {
+      "id": "smoke",
+      "input": "list materials",
+      "expected": "ok"
+    }
+  ]
+}

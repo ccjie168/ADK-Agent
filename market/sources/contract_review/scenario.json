@@ -1,0 +1,112 @@
+{
+  "id": "contract-review",
+  "version": "1.0.0",
+  "title": "\u5408\u540c\u5ba1\u9605",
+  "description": "\u6536\u5230\u5408\u540c\u540e\uff0c\u5ba1\u9605\u52a9\u624b\u62bd\u53d6\u5173\u952e\u6761\u6b3e\u3001\u6807\u51fa\u98ce\u9669\u70b9\u5e76\u7ed9\u51fa\u4fee\u6539\u5efa\u8bae\uff1b\u98ce\u9669\u7ed3\u8bba\u5fc5\u987b\u7ecf\u6cd5\u52a1\u5ba1\u6279\u540e\u624d\u5bf9\u5916\u3002",
+  "audience": "\u6cd5\u52a1\u4e0e\u91c7\u8d2d",
+  "agents": [
+    {
+      "name": "contract_reviewer",
+      "description": "\u5408\u540c\u6761\u6b3e\u5ba1\u9605\u52a9\u624b",
+      "instruction": "\u4f60\u662f\u5408\u540c\u5ba1\u9605\u52a9\u624b\u3002\u5148\u62bd\u53d6\u8ba2\u7acb\u65b9\u3001\u671f\u9650\u3001\u4ed8\u6b3e\u4e0e\u8fdd\u7ea6\u6761\u6b3e\uff0c\u518d\u6309\u672f\u8bed\u8868\u6807\u6ce8\u98ce\u9669\u7b49\u7ea7\u5e76\u7ed9\u51fa\u4fee\u6539\u5efa\u8bae\u3002\u4efb\u4f55\u5bf9\u5916\u7ed3\u8bba\u90fd\u53ea\u7ed9\u8349\u7a3f\uff0c\u7b49\u5f85\u6cd5\u52a1\u5ba1\u6279\u3002",
+      "tools": [
+        "ping"
+      ],
+      "data_classes": [
+        "confidential"
+      ]
+    }
+  ],
+  "plan": {
+    "plan_id": "contract-review",
+    "steps": [
+      {
+        "id": "extract",
+        "agent": "contract_reviewer",
+        "input": "\u5408\u540c\u6b63\u6587",
+        "approval": false
+      },
+      {
+        "id": "risk",
+        "agent": "contract_reviewer",
+        "input": "\u6839\u636e\u62bd\u53d6\u7ed3\u679c\u6807\u6ce8\u98ce\u9669\u70b9",
+        "depends_on": [
+          "extract"
+        ],
+        "approval": false
+      },
+      {
+        "id": "publish",
+        "agent": "contract_reviewer",
+        "input": "\u6c47\u603b\u5ba1\u9605\u610f\u89c1\u5e76\u7ed9\u51fa\u4fee\u6539\u5efa\u8bae",
+        "depends_on": [
+          "risk"
+        ],
+        "approval": true
+      }
+    ]
+  },
+  "connectors": [
+    {
+      "connector_id": "contract-store",
+      "kind": "openapi",
+      "base_url": "https://contracts.example.invalid",
+      "auth_ref": "secret://local/contract-store-token",
+      "data_classes": [
+        "confidential"
+      ],
+      "risk_level": "L3"
+    }
+  ],
+  "terminology": {
+    "scheme_id": "contract-review-terms",
+    "concepts": [
+      {
+        "concept_id": "contract",
+        "pref_labels": [
+          {
+            "value": "\u5408\u540c",
+            "language": "zh"
+          }
+        ]
+      },
+      {
+        "concept_id": "liability",
+        "pref_labels": [
+          {
+            "value": "\u8fdd\u7ea6\u8d23\u4efb",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "contract"
+        ]
+      },
+      {
+        "concept_id": "payment-term",
+        "pref_labels": [
+          {
+            "value": "\u4ed8\u6b3e\u6761\u6b3e",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "contract"
+        ]
+      }
+    ],
+    "mappings": []
+  },
+  "examples": [
+    "\u4f9b\u5e94\u5546\u53d1\u6765\u7684\u4e09\u5e74\u671f\u6846\u67b6\u5408\u540c\uff0c\u8bf7\u6807\u51fa\u8fdd\u7ea6\u4e0e\u4ed8\u6b3e\u98ce\u9669",
+    "\u5ba1\u9605\u8fd9\u4efd\u5408\u540c\u80fd\u5426\u7b7e\u7f72"
+  ],
+  "requires": {
+    "min_platform_version": "0.1.0",
+    "capabilities": [
+      "compose.signing",
+      "connectors.openapi",
+      "terminology"
+    ]
+  }
+}

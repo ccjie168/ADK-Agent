@@ -1,0 +1,19 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Manhattan inventory",
+    "version": "1"
+  },
+  "servers": [
+    {
+      "url": "https://example.invalid"
+    }
+  ],
+  "paths": {
+    "/inventory": {
+      "get": {
+        "operationId": "listInventory"
+      }
+    }
+  }
+}

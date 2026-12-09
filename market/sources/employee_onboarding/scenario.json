@@ -1,0 +1,141 @@
+{
+  "id": "employee-onboarding",
+  "version": "1.0.0",
+  "title": "\u5458\u5de5\u5165\u804c\u529e\u7406",
+  "description": "\u65b0\u5458\u5de5\u4fe1\u606f\u786e\u8ba4\u540e\uff0c\u52a9\u624b\u751f\u6210\u5165\u804c\u6e05\u5355\u5e76\u51c6\u5907\u8d26\u53f7\uff1b\u521b\u5efa\u8d26\u53f7\u4e0e\u6388\u6743\u5fc5\u987b\u7ecf\u4eba\u4e8b\u6216 IT \u5ba1\u6279\u540e\u624d\u6267\u884c\u3002",
+  "audience": "\u4eba\u4e8b\u4e0e IT \u8fd0\u7ef4",
+  "agents": [
+    {
+      "name": "onboarding_coordinator",
+      "description": "\u5458\u5de5\u5165\u804c\u534f\u8c03\u52a9\u624b",
+      "instruction": "\u4f60\u662f\u5458\u5de5\u5165\u804c\u534f\u8c03\u52a9\u624b\u3002\u5148\u6838\u5bf9\u59d3\u540d\u3001\u90e8\u95e8\u3001\u5c97\u4f4d\u4e0e\u5165\u804c\u65e5\u671f\uff0c\u518d\u751f\u6210\u5165\u804c\u6e05\u5355\u3002\u521b\u5efa\u8d26\u53f7\u3001\u5206\u914d\u6743\u9650\u4e0e\u53d1\u9001\u6b22\u8fce\u90ae\u4ef6\u90fd\u53ea\u7ed9\u8349\u7a3f\uff0c\u7b49\u5f85\u4eba\u4e8b\u6216 IT \u5ba1\u6279\u540e\u518d\u6267\u884c\u3002",
+      "tools": [
+        "ping"
+      ],
+      "data_classes": [
+        "internal"
+      ]
+    }
+  ],
+  "plan": {
+    "plan_id": "employee-onboarding",
+    "steps": [
+      {
+        "id": "collect",
+        "agent": "onboarding_coordinator",
+        "input": "\u65b0\u5458\u5de5\u4fe1\u606f",
+        "approval": false
+      },
+      {
+        "id": "provision",
+        "agent": "onboarding_coordinator",
+        "input": "\u6309\u5165\u804c\u6e05\u5355\u521b\u5efa\u8d26\u53f7\u4e0e\u6743\u9650",
+        "depends_on": [
+          "collect"
+        ],
+        "approval": true
+      },
+      {
+        "id": "notify",
+        "agent": "onboarding_coordinator",
+        "input": "\u53d1\u9001\u5165\u804c\u901a\u77e5\u4e0e\u8d26\u53f7\u4fe1\u606f",
+        "depends_on": [
+          "provision"
+        ],
+        "approval": false
+      }
+    ]
+  },
+  "connectors": [
+    {
+      "connector_id": "hr-system",
+      "kind": "openapi",
+      "base_url": "https://hr.example.invalid",
+      "auth_ref": "secret://local/hr-system-token",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "path_prefixes": [
+        "/employees"
+      ],
+      "data_classes": [
+        "internal"
+      ],
+      "risk_level": "L2"
+    },
+    {
+      "connector_id": "iam-system",
+      "kind": "openapi",
+      "base_url": "https://iam.example.invalid",
+      "auth_ref": "secret://local/iam-system-token",
+      "methods": [
+        "POST"
+      ],
+      "path_prefixes": [
+        "/accounts"
+      ],
+      "data_classes": [
+        "confidential"
+      ],
+      "risk_level": "L3"
+    }
+  ],
+  "terminology": {
+    "scheme_id": "employee-onboarding-terms",
+    "concepts": [
+      {
+        "concept_id": "onboarding",
+        "pref_labels": [
+          {
+            "value": "\u5165\u804c",
+            "language": "zh"
+          }
+        ]
+      },
+      {
+        "concept_id": "employee",
+        "pref_labels": [
+          {
+            "value": "\u5458\u5de5",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "onboarding"
+        ]
+      },
+      {
+        "concept_id": "account",
+        "pref_labels": [
+          {
+            "value": "\u8d26\u53f7",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "onboarding"
+        ]
+      }
+    ],
+    "mappings": [
+      {
+        "source_id": "employee",
+        "target_id": "account",
+        "kind": "related"
+      }
+    ]
+  },
+  "examples": [
+    "\u4e0b\u5468\u4e00\u6709\u4e09\u4f4d\u65b0\u540c\u4e8b\u5165\u804c\uff0c\u5e2e\u6211\u51c6\u5907\u8d26\u53f7",
+    "\u65b0\u5458\u5de5\u7684\u90ae\u7bb1\u548c\u5de5\u724c\u5e94\u8be5\u4ec0\u4e48\u65f6\u5019\u53d1"
+  ],
+  "requires": {
+    "min_platform_version": "0.1.0",
+    "capabilities": [
+      "compose.signing",
+      "connectors.openapi",
+      "terminology"
+    ]
+  }
+}

@@ -1,0 +1,74 @@
+SLICE-376b 内置市场资产与签名构建 — 证据（ADR-0059）
+日期: 2026-12-09
+分支: slice/376b-market-assets
+基线: e721e53
+
+## 红态
+
+在基线运行：
+
+    python -m pytest -q tests/test_market_build.py
+
+三个用例全部失败：`scripts/build_market.py` 不存在，子进程退出 2；
+`market/sources` 也不存在。红态来自构建脚本与源资产缺失。
+
+## 绿态
+
+- `tests/test_market_build.py`：12 passed / 2 skipped（符号链接用例在 Windows 跳过）。
+- `scripts/build_market.py`：重算资产摘要、签名包、生成 `index.json`；每个包落盘
+  前调用 `verify_market_package_bytes`（含一致性认证）。
+- `market/sources`：12 个第一方资产（3 连接器、5 模板、2 策略、2 评估集），
+  源 `market.json` 不含签名/密钥/时间/摘要。
+- 仓库不保存私钥或构建产物。
+
+## 门禁
+
+    --fast: [PASS] format / lint / types / layering / specs / test / secrets
+            ALL PASS
+            test 步: 3133 passed, 116 skipped，覆盖率 81.49%
+
+    --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
+            ALL PASS
+
+## 反例与边界
+
+- 源模板原先引用 `openapi/contract-review.json`；包化时移除 `openapi_spec`、保留
+  `base_url`，避免引用包外文件；认证也会拒绝缺失资产。
+- 构建含 POST 的连接器时脚本退出 1 `market_invalid`，不会写出包。
+- 源摘要由构建脚本重算，手工改资产不会造成摘要漂移。
+- 12 个内置源全部通过索引验证与逐包 `fetch_market_package`。
+
+## 独立验证与修复
+
+独立只读代理对 cf49ea2 给出 REJECT：
+
+- BLOCKING：构建脚本在读取资产前不校验路径，`..`、绝对路径或符号链接的源包
+  目录可读出 `--source` 之外的文件并被打包签名。已在读取前调用
+  `safe_market_path` 并用 `resolve().is_relative_to(source)` 做包含检查；
+  符号链接源包直接拒绝。
+- 非阻断：不可用密钥抛 `PublishUnavailable` 逃逸；已映射
+  `market_unavailable` 且不打印路径。
+- 非阻断：`--out` 已存在时会在旧产物上增量写；已改为默认拒绝，`--force`
+  先清空。
+- 补 `..` 路径、坏密钥、`--force` 与 POSIX 符号链接用例。
+
+第二轮增量验证又指出：`--out` 可与源重合，`--force` 会删掉源；`market.json`
+本身未做符号链接/包含检查；`--force` 在源校验前删除旧输出；非法 JSON 抛裸
+异常；契约缺 `--force`。已改为：输出与源必须互不包含，先写临时目录、全部成功
+后才替换；`market.json` 读取前做同样检查；JSON 解析映射 `market_invalid`；
+契约补 `--force` 与输出规则。另补 force 成功、输出在源内、符号链接 manifest、
+非法 JSON 用例。
+
+第三轮验证指出 staging 路径是确定的 `out.tmp-<pid>`，若源恰好同名会在校验前被
+`rmtree`；已改为 `tempfile.mkdtemp` 随机临时目录，旧输出先改名为随机备份再替换，
+失败则恢复。补“输出在源之上”与“失败的 force 保留旧输出”用例；并加一个真正
+红于旧代码的用例：把数据预置在旧的确定 staging 路径 `dist.tmp-<pid>`，旧实现会
+在 `mkdtemp` 改造前删除它，新实现保留。
+
+修复后 `--fast` 与 `--full` 均 ALL PASS，数字见上。
+
+## 已知边界
+
+- 构建需要调用方提供两把 PEM；仓库不提供密钥，CI 需临时生成。
+- 内置资产是示例级只读声明，不是厂商认证的连接器。
+- 控制台目录页仍属 SLICE-377。

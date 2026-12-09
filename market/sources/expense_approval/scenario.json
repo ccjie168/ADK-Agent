@@ -1,0 +1,125 @@
+{
+  "id": "expense-approval",
+  "version": "1.0.0",
+  "title": "\u8d39\u7528\u62a5\u9500\u5ba1\u6838",
+  "description": "\u5458\u5de5\u63d0\u4ea4\u62a5\u9500\u5355\u540e\uff0c\u52a9\u624b\u62bd\u53d6\u91d1\u989d\u3001\u7c7b\u522b\u4e0e\u7968\u636e\uff0c\u6309\u5236\u5ea6\u68c0\u67e5\u9650\u989d\u4e0e\u51ed\u8bc1\uff1b\u4ed8\u6b3e\u52a8\u4f5c\u5fc5\u987b\u7ecf\u8d22\u52a1\u5ba1\u6279\u540e\u624d\u6267\u884c\u3002",
+  "audience": "\u8d22\u52a1\u4e0e\u90e8\u95e8\u4e3b\u7ba1",
+  "agents": [
+    {
+      "name": "expense_reviewer",
+      "description": "\u8d39\u7528\u62a5\u9500\u5ba1\u6838\u52a9\u624b",
+      "instruction": "\u4f60\u662f\u8d39\u7528\u62a5\u9500\u5ba1\u6838\u52a9\u624b\u3002\u5148\u62bd\u53d6\u91d1\u989d\u3001\u7c7b\u522b\u3001\u53d1\u751f\u65e5\u671f\u4e0e\u7968\u636e\uff0c\u518d\u5bf9\u7167\u62a5\u9500\u5236\u5ea6\u68c0\u67e5\u9650\u989d\u3001\u91cd\u590d\u62a5\u9500\u4e0e\u7f3a\u5931\u51ed\u8bc1\u3002\u4ed8\u6b3e\u6216\u4fee\u6539\u62a5\u9500\u72b6\u6001\u53ea\u7ed9\u8349\u7a3f\u5e76\u7b49\u5f85\u8d22\u52a1\u5ba1\u6279\uff0c\u4e0d\u8981\u81ea\u884c\u63d0\u4ea4\u3002",
+      "tools": [
+        "ping"
+      ],
+      "data_classes": [
+        "confidential"
+      ]
+    }
+  ],
+  "plan": {
+    "plan_id": "expense-approval",
+    "steps": [
+      {
+        "id": "extract",
+        "agent": "expense_reviewer",
+        "input": "\u62a5\u9500\u5355\u4e0e\u7968\u636e",
+        "approval": false
+      },
+      {
+        "id": "policy-check",
+        "agent": "expense_reviewer",
+        "input": "\u5bf9\u7167\u62a5\u9500\u5236\u5ea6\u68c0\u67e5\u9650\u989d\u4e0e\u51ed\u8bc1",
+        "depends_on": [
+          "extract"
+        ],
+        "approval": false
+      },
+      {
+        "id": "payout",
+        "agent": "expense_reviewer",
+        "input": "\u6309\u5ba1\u6279\u7ed3\u679c\u63d0\u4ea4\u4ed8\u6b3e",
+        "depends_on": [
+          "policy-check"
+        ],
+        "approval": true
+      }
+    ]
+  },
+  "connectors": [
+    {
+      "connector_id": "expense-system",
+      "kind": "openapi",
+      "base_url": "https://expenses.example.invalid",
+      "auth_ref": "secret://local/expense-system-token",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "path_prefixes": [
+        "/expenses"
+      ],
+      "data_classes": [
+        "confidential"
+      ],
+      "risk_level": "L3"
+    }
+  ],
+  "terminology": {
+    "scheme_id": "expense-approval-terms",
+    "concepts": [
+      {
+        "concept_id": "reimbursement",
+        "pref_labels": [
+          {
+            "value": "\u62a5\u9500",
+            "language": "zh"
+          }
+        ]
+      },
+      {
+        "concept_id": "receipt",
+        "pref_labels": [
+          {
+            "value": "\u7968\u636e",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "reimbursement"
+        ]
+      },
+      {
+        "concept_id": "policy",
+        "pref_labels": [
+          {
+            "value": "\u62a5\u9500\u5236\u5ea6",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "reimbursement"
+        ]
+      }
+    ],
+    "mappings": [
+      {
+        "source_id": "receipt",
+        "target_id": "policy",
+        "kind": "related"
+      }
+    ]
+  },
+  "examples": [
+    "\u6211\u4e0a\u5468\u51fa\u5dee\u7684\u9ad8\u94c1\u7968\u8981\u62a5\u9500\uff0c\u91d1\u989d 560 \u5143",
+    "\u8fd9\u5f20\u9910\u8d39\u53d1\u7968\u8d85\u8fc7\u90e8\u95e8\u9650\u989d\u4e86\u5417"
+  ],
+  "requires": {
+    "min_platform_version": "0.1.0",
+    "capabilities": [
+      "compose.signing",
+      "connectors.openapi",
+      "terminology"
+    ]
+  }
+}

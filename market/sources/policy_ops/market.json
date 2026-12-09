@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "policy.official.ops",
+  "kind": "policy",
+  "version": "1.0.0",
+  "owner": "ADK First Party",
+  "description": "ops policy",
+  "license": "Apache-2.0",
+  "platform": {
+    "min": "0.1.0",
+    "max": "0.2.0"
+  },
+  "permissions": {
+    "read_only": true,
+    "network_hosts": [],
+    "secrets": []
+  },
+  "data_classes": [
+    "internal"
+  ],
+  "risk_level": "L2",
+  "assets": [
+    {
+      "path": "policy.json",
+      "type": "policy"
+    }
+  ]
+}

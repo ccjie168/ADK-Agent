@@ -98,6 +98,35 @@
   在读取前/流式读取时截断。
 - 索引的 `catalog_id` 不在 `catalogs` 中时直接拒绝，不回退到其他组。
 
+## 构建
+
+源目录布局：
+
+```
+<source>/<package>/
+  market.json          # 不含 signature/key_id/created_at，assets 只有 path/type
+  openapi.json ...     # 资产文件
+```
+
+命令：
+
+```
+python scripts/build_market.py --source DIR --out DIR \
+  --catalog-id official \
+  --catalog-key CATALOG.pem --catalog-key-id catalog-1 \
+  --publisher-key PUBLISHER.pem --key-id market-1 [--force]
+```
+
+- `--out` 必须在 `--source` 之外，且不能是源的祖先或子目录；已存在时必须给
+  `--force`。
+- 构建时重算每个资产摘要，写入 `market.json`，计算 `package_digest` 并签名。
+- 每个包落盘前调用 `verify_market_package_bytes`（含一致性认证）；失败退出 1
+  `market_invalid`。
+- 输出先写到随机临时目录，全部成功后才替换 `--out`（旧目录先改名为随机备份，替换后删除；替换失败则恢复旧输出）；输出
+  `<out>/packages/<id>-<version>.zip` 与 `<out>/index.json`。
+- `market.json` 与资产路径都必须留在源目录内；符号链接拒绝。
+- 仓库不保存私钥或构建产物；密钥由调用方临时提供。
+
 ## 一致性认证
 
 `market verify` 在包摘要、发布者签名与平台检查之后执行；`install` 与

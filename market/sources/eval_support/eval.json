@@ -1,0 +1,12 @@
+{
+  "suite_id": "eval.official.support",
+  "version": "1",
+  "agent": "support-bot",
+  "cases": [
+    {
+      "id": "smoke",
+      "input": "hello",
+      "expected": "ok"
+    }
+  ]
+}
