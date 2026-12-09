@@ -35,7 +35,9 @@
   `test_market_build_script_reports_a_bad_key`、
   `test_market_build_script_requires_force_to_replace_output`、
   `test_market_build_script_replaces_output_with_force`、
-  `test_market_build_script_rejects_output_inside_source`
+  `test_market_build_script_rejects_output_inside_source`、
+  `test_market_build_script_rejects_output_above_source`、
+  `test_failed_force_build_keeps_the_previous_output`
 - [x] `market.json` 本身也不能是符号链接；非法 JSON 给固定码 ->
   `test_market_build_script_rejects_a_symlinked_manifest`、
   `test_market_build_script_reports_invalid_json`

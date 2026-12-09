@@ -264,3 +264,30 @@ def test_market_build_script_reports_invalid_json(tmp_path):
     assert result.returncode == 1
     assert "market_invalid" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+def test_market_build_script_rejects_output_above_source(tmp_path):
+    _, catalog_pem = _keypair(tmp_path, "catalog")
+    _, publisher_pem = _keypair(tmp_path, "publisher")
+    source = _source(tmp_path, OPENAPI)
+
+    result = _build(source, tmp_path, catalog_pem, publisher_pem, "--force")
+
+    assert result.returncode == 1
+    assert "market_invalid" in result.stderr
+    assert (source / "sap/market.json").exists()
+
+
+def test_failed_force_build_keeps_the_previous_output(tmp_path):
+    catalog_key, catalog_pem = _keypair(tmp_path, "catalog")
+    publisher_key, publisher_pem = _keypair(tmp_path, "publisher")
+    source = _source(tmp_path, OPENAPI)
+    out = tmp_path / "dist"
+    assert _build(source, out, catalog_pem, publisher_pem).returncode == 0
+    (source / "sap/openapi.json").write_text("not json", encoding="utf-8")
+
+    result = _build(source, out, catalog_pem, publisher_pem, "--force")
+
+    assert result.returncode == 1
+    catalog = verify_market_index(out, _trust(tmp_path, catalog_key, publisher_key))
+    assert len(catalog.index.entries) == 1

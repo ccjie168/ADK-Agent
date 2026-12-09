@@ -122,7 +122,7 @@ python scripts/build_market.py --source DIR --out DIR \
 - 构建时重算每个资产摘要，写入 `market.json`，计算 `package_digest` 并签名。
 - 每个包落盘前调用 `verify_market_package_bytes`（含一致性认证）；失败退出 1
   `market_invalid`。
-- 输出先写到临时目录，全部成功后才替换 `--out`；输出
+- 输出先写到随机临时目录，全部成功后才替换 `--out`（旧目录先改名为随机备份，替换后删除）；输出
   `<out>/packages/<id>-<version>.zip` 与 `<out>/index.json`。
 - `market.json` 与资产路径都必须留在源目录内；符号链接拒绝。
 - 仓库不保存私钥或构建产物；密钥由调用方临时提供。

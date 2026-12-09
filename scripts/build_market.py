@@ -147,9 +147,8 @@ def main(argv: list[str] | None = None) -> int:
             raise MarketError("market_invalid", "output must be outside the source tree")
         if out.exists() and not args.force:
             raise MarketError("market_invalid", "output exists; --force is required")
-        staging = out.with_name(f"{out.name}.tmp-{os.getpid()}")
-        if staging.exists():
-            shutil.rmtree(staging)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(dir=out.parent, prefix=f".{out.name}.tmp-"))
         packages = staging / "packages"
         packages.mkdir(parents=True, exist_ok=True)
         entries: list[dict] = []
@@ -183,9 +182,19 @@ def main(argv: list[str] | None = None) -> int:
             update={"signature": sign_digest(catalog_digest(index), catalog_key)}
         )
         (staging / "index.json").write_text(index.model_dump_json(), encoding="utf-8")
+        backup: Path | None = None
         if out.exists():
-            shutil.rmtree(out)
-        os.replace(staging, out)
+            backup = Path(tempfile.mkdtemp(dir=out.parent, prefix=f".{out.name}.old-"))
+            backup.rmdir()
+            os.replace(out, backup)
+        try:
+            os.replace(staging, out)
+        except OSError:
+            if backup is not None:
+                os.replace(backup, out)
+            raise
+        if backup is not None:
+            shutil.rmtree(backup, ignore_errors=True)
         staging = None
     except MarketError as exc:
         print(f"market build failed: {exc.code}: {exc}", file=sys.stderr)

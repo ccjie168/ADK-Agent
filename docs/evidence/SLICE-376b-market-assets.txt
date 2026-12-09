@@ -14,7 +14,7 @@ SLICE-376b 内置市场资产与签名构建 — 证据（ADR-0059）
 
 ## 绿态
 
-- `tests/test_market_build.py`：9 passed / 2 skipped（符号链接用例在 Windows 跳过）。
+- `tests/test_market_build.py`：11 passed / 2 skipped（符号链接用例在 Windows 跳过）。
 - `scripts/build_market.py`：重算资产摘要、签名包、生成 `index.json`；每个包落盘
   前调用 `verify_market_package_bytes`（含一致性认证）。
 - `market/sources`：12 个第一方资产（3 连接器、5 模板、2 策略、2 评估集），
@@ -25,7 +25,7 @@ SLICE-376b 内置市场资产与签名构建 — 证据（ADR-0059）
 
     --fast: [PASS] format / lint / types / layering / specs / test / secrets
             ALL PASS
-            test 步: 3130 passed, 116 skipped，覆盖率 81.49%
+            test 步: 3132 passed, 116 skipped，覆盖率 81.49%
 
     --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
             ALL PASS
@@ -58,6 +58,10 @@ SLICE-376b 内置市场资产与签名构建 — 证据（ADR-0059）
 后才替换；`market.json` 读取前做同样检查；JSON 解析映射 `market_invalid`；
 契约补 `--force` 与输出规则。另补 force 成功、输出在源内、符号链接 manifest、
 非法 JSON 用例。
+
+第三轮验证指出 staging 路径是确定的 `out.tmp-<pid>`，若源恰好同名会在校验前被
+`rmtree`；已改为 `tempfile.mkdtemp` 随机临时目录，旧输出先改名为随机备份再替换，
+失败则恢复。补“输出在源之上”与“失败的 force 保留旧输出”用例。
 
 修复后 `--fast` 与 `--full` 均 ALL PASS，数字见上。
 
