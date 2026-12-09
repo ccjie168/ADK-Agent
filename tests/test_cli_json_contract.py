@@ -59,6 +59,19 @@ def test_json_business_failure_uses_the_existing_code(capsys, monkeypatch):
     assert captured.out == ""
 
 
+def test_json_string_exit_is_normalised(capsys, monkeypatch):
+    def boom(argv):
+        raise SystemExit("boom")
+
+    monkeypatch.setattr(cli, "_run_cli", boom)
+    with pytest.raises(SystemExit) as raised:
+        cli.main(["anything", "--json"])
+
+    assert raised.value.code == 1
+    payload = json.loads(capsys.readouterr().err)
+    assert payload["error"]["code"] == "cli_failed"
+
+
 def test_json_success_outputs_one_document(capsys):
     cli.main(["plugins", "list", "--json"])
 

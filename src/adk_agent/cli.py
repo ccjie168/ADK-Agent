@@ -6834,8 +6834,11 @@ def main(argv: list[str] | None = None) -> None:
     try:
         _run_cli(raw)
     except SystemExit as exc:
-        exit_code = exc.code if isinstance(exc.code, int) else 1
-        raise
+        if isinstance(exc.code, int):
+            exit_code = exc.code
+            raise
+        exit_code = 1
+        raise SystemExit(exit_code) from None
     finally:
         sys.stderr = _REAL_STDERR
         detail = buffer.getvalue().strip()
