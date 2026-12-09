@@ -3227,6 +3227,16 @@ def main(argv: list[str] | None = None) -> None:
         help="connector store directory for the Connectors panel (falls back to --registry-url)",
     )
     p_console.add_argument(
+        "--market-catalog",
+        default=None,
+        help="signed market catalog directory or URL for the Market page",
+    )
+    p_console.add_argument(
+        "--market-keys",
+        default=None,
+        help="JSON market keys (catalogs + publishers); defaults to $ADK_MARKET_KEYS",
+    )
+    p_console.add_argument(
         "--connector-requests-dir",
         default=None,
         help="connector request store directory (or set CONNECTOR_REQUEST_DATABASE_URL)",
@@ -5208,6 +5218,34 @@ def main(argv: list[str] | None = None) -> None:
         if role_store is not None:
             _seed_role_store(role_store)
         user_binding_store = _user_binding_store(args)
+        console_market_trust: Any = None
+        if args.market_keys and not args.market_catalog:
+            print("--market-keys requires --market-catalog", file=sys.stderr)
+            raise SystemExit(2)
+        if args.market_catalog:
+            from .core.market import MarketError
+            from .registry.market import MarketTrust
+
+            raw_market_keys: str | None = args.market_keys
+            if raw_market_keys:
+                try:
+                    raw_market_keys = Path(raw_market_keys).read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError) as exc:
+                    print(f"market keys unreadable: {exc}", file=sys.stderr)
+                    raise SystemExit(2) from None
+            else:
+                raw_market_keys = os.environ.get("ADK_MARKET_KEYS")
+            if not raw_market_keys:
+                print(
+                    "--market-catalog requires --market-keys or ADK_MARKET_KEYS",
+                    file=sys.stderr,
+                )
+                raise SystemExit(2)
+            try:
+                console_market_trust = MarketTrust.from_json(raw_market_keys)
+            except (MarketError, ValueError) as exc:
+                print(f"market keys invalid: {exc}", file=sys.stderr)
+                raise SystemExit(2) from None
         run_console(
             agents=agents,
             release=release_binding,
@@ -5223,6 +5261,9 @@ def main(argv: list[str] | None = None) -> None:
             lifecycle=console_lifecycle,
             tool_grants=tool_grants,
             connectors=console_connectors,
+            market_catalog=args.market_catalog,
+            market_trust=console_market_trust,
+            market_install_dir=args.connectors_dir,
             connector_requests=console_connector_requests,
             credentials=console_credentials,
             allow_mcp_stdio=args.allow_mcp_stdio,

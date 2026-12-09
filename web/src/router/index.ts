@@ -10,6 +10,7 @@ import CredentialsView from "../views/CredentialsView.vue";
 import EcosystemView from "../views/EcosystemView.vue";
 import GrantsView from "../views/GrantsView.vue";
 import ImportView from "../views/ImportView.vue";
+import MarketView from "../views/MarketView.vue";
 import ModelView from "../views/ModelView.vue";
 import OverviewView from "../views/OverviewView.vue";
 import PeersView from "../views/PeersView.vue";
@@ -41,6 +42,7 @@ const routes = [
   { path: "/credentials", name: "credentials", component: CredentialsView },
   { path: "/grants", name: "grants", component: GrantsView },
   { path: "/import", name: "import", component: ImportView },
+  { path: "/market", name: "market", component: MarketView },
   { path: "/peers", name: "peers", component: PeersView },
   { path: "/plans", name: "plans", component: PlansView },
   { path: "/policy", name: "policy", component: PolicyView },

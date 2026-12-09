@@ -1415,9 +1415,16 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `scripts/build_market.py` 从源目录重算摘要、签名并生成 zip 与
         `index.json`，落盘前复用 `verify_market_package_bytes`；`market/sources`
         收录 3 个只读连接器、5 个场景模板、2 个策略包与 2 个评估集，仓库不保存
-        私钥或产物。14 个新测试；门禁 3133/116，覆盖率 81.49%，`--full` 9 步
-        ALL PASS；证据 `docs/evidence/SLICE-376b-market-assets.txt`。下一刀：
-        377 控制台目录页。
+        私钥或产物。14 个新测试；PR #484（基线 `d2ab550`）；门禁 3133/116，
+        覆盖率 81.49%，`--full` 9 步 ALL PASS；证据
+        `docs/evidence/SLICE-376b-market-assets.txt`。下一刀：377 控制台目录页。
+      - SLICE-377 控制台市场目录页（standard，ADR-0059）：
+        `console --market-catalog`/`--market-keys` 接入已验签目录；
+        `GET /api/market/catalog`（`connectors.read`）只返回验签后的条目摘要，
+        `POST /api/market/install`（`connectors.manage`）按 id/version 从目录取包、
+        重新校验并装进 `--connectors-dir`，默认停用并写 `market.install` 审计；
+        Vue 新增“市场”页与导航。契约 `docs/contracts/console.md` 增加两接口与
+        状态映射。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由

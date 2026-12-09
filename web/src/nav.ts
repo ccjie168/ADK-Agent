@@ -87,6 +87,7 @@ export const NAV_GROUPS: NavGroup[] = [
         items: [
           { to: "/tools", label: "工具", icon: "tools", capabilities: ["tools.read"] },
           { to: "/connectors", label: "连接器", icon: "connectors", capabilities: ["connectors.read"] },
+          { to: "/market", label: "市场", icon: "registry", capabilities: ["connectors.read"] },
           { to: "/credentials", label: "凭据", icon: "credentials", capabilities: ["connectors.read"] },
           { to: "/peers", label: "对端", icon: "peers", capabilities: ["peers.read"] },
           { to: "/semantics", label: "语义层", icon: "semantics", capabilities: ["ops.read"] },
