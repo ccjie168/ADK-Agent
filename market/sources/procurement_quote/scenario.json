@@ -1,0 +1,125 @@
+{
+  "id": "procurement-quote",
+  "version": "1.0.0",
+  "title": "\u91c7\u8d2d\u8be2\u4ef7\u4e0e\u5b9a\u6807",
+  "description": "\u91c7\u8d2d\u9700\u6c42\u786e\u8ba4\u540e\uff0c\u52a9\u624b\u6c47\u603b\u4f9b\u5e94\u5546\u62a5\u4ef7\u5e76\u6bd4\u8f83\u4ef7\u683c\u3001\u4ea4\u671f\u4e0e\u670d\u52a1\u6761\u6b3e\uff1b\u5b9a\u6807\u4e0e\u4e0b\u5355\u5fc5\u987b\u7ecf\u91c7\u8d2d\u8d1f\u8d23\u4eba\u5ba1\u6279\u540e\u624d\u6267\u884c\u3002",
+  "audience": "\u91c7\u8d2d\u4e0e\u4f9b\u5e94\u94fe",
+  "agents": [
+    {
+      "name": "procurement_analyst",
+      "description": "\u91c7\u8d2d\u8be2\u4ef7\u5206\u6790\u52a9\u624b",
+      "instruction": "\u4f60\u662f\u91c7\u8d2d\u8be2\u4ef7\u5206\u6790\u52a9\u624b\u3002\u5148\u6309\u9700\u6c42\u6574\u7406\u8be2\u4ef7\u8981\u70b9\uff0c\u518d\u4ece\u4f9b\u5e94\u5546\u95e8\u6237\u8bfb\u53d6\u62a5\u4ef7\uff0c\u6bd4\u8f83\u4ef7\u683c\u3001\u4ea4\u671f\u4e0e\u6761\u6b3e\u5e76\u7ed9\u51fa\u63a8\u8350\u3002\u5b9a\u6807\u3001\u4e0b\u5355\u6216\u4fee\u6539\u4f9b\u5e94\u5546\u72b6\u6001\u53ea\u7ed9\u5efa\u8bae\uff0c\u7b49\u5f85\u91c7\u8d2d\u8d1f\u8d23\u4eba\u5ba1\u6279\u3002",
+      "tools": [
+        "ping"
+      ],
+      "data_classes": [
+        "internal"
+      ]
+    }
+  ],
+  "plan": {
+    "plan_id": "procurement-quote",
+    "steps": [
+      {
+        "id": "collect-quotes",
+        "agent": "procurement_analyst",
+        "input": "\u91c7\u8d2d\u9700\u6c42\u4e0e\u8be2\u4ef7\u8981\u70b9",
+        "approval": false
+      },
+      {
+        "id": "compare",
+        "agent": "procurement_analyst",
+        "input": "\u6bd4\u8f83\u4f9b\u5e94\u5546\u62a5\u4ef7\u4e0e\u6761\u6b3e",
+        "depends_on": [
+          "collect-quotes"
+        ],
+        "approval": false
+      },
+      {
+        "id": "award",
+        "agent": "procurement_analyst",
+        "input": "\u6309\u6bd4\u8f83\u7ed3\u679c\u5b9a\u6807\u5e76\u4e0b\u5355",
+        "depends_on": [
+          "compare"
+        ],
+        "approval": true
+      }
+    ]
+  },
+  "connectors": [
+    {
+      "connector_id": "supplier-portal",
+      "kind": "openapi",
+      "base_url": "https://suppliers.example.invalid",
+      "auth_ref": "secret://local/supplier-portal-token",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "path_prefixes": [
+        "/quotes"
+      ],
+      "data_classes": [
+        "internal"
+      ],
+      "risk_level": "L2"
+    }
+  ],
+  "terminology": {
+    "scheme_id": "procurement-quote-terms",
+    "concepts": [
+      {
+        "concept_id": "quote",
+        "pref_labels": [
+          {
+            "value": "\u62a5\u4ef7",
+            "language": "zh"
+          }
+        ]
+      },
+      {
+        "concept_id": "supplier",
+        "pref_labels": [
+          {
+            "value": "\u4f9b\u5e94\u5546",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "quote"
+        ]
+      },
+      {
+        "concept_id": "award",
+        "pref_labels": [
+          {
+            "value": "\u5b9a\u6807",
+            "language": "zh"
+          }
+        ],
+        "broader": [
+          "quote"
+        ]
+      }
+    ],
+    "mappings": [
+      {
+        "source_id": "supplier",
+        "target_id": "award",
+        "kind": "related"
+      }
+    ]
+  },
+  "examples": [
+    "\u5e2e\u6211\u6bd4\u8f83\u4e09\u5bb6\u4f9b\u5e94\u5546\u7684\u529e\u516c\u6905\u62a5\u4ef7",
+    "\u8fd9\u6279\u670d\u52a1\u5668\u7684\u4ea4\u671f\u548c\u7ef4\u4fdd\u6761\u6b3e\u54ea\u5bb6\u66f4\u597d"
+  ],
+  "requires": {
+    "min_platform_version": "0.1.0",
+    "capabilities": [
+      "compose.signing",
+      "connectors.openapi",
+      "terminology"
+    ]
+  }
+}

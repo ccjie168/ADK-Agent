@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "template.official.expense_approval",
+  "kind": "template",
+  "version": "1.0.0",
+  "owner": "ADK First Party",
+  "description": "\u8d39\u7528\u62a5\u9500\u5ba1\u6838",
+  "license": "Apache-2.0",
+  "platform": {
+    "min": "0.1.0",
+    "max": "0.2.0"
+  },
+  "permissions": {
+    "read_only": true,
+    "network_hosts": [],
+    "secrets": []
+  },
+  "data_classes": [
+    "internal"
+  ],
+  "risk_level": "L2",
+  "assets": [
+    {
+      "path": "scenario.json",
+      "type": "template"
+    }
+  ]
+}

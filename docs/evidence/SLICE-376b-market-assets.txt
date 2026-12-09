@@ -1,0 +1,45 @@
+SLICE-376b 内置市场资产与签名构建 — 证据（ADR-0059）
+日期: 2026-12-09
+分支: slice/376b-market-assets
+基线: e721e53
+
+## 红态
+
+在基线运行：
+
+    python -m pytest -q tests/test_market_build.py
+
+三个用例全部失败：`scripts/build_market.py` 不存在，子进程退出 2；
+`market/sources` 也不存在。红态来自构建脚本与源资产缺失。
+
+## 绿态
+
+- `tests/test_market_build.py`：3 passed。
+- `scripts/build_market.py`：重算资产摘要、签名包、生成 `index.json`；每个包落盘
+  前调用 `verify_market_package_bytes`（含一致性认证）。
+- `market/sources`：12 个第一方资产（3 连接器、5 模板、2 策略、2 评估集），
+  源 `market.json` 不含签名/密钥/时间/摘要。
+- 仓库不保存私钥或构建产物。
+
+## 门禁
+
+    --fast: [PASS] format / lint / types / layering / specs / test / secrets
+            ALL PASS
+            test 步: 3124 passed, 114 skipped，覆盖率 81.49%
+
+    --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
+            ALL PASS
+
+## 反例与边界
+
+- 源模板原先引用 `openapi/contract-review.json`；包化时移除 `openapi_spec`、保留
+  `base_url`，避免引用包外文件；认证也会拒绝缺失资产。
+- 构建含 POST 的连接器时脚本退出 1 `market_invalid`，不会写出包。
+- 源摘要由构建脚本重算，手工改资产不会造成摘要漂移。
+- 12 个内置源全部通过索引验证与逐包 `fetch_market_package`。
+
+## 已知边界
+
+- 构建需要调用方提供两把 PEM；仓库不提供密钥，CI 需临时生成。
+- 内置资产是示例级只读声明，不是厂商认证的连接器。
+- 控制台目录页仍属 SLICE-377。

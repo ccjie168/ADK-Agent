@@ -1,0 +1,12 @@
+{
+  "version": "1",
+  "bindings": [
+    {
+      "role": "operator",
+      "tenant": "local",
+      "allow": [
+        "connectors.read"
+      ]
+    }
+  ]
+}

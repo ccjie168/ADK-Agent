@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Build signed market packages and a catalog index from a source tree."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+import tempfile
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from adk_agent.core.market import (  # noqa: E402
+    MarketError,
+    MarketIndex,
+    catalog_digest,
+    package_tree_digest,
+)
+from adk_agent.registry.market import (  # noqa: E402
+    MarketTrust,
+    verify_market_package_bytes,
+)
+from adk_agent.registry.signing import load_private_key, sign_digest  # noqa: E402
+
+
+def _public_hex(key) -> str:
+    return key.public_key().public_bytes_raw().hex()
+
+
+def _load_source(directory: Path) -> tuple[dict, dict[str, bytes]]:
+    market = json.loads((directory / "market.json").read_text(encoding="utf-8"))
+    assets = market.get("assets")
+    if not isinstance(assets, list) or not assets:
+        raise MarketError("market_invalid", f"{directory.name}: market.json has no assets")
+    files: dict[str, bytes] = {}
+    declared: list[dict] = []
+    for asset in assets:
+        path = asset.get("path")
+        kind = asset.get("type")
+        if not isinstance(path, str) or not isinstance(kind, str):
+            raise MarketError("market_invalid", f"{directory.name}: invalid asset entry")
+        data = (directory / path).read_bytes()
+        files[path] = data
+        declared.append({"path": path, "type": kind, "digest": hashlib.sha256(data).hexdigest()})
+    market["assets"] = declared
+    return market, files
+
+
+def _sign_package(market: dict, files: dict[str, bytes], key, key_id: str) -> tuple[bytes, str]:
+    market["key_id"] = key_id
+    market["signature"] = "0" * 128
+    market["created_at"] = datetime.now(timezone.utc).isoformat()
+    members = {**files, "market.json": json.dumps(market).encode("utf-8")}
+    digest = package_tree_digest(members)
+    market["signature"] = sign_digest(digest, key)
+    manifest = json.dumps(market, sort_keys=True).encode("utf-8")
+    members["market.json"] = manifest
+    return manifest, digest
+
+
+def _package_zip(files: dict[str, bytes], manifest: bytes) -> bytes:
+    with tempfile.SpooledTemporaryFile() as sink:
+        with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in sorted(files):
+                archive.writestr(path, files[path])
+            archive.writestr("market.json", manifest)
+        sink.seek(0)
+        return sink.read()
+
+
+def _entry(market: dict, digest: str) -> dict:
+    return {
+        "id": market["id"],
+        "kind": market["kind"],
+        "version": market["version"],
+        "owner": market["owner"],
+        "summary": market["description"],
+        "platform": market["platform"],
+        "permissions": {"read_only": True},
+        "data_classes": market["data_classes"],
+        "risk_level": market["risk_level"],
+        "package_digest": digest,
+        "package_path": f"packages/{market['id']}-{market['version']}.zip",
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="build_market")
+    parser.add_argument("--source", required=True, help="directory of package sources")
+    parser.add_argument("--out", required=True, help="output catalog directory")
+    parser.add_argument("--catalog-id", default="official")
+    parser.add_argument("--catalog-key", required=True, help="catalog signing key (PEM)")
+    parser.add_argument("--catalog-key-id", default="catalog-1")
+    parser.add_argument("--publisher-key", required=True, help="publisher signing key (PEM)")
+    parser.add_argument("--key-id", default="market-1")
+    args = parser.parse_args(argv)
+
+    try:
+        catalog_key = load_private_key(args.catalog_key)
+        publisher_key = load_private_key(args.publisher_key)
+        trust = MarketTrust(
+            {args.catalog_id: {args.catalog_key_id: bytes.fromhex(_public_hex(catalog_key))}},
+            {args.key_id: bytes.fromhex(_public_hex(publisher_key))},
+        )
+        source = Path(args.source)
+        out = Path(args.out)
+        packages = out / "packages"
+        packages.mkdir(parents=True, exist_ok=True)
+        entries: list[dict] = []
+        seen: set[tuple[str, str]] = set()
+        for directory in sorted(path for path in source.iterdir() if path.is_dir()):
+            market, files = _load_source(directory)
+            identity = (market.get("id"), market.get("version"))
+            if identity in seen:
+                raise MarketError("market_invalid", f"duplicate package {identity}")
+            seen.add(identity)
+            manifest, digest = _sign_package(market, files, publisher_key, args.key_id)
+            data = _package_zip(files, manifest)
+            verify_market_package_bytes(data, trust)
+            (packages / f"{market['id']}-{market['version']}.zip").write_bytes(data)
+            entries.append(_entry(market, digest))
+        if not entries:
+            raise MarketError("market_invalid", "source tree has no packages")
+        index = MarketIndex(
+            schema_version=1,
+            catalog_id=args.catalog_id,
+            generated_at=datetime.now(timezone.utc),
+            entries=entries,
+            signature="0" * 128,
+            key_id=args.catalog_key_id,
+        )
+        index = index.model_copy(
+            update={"signature": sign_digest(catalog_digest(index), catalog_key)}
+        )
+        (out / "index.json").write_text(index.model_dump_json(), encoding="utf-8")
+    except MarketError as exc:
+        print(f"market build failed: {exc.code}: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"market build failed: market_unavailable: {exc}", file=sys.stderr)
+        return 1
+    print(f"built {len(entries)} packages into {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

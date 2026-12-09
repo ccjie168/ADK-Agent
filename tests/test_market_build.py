@@ -1,0 +1,139 @@
+"""SLICE-376b: signing build script and first-party market sources."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from adk_agent.registry.market import (
+    MarketTrust,
+    fetch_market_package,
+    verify_market_index,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+OPENAPI = {
+    "openapi": "3.0.0",
+    "info": {"title": "sap", "version": "1"},
+    "servers": [{"url": "https://sap.example.com"}],
+    "paths": {"/items": {"get": {"operationId": "listItems"}}},
+}
+
+
+def _keypair(tmp_path: Path, name: str):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    key = Ed25519PrivateKey.generate()
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    path = tmp_path / f"{name}.pem"
+    path.write_bytes(pem)
+    return key, path
+
+
+def _source(tmp_path: Path, spec: dict) -> Path:
+    root = tmp_path / "sources"
+    directory = root / "sap"
+    directory.mkdir(parents=True)
+    market = {
+        "schema_version": 1,
+        "id": "connector.official.sap",
+        "kind": "connector",
+        "version": "1.0.0",
+        "owner": "ADK First Party",
+        "description": "SAP read-only",
+        "license": "Apache-2.0",
+        "platform": {"min": "0.1.0", "max": "0.2.0"},
+        "permissions": {"read_only": True, "network_hosts": [], "secrets": []},
+        "data_classes": ["internal"],
+        "risk_level": "L2",
+        "assets": [{"path": "openapi.json", "type": "openapi"}],
+    }
+    (directory / "market.json").write_text(json.dumps(market), encoding="utf-8")
+    (directory / "openapi.json").write_text(json.dumps(spec), encoding="utf-8")
+    return root
+
+
+def _build(
+    source: Path, out: Path, catalog_key: Path, publisher_key: Path
+) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/build_market.py"),
+            "--source",
+            str(source),
+            "--out",
+            str(out),
+            "--catalog-key",
+            str(catalog_key),
+            "--publisher-key",
+            str(publisher_key),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _trust(tmp_path: Path, catalog_key, publisher_key) -> MarketTrust:
+    return MarketTrust.from_json(
+        json.dumps(
+            {
+                "catalogs": {
+                    "official": {"catalog-1": catalog_key.public_key().public_bytes_raw().hex()}
+                },
+                "publishers": {"market-1": publisher_key.public_key().public_bytes_raw().hex()},
+            }
+        )
+    )
+
+
+def test_market_build_script_builds_a_verifiable_catalog(tmp_path):
+    catalog_key, catalog_pem = _keypair(tmp_path, "catalog")
+    publisher_key, publisher_pem = _keypair(tmp_path, "publisher")
+    source = _source(tmp_path, OPENAPI)
+    out = tmp_path / "dist"
+
+    result = _build(source, out, catalog_pem, publisher_pem)
+
+    assert result.returncode == 0, result.stderr
+    trust = _trust(tmp_path, catalog_key, publisher_key)
+    catalog = verify_market_index(out, trust)
+    assert [entry.id for entry in catalog.index.entries] == ["connector.official.sap"]
+    loaded = fetch_market_package(catalog, catalog.index.entries[0], trust)
+    assert loaded.package.id == "connector.official.sap"
+
+
+def test_market_build_script_rejects_an_invalid_package(tmp_path):
+    catalog_key, catalog_pem = _keypair(tmp_path, "catalog")
+    _, publisher_pem = _keypair(tmp_path, "publisher")
+    spec = json.loads(json.dumps(OPENAPI))
+    spec["paths"]["/items"]["post"] = {"operationId": "createItem"}
+    source = _source(tmp_path, spec)
+
+    result = _build(source, tmp_path / "dist", catalog_pem, publisher_pem)
+
+    assert result.returncode == 1
+    assert "market_invalid" in result.stderr
+
+
+def test_builtin_market_sources_build_and_verify(tmp_path):
+    catalog_key, catalog_pem = _keypair(tmp_path, "catalog")
+    publisher_key, publisher_pem = _keypair(tmp_path, "publisher")
+    out = tmp_path / "dist"
+
+    result = _build(ROOT / "market/sources", out, catalog_pem, publisher_pem)
+
+    assert result.returncode == 0, result.stderr
+    trust = _trust(tmp_path, catalog_key, publisher_key)
+    catalog = verify_market_index(out, trust)
+    assert len(catalog.index.entries) == 12
+    for entry in catalog.index.entries:
+        fetch_market_package(catalog, entry, trust)

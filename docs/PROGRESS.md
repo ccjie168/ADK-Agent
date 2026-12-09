@@ -2,14 +2,14 @@
 
 更新日期: 2026-12-09
 分支: master（2026-12-09；SLICE-375 已合并）
-代码基线: `9b71cee` feat: add the signed market catalog, install and offline bundle (SLICE-375) (#481)
+代码基线: `e721e53` feat: enforce market conformance and add catalog CI (SLICE-376) (#483)
 状态: 进行中（生态市场 v1）；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现；ADR-0058（运行时服务的 release 钉）已确认 Accepted（2026-12-04），由 SLICE-369 起的切片实现；ADR-0059（生态市场 v1）已确认 Accepted（2026-12-07），由 SLICE-374 起的切片实现。
 
 ## 本次暂停交接
 
 - 代码在 `master`，`ad8639f`。SLICE-113 到 373 已全部合并，没有进行中的分支；2026-12-05 起暂停开发；ADR-0050 到 ADR-0058 全部确认；全量验收 14/14。工作区干净，未跟踪的 `.agents/`、`.claude/agents/`、`.claude/skills/`、`.claude/worktrees/`、`package.json`、`package-lock.json`、`docs/review/*.docx`、`docs/specs/*.docx` 与两件未入库的 prove 输出（`docs/evidence/prove-2026-11-22-ui.txt`、`prove-2026-11-23.txt`）是本地工具与评审输入，不入库。
-- 最近门禁: SLICE-375 `--full` 9 步 ALL PASS，3101 passed / 114 skipped，覆盖率 81.44%（不带库）。
-- 最近不带库门禁: SLICE-375 `--fast` 7 步 ALL PASS，3101 passed / 114 skipped，覆盖率 81.44%。skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例。
+- 最近门禁: SLICE-376 `--full` 9 步 ALL PASS，3121 passed / 114 skipped，覆盖率 81.45%（不带库）。
+- 最近不带库门禁: SLICE-376 `--fast` 7 步 ALL PASS，3121 passed / 114 skipped，覆盖率 81.45%。skip 来自 Windows 无法建符号链接与 POSIX RLIMIT 用例。
 - 端到端验收: `python scripts/prove_it_works.py` 14 项真实进程/真实 Postgres 检查，2026-12-04 在 `2d2ee3f` + SLICE-372 夹具修正上跑出 14/14 PASS（`docs/evidence/prove-2026-12-04.txt`，`NO_PROXY=127.0.0.1,localhost`，litellm 1.106.2）。此前记录：2026-12-01 `9877cfe` 14/14（`prove-2026-12-01.txt`）；更早的 14/14 见 `prove-2026-11-30.txt`、`prove-2026-11-25-s295.txt`、`prove-2026-11-25.txt`；更早的 12/12 见 `prove-2026-11-21.txt`、`prove-2026-11-22.txt`，复盘见 `docs/reviews/retrospective-2026-11-21.md`。
 - v0.1.0 已于 2026-11-18 发布: tag `v0.1.0` 指向 `2406b9a`，GitHub Release 由用户从仓库根目录创建；本地镜像 smoke 通过（`/healthz` 200，`POST /mcp` 无 token 401、带 token 200），镜像未推送 registry。
 
@@ -1406,10 +1406,18 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `install`、`import-bundle` 共用：连接器只允许 GET/HEAD 与 https/回环
         servers；模板引用的 `openapi_spec` 必须在包内；策略拒绝 admin 通配；
         评估集做静态 `EvalSuiteSpec` 校验；资产文本扫描常见真实密钥形态。新增
-        `scripts/check_market.py` 逐包校验目录。11 个新测试；门禁 3112/114，
-        覆盖率 81.44%，`--full` 9 步 ALL PASS；证据
-        `docs/evidence/SLICE-376-market-conformance.txt`。下一刀 376b：内置
-        连接器/模板包化与签名构建脚本；随后 377 控制台目录页。
+        `scripts/check_market.py` 逐包校验目录。PR #483；20 个新测试；门禁
+        3121/114，覆盖率 81.45%，`--full` 9 步 ALL PASS；证据
+        `docs/evidence/SLICE-376-market-conformance.txt`。CI 曾因 Debian libc
+        CVE-2026-136270 失败，Dockerfile 加入 `libc6 libc-bin` 后通过。下一刀
+        376b：内置连接器/模板包化与签名构建脚本；随后 377 控制台目录页。
+      - SLICE-376b 内置市场资产与签名构建（standard，ADR-0059）：
+        `scripts/build_market.py` 从源目录重算摘要、签名并生成 zip 与
+        `index.json`，落盘前复用 `verify_market_package_bytes`；`market/sources`
+        收录 3 个只读连接器、5 个场景模板、2 个策略包与 2 个评估集，仓库不保存
+        私钥或产物。3 个新测试；门禁 3124/114，覆盖率 81.49%，`--full` 9 步
+        ALL PASS；证据 `docs/evidence/SLICE-376b-market-assets.txt`。下一刀：
+        377 控制台目录页。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由

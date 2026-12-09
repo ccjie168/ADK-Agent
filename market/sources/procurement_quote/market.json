@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "template.official.procurement_quote",
+  "kind": "template",
+  "version": "1.0.0",
+  "owner": "ADK First Party",
+  "description": "\u91c7\u8d2d\u8be2\u4ef7\u4e0e\u5b9a\u6807",
+  "license": "Apache-2.0",
+  "platform": {
+    "min": "0.1.0",
+    "max": "0.2.0"
+  },
+  "permissions": {
+    "read_only": true,
+    "network_hosts": [],
+    "secrets": []
+  },
+  "data_classes": [
+    "internal"
+  ],
+  "risk_level": "L2",
+  "assets": [
+    {
+      "path": "scenario.json",
+      "type": "template"
+    }
+  ]
+}
