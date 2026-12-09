@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 import sys
 import tempfile
 import zipfile
@@ -20,12 +21,17 @@ from adk_agent.core.market import (  # noqa: E402
     MarketIndex,
     catalog_digest,
     package_tree_digest,
+    safe_market_path,
 )
 from adk_agent.registry.market import (  # noqa: E402
     MarketTrust,
     verify_market_package_bytes,
 )
-from adk_agent.registry.signing import load_private_key, sign_digest  # noqa: E402
+from adk_agent.registry.signing import (  # noqa: E402
+    PublishUnavailable,
+    load_private_key,
+    sign_digest,
+)
 
 
 def _public_hex(key) -> str:
@@ -39,12 +45,19 @@ def _load_source(directory: Path) -> tuple[dict, dict[str, bytes]]:
         raise MarketError("market_invalid", f"{directory.name}: market.json has no assets")
     files: dict[str, bytes] = {}
     declared: list[dict] = []
+    base = directory.resolve()
     for asset in assets:
         path = asset.get("path")
         kind = asset.get("type")
         if not isinstance(path, str) or not isinstance(kind, str):
             raise MarketError("market_invalid", f"{directory.name}: invalid asset entry")
-        data = (directory / path).read_bytes()
+        safe_market_path(path)
+        target = directory / path
+        if target.is_symlink() or not target.resolve().is_relative_to(base):
+            raise MarketError(
+                "market_unsafe", f"{directory.name}: asset {path!r} escapes the source"
+            )
+        data = target.read_bytes()
         files[path] = data
         declared.append({"path": path, "type": kind, "digest": hashlib.sha256(data).hexdigest()})
     market["assets"] = declared
@@ -98,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--catalog-key-id", default="catalog-1")
     parser.add_argument("--publisher-key", required=True, help="publisher signing key (PEM)")
     parser.add_argument("--key-id", default="market-1")
+    parser.add_argument("--force", action="store_true", help="replace an existing --out")
     args = parser.parse_args(argv)
 
     try:
@@ -107,13 +121,23 @@ def main(argv: list[str] | None = None) -> int:
             {args.catalog_id: {args.catalog_key_id: bytes.fromhex(_public_hex(catalog_key))}},
             {args.key_id: bytes.fromhex(_public_hex(publisher_key))},
         )
-        source = Path(args.source)
+        source = Path(args.source).resolve()
+        if not source.is_dir():
+            raise MarketError("market_invalid", "source must be a directory")
         out = Path(args.out)
+        if out.exists():
+            if not args.force:
+                raise MarketError("market_invalid", "output exists; --force is required")
+            shutil.rmtree(out)
         packages = out / "packages"
         packages.mkdir(parents=True, exist_ok=True)
         entries: list[dict] = []
         seen: set[tuple[str, str]] = set()
         for directory in sorted(path for path in source.iterdir() if path.is_dir()):
+            if directory.is_symlink() or not directory.resolve().is_relative_to(source):
+                raise MarketError(
+                    "market_unsafe", f"{directory.name}: source package escapes the source"
+                )
             market, files = _load_source(directory)
             identity = (market.get("id"), market.get("version"))
             if identity in seen:
@@ -141,8 +165,14 @@ def main(argv: list[str] | None = None) -> int:
     except MarketError as exc:
         print(f"market build failed: {exc.code}: {exc}", file=sys.stderr)
         return 1
-    except OSError as exc:
-        print(f"market build failed: market_unavailable: {exc}", file=sys.stderr)
+    except PublishUnavailable:
+        print("market build failed: market_unavailable: signing key is unusable", file=sys.stderr)
+        return 1
+    except (OSError, UnicodeDecodeError):
+        print(
+            "market build failed: market_unavailable: cannot read source or write output",
+            file=sys.stderr,
+        )
         return 1
     print(f"built {len(entries)} packages into {out}")
     return 0

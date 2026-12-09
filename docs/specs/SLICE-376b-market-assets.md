@@ -27,6 +27,12 @@
   `test_builtin_market_sources_build_and_verify`
 - [x] 仓库不含私钥或构建产物；源 `market.json` 不含 `signature`/`key_id`/
   `created_at`/资产 `digest`
+- [x] 资产路径与源包目录不能逃出 `--source`（`..`、绝对路径、符号链接） ->
+  `test_market_build_script_rejects_an_escaping_asset_path`、
+  `test_market_build_script_rejects_a_symlinked_source_package`
+- [x] 密钥不可用时给固定码而不是 traceback；已有输出必须 `--force` ->
+  `test_market_build_script_reports_a_bad_key`、
+  `test_market_build_script_requires_force_to_replace_output`
 - [x] 契约 `docs/contracts/market.md` 增加构建源格式与命令
 - [x] `python scripts/check.py --full` 全绿
 

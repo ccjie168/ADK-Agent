@@ -14,7 +14,7 @@ SLICE-376b 内置市场资产与签名构建 — 证据（ADR-0059）
 
 ## 绿态
 
-- `tests/test_market_build.py`：3 passed。
+- `tests/test_market_build.py`：6 passed / 1 skipped（符号链接用例在 Windows 跳过）。
 - `scripts/build_market.py`：重算资产摘要、签名包、生成 `index.json`；每个包落盘
   前调用 `verify_market_package_bytes`（含一致性认证）。
 - `market/sources`：12 个第一方资产（3 连接器、5 模板、2 策略、2 评估集），
@@ -25,7 +25,7 @@ SLICE-376b 内置市场资产与签名构建 — 证据（ADR-0059）
 
     --fast: [PASS] format / lint / types / layering / specs / test / secrets
             ALL PASS
-            test 步: 3124 passed, 114 skipped，覆盖率 81.49%
+            test 步: 3127 passed, 115 skipped，覆盖率 81.49%
 
     --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
             ALL PASS
@@ -37,6 +37,22 @@ SLICE-376b 内置市场资产与签名构建 — 证据（ADR-0059）
 - 构建含 POST 的连接器时脚本退出 1 `market_invalid`，不会写出包。
 - 源摘要由构建脚本重算，手工改资产不会造成摘要漂移。
 - 12 个内置源全部通过索引验证与逐包 `fetch_market_package`。
+
+## 独立验证与修复
+
+独立只读代理对 cf49ea2 给出 REJECT：
+
+- BLOCKING：构建脚本在读取资产前不校验路径，`..`、绝对路径或符号链接的源包
+  目录可读出 `--source` 之外的文件并被打包签名。已在读取前调用
+  `safe_market_path` 并用 `resolve().is_relative_to(source)` 做包含检查；
+  符号链接源包直接拒绝。
+- 非阻断：不可用密钥抛 `PublishUnavailable` 逃逸；已映射
+  `market_unavailable` 且不打印路径。
+- 非阻断：`--out` 已存在时会在旧产物上增量写；已改为默认拒绝，`--force`
+  先清空。
+- 补 `..` 路径、坏密钥、`--force` 与 POSIX 符号链接用例。
+
+修复后 `--fast` 与 `--full` 均 ALL PASS，数字见上。
 
 ## 已知边界
 

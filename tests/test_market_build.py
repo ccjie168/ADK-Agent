@@ -137,3 +137,64 @@ def test_builtin_market_sources_build_and_verify(tmp_path):
     assert len(catalog.index.entries) == 12
     for entry in catalog.index.entries:
         fetch_market_package(catalog, entry, trust)
+
+
+def test_market_build_script_rejects_an_escaping_asset_path(tmp_path):
+    catalog_key, catalog_pem = _keypair(tmp_path, "catalog")
+    _, publisher_pem = _keypair(tmp_path, "publisher")
+    source = _source(tmp_path, OPENAPI)
+    market = json.loads((source / "sap/market.json").read_text(encoding="utf-8"))
+    market["assets"] = [{"path": "../outside.json", "type": "openapi"}]
+    (source / "sap/market.json").write_text(json.dumps(market), encoding="utf-8")
+
+    result = _build(source, tmp_path / "dist", catalog_pem, publisher_pem)
+
+    assert result.returncode == 1
+    assert "market_unsafe" in result.stderr
+
+
+def test_market_build_script_reports_a_bad_key(tmp_path):
+    _, catalog_pem = _keypair(tmp_path, "catalog")
+    bad = tmp_path / "bad.pem"
+    bad.write_text("not a key", encoding="utf-8")
+    source = _source(tmp_path, OPENAPI)
+
+    result = _build(source, tmp_path / "dist", catalog_pem, bad)
+
+    assert result.returncode == 1
+    assert "market_unavailable" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_market_build_script_requires_force_to_replace_output(tmp_path):
+    _, catalog_pem = _keypair(tmp_path, "catalog")
+    _, publisher_pem = _keypair(tmp_path, "publisher")
+    source = _source(tmp_path, OPENAPI)
+    out = tmp_path / "dist"
+    assert _build(source, out, catalog_pem, publisher_pem).returncode == 0
+
+    result = _build(source, out, catalog_pem, publisher_pem)
+
+    assert result.returncode == 1
+    assert "market_invalid" in result.stderr
+
+
+def test_market_build_script_rejects_a_symlinked_source_package(tmp_path):
+    import os
+
+    if os.name != "posix":
+        import pytest
+
+        pytest.skip("symlink creation requires POSIX privileges")
+    _, catalog_pem = _keypair(tmp_path, "catalog")
+    _, publisher_pem = _keypair(tmp_path, "publisher")
+    source = tmp_path / "sources"
+    source.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    os.symlink(outside, source / "linked")
+
+    result = _build(source, tmp_path / "dist", catalog_pem, publisher_pem)
+
+    assert result.returncode == 1
+    assert "market_unsafe" in result.stderr
