@@ -47,7 +47,9 @@
 - [x] 资产文本含真实密钥形态时拒绝（含带连字符的 `sk-` token） ->
   `test_package_conformance_rejects_literal_secrets`、
   `test_package_conformance_rejects_hyphenated_sk_token`、
-  `test_package_conformance_rejects_a_utf16_secret`
+  `test_package_conformance_rejects_a_utf16_secret`、
+  `test_package_conformance_rejects_a_utf16_be_secret`、
+  `test_package_conformance_rejects_a_utf8_nul_secret`
 - [x] 非 UTF-8 的 `--market-keys` 文件给码而不是 traceback ->
   `test_market_cli_reports_a_non_utf8_key_file`
 - [x] `scripts/check_market.py` 对索引与所有包返回 0；任一包失败返回 1 ->

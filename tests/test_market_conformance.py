@@ -465,3 +465,50 @@ def test_market_cli_reports_a_non_utf8_key_file(tmp_path, capsys):
 
     assert exc.value.code == 1
     assert "market_unavailable" in capsys.readouterr().err
+
+
+def _resign(root: Path, key, name: str, data: bytes) -> None:
+    (root / name).write_bytes(data)
+    market = json.loads((root / "market.json").read_text(encoding="utf-8"))
+    for asset in market["assets"]:
+        if asset["path"] == name:
+            asset["digest"] = hashlib.sha256(data).hexdigest()
+    market["signature"] = "0" * 128
+    members = {asset["path"]: (root / asset["path"]).read_bytes() for asset in market["assets"]}
+    members["market.json"] = json.dumps(market).encode()
+    market["signature"] = sign_digest(package_tree_digest(members), key)
+    (root / "market.json").write_text(json.dumps(market), encoding="utf-8")
+
+
+def test_package_conformance_rejects_a_utf8_nul_secret(tmp_path):
+    key = _keypair()
+    root = _connector(tmp_path, key, OPENAPI)
+    leak = b"\x00token AKIAABCDEFGHIJKLMNOP"  # pragma: allowlist secret
+    root = _package(
+        tmp_path,
+        key,
+        kind="connector",
+        package_id="connector.sap.nul",
+        asset_name="openapi.json",
+        asset_type="openapi",
+        data=json.dumps(OPENAPI).encode(),
+        extra_assets=[("readme.txt", "mcp", leak)],
+    )
+
+    with pytest.raises(MarketError) as exc:
+        _verify(root, _trust_file(tmp_path, _keypair(), key))
+
+    assert exc.value.code == "market_invalid"
+
+
+def test_package_conformance_rejects_a_utf16_be_secret(tmp_path):
+    key = _keypair()
+    spec = json.loads(json.dumps(OPENAPI))
+    spec["info"]["description"] = "token AKIAABCDEFGHIJKLMNOP"  # pragma: allowlist secret
+    root = _connector(tmp_path, key, spec)
+    _resign(root, key, "openapi.json", json.dumps(spec).encode("utf-16-be"))
+
+    with pytest.raises(MarketError) as exc:
+        _verify(root, _trust_file(tmp_path, _keypair(), key))
+
+    assert exc.value.code == "market_invalid"

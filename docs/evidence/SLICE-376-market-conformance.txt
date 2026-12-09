@@ -14,7 +14,7 @@ SLICE-376 生态市场一致性认证与目录 CI — 证据（ADR-0059）
 
 ## 绿态
 
-- `tests/test_market_conformance.py`：17 passed。
+- `tests/test_market_conformance.py`：19 passed。
 - `validate_market_conformance` 在 `verify_market_package` 与
   `verify_market_package_bytes` 的平台检查之后运行；`market verify`、`install`
   与 `import-bundle` 因此共用同一套规则。
@@ -26,7 +26,7 @@ SLICE-376 生态市场一致性认证与目录 CI — 证据（ADR-0059）
 
     --fast: [PASS] format / lint / types / layering / specs / test / secrets
             ALL PASS
-            test 步: 3118 passed, 114 skipped，覆盖率 81.45%
+            test 步: 3120 passed, 114 skipped，覆盖率 81.45%
 
     --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
             ALL PASS
@@ -62,6 +62,10 @@ SLICE-376 生态市场一致性认证与目录 CI — 证据（ADR-0059）
 第二轮增量验证 PASS，另指出无 BOM 的 UTF-16 资产与 CLI 的非 UTF-8 密钥文件
 仍会漏扫/抛栈。已补：UTF-16LE/BE 无 BOM 解码、UTF-8 BOM 剥离、CLI 密钥文件映射
 `market_unavailable`，并加两个用例。
+
+终验又指出：含 NUL 的合法 UTF-8 文本被误送进 UTF-16 分支而漏扫，且无 BOM 的
+UTF-16BE 只尝试 LE。已改为对同一资产尝试 UTF-8 与各 UTF-16/32 候选并全部扫描，
+另补 NUL 与 UTF-16BE 用例。
 
 ## 已知边界
 

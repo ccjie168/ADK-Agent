@@ -55,36 +55,42 @@ def validate_market_conformance(loaded: LoadedMarketPackage) -> None:
 
 def _scan_secrets(files: Mapping[str, bytes]) -> None:
     for path, data in files.items():
-        text = _decoded_text(data)
-        if text is None:
-            continue
-        if _contains_secret(text):
-            raise MarketError("market_invalid", f"asset {path!r} contains a literal secret")
-        try:
-            document = json.loads(text)
-        except ValueError:
-            continue
-        if _contains_secret(json.dumps(document, ensure_ascii=False)):
-            raise MarketError("market_invalid", f"asset {path!r} contains a literal secret")
-
-
-def _decoded_text(data: bytes) -> str | None:
-    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        try:
-            return data.decode("utf-16")
-        except UnicodeDecodeError:
-            return None
-    if b"\x00" in data:
-        for encoding in ("utf-16-le", "utf-16-be"):
+        for text in _decoded_texts(data):
+            if _contains_secret(text):
+                raise MarketError("market_invalid", f"asset {path!r} contains a literal secret")
             try:
-                text = data.decode(encoding)
-            except UnicodeDecodeError:
+                document = json.loads(text)
+            except ValueError:
                 continue
-            if "\x00" not in text:
-                return text
-        return None
+            if _contains_secret(json.dumps(document, ensure_ascii=False)):
+                raise MarketError("market_invalid", f"asset {path!r} contains a literal secret")
+
+
+def _decoded_texts(data: bytes) -> list[str]:
+    texts: list[str] = []
+    if data.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        text = _decode(data, "utf-32")
+        if text is not None:
+            texts.append(text)
+    elif data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = _decode(data, "utf-16")
+        if text is not None:
+            texts.append(text)
+    else:
+        text = _decode(data, "utf-8-sig")
+        if text is not None:
+            texts.append(text)
+        if b"\x00" in data:
+            for encoding in ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"):
+                decoded = _decode(data, encoding)
+                if decoded is not None and "\x00" not in decoded:
+                    texts.append(decoded)
+    return texts
+
+
+def _decode(data: bytes, encoding: str) -> str | None:
     try:
-        return data.decode("utf-8-sig")
+        return data.decode(encoding)
     except UnicodeDecodeError:
         return None
 
