@@ -48,6 +48,88 @@
 - `created_at` 必须带时区；不参与摘要。
 - `extra="forbid"`，未知字段拒绝。
 
+## `index.json`
+
+```json
+{
+  "schema_version": 1,
+  "catalog_id": "official",
+  "generated_at": "2026-12-07T10:00:00Z",
+  "entries": [
+    {
+      "id": "connector.sap.material",
+      "kind": "connector",
+      "version": "1.0.0",
+      "owner": "ADK First Party",
+      "summary": "SAP material master, read-only",
+      "platform": {"min": "0.1.0", "max": "0.2.0"},
+      "permissions": {"read_only": true},
+      "data_classes": ["internal"],
+      "risk_level": "L2",
+      "package_digest": "<64 hex>",
+      "package_path": "packages/connector.sap.material-1.0.0.zip"
+    }
+  ],
+  "signature": "<128 hex>",
+  "key_id": "catalog-1"
+}
+```
+
+- `catalog_id`：1–64 安全字符，必须已配置在 `catalogs` 组中。
+- `entries`：1–1000 项，`(id, version)` 唯一。
+- 条目字段与 `market.json` 同名语义一致；`permissions` 只含 `read_only` 且必须
+  为 `true`；`package_digest` 是包树的 `package_digest`；`package_path` 必须
+  通过路径规则且指向目录内相对路径。
+- `generated_at` 必须带时区，不入摘要，仅作信息字段。
+- `signature` 是 Ed25519 对裸十六进制 `catalog_digest` 字符串的签名；`key_id`
+  指向该 `catalog_id` 组内的可信目录键。
+
+`catalog_digest` 使用与 `package_digest` 相同的序列化规则，覆盖除 `signature`
+与 `generated_at` 外的全部字段。
+
+## 目录来源
+
+- `--catalog DIR` 读取 `DIR/index.json`；`--catalog URL` 只接受 `https://` 与
+  回环 `http://127.0.0.1`、`http://localhost`、`http://[::1]`；URL 不得携带
+  用户名或密码。
+- URL 目录的包路径相对索引 URL 所在目录解析（`.../dir/index.json` 的包在
+  `.../dir/<package_path>`）。
+- 不跟随重定向、不读代理环境变量、超时 10 秒；索引不超过 1 MiB，本地与远端都
+  在读取前/流式读取时截断。
+- 索引的 `catalog_id` 不在 `catalogs` 中时直接拒绝，不回退到其他组。
+
+## 安装
+
+```
+adk-agent market install ID --catalog DIR|URL --market-keys FILE \
+  --target connectors|templates|policies|evals --target-dir DIR \
+  [--version V] [--force] [--allow-downgrade]
+```
+
+- 从目录找到 `(id, version)`；未给 `--version` 时取最高 semver。
+- 包从目录根下 `package_path` 读取（URL 目录按同名路径拼接），重新执行
+  SLICE-374 的包校验；包内 `id`/`kind`/`version` 必须与条目相等。
+- 目标写入：
+  - `connectors`：OpenAPI 资产导入 `FileConnectorStore`，默认 disabled；
+  - `templates`/`policies`/`evals`：把资产文件写到
+    `<target-dir>/<id>-<version><原扩展名>`。
+- 所有写入先写同目录临时文件再原子替换；目标已存在且未给 `--force` 时拒绝。
+- `<target-dir>/.market/installed.json` 记录 `{id: version}`（放在隐藏子目录，
+  避免被连接器/模板的 `*.json` 扫描当成资产）。目标已有同 id 的更高 semver 时
+  拒绝，除非显式 `--allow-downgrade`；状态文件损坏时按 `market_invalid` 拒绝，
+  不静默放行降级。semver 预发布版本低于同号的正式版本。
+- 安装不启用连接器、不注册工具、不运行评估集。
+
+## 离线包
+
+- `market bundle --out FILE --catalog DIR` 生成 zip，成员恰好为 `index.json` 与
+  每个条目的 `package_path`（目录内相对路径，通常是 `packages/...`），不包含未
+  引用文件。
+- `market import-bundle FILE --market-keys FILE --target ... --target-dir DIR`
+  先按第 2 节路径与大小规则校验成员集合，再验证索引签名与每个包，最后按
+  `install` 的同一套规则写入目标。
+- 未引用成员、重复/大小写冲突成员、被篡改的包、未知目录键一律拒绝。
+
 ## 摘要
 
 `canonical_digest(payload)` 与发布记录相同：`json.dumps(payload, sort_keys=True,

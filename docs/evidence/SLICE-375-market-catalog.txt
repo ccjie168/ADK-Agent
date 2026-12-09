@@ -1,0 +1,82 @@
+SLICE-375 生态市场目录、安装与离线包 — 证据（ADR-0059）
+日期: 2026-12-07
+分支: slice/375-market-catalog
+基线: cf27d36（SLICE-374）
+
+## 红态
+
+在基线运行：
+
+    python -m pytest -q tests/test_market_catalog.py
+    ImportError: cannot import name 'MarketIndex' from 'adk_agent.core.market'
+
+基线也没有 `market list/show/install/bundle/import-bundle` 子命令。红态来自新模型
+与命令缺失，不是环境跳过。
+
+## 绿态
+
+- `tests/test_market_catalog.py`：33 passed。
+- 新增 `MarketIndex`/`MarketIndexEntry`、`catalog_digest`、`MarketTrust.verify_catalog`、
+  `load_market_index`/`verify_market_index`、`install_market_package`、
+  `write_market_bundle`/`read_market_bundle`，以及五个 CLI 子命令。
+- `docs/contracts/market_index.schema.json` 由 `scripts/export_contracts.py` 生成，
+  现共 26 个 schema；契约与 CLI 文档已更新。
+
+## 门禁
+
+    --fast: [PASS] format / lint / types / layering / specs / test / secrets
+            ALL PASS
+            test 步: 3101 passed, 114 skipped，覆盖率 81.44%
+
+    --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
+            ALL PASS（test 步骤与 --fast 同一调用）
+
+## 反例与边界
+
+- 目录签名覆盖除 `signature`/`generated_at` 外的全部字段；改动条目的 `summary`
+  后验签失败（`market_untrusted`）。
+- `catalog_id` 必须是信任文件里 `catalogs` 的键；未知 id 拒绝，不用发布者键代替。
+- 非回环 `http://` 目录在发请求前就 `market_unsafe`；目录下载按 1 MiB 流式截断，
+  包下载按 64 MiB + 1 MiB 截断，不在内存里先收完再判断。
+- 安装重算包摘要并要求 `id`/`kind`/`version` 与条目一致；模板/策略/评估集写文件，
+  连接器进 `FileConnectorStore` 且 `enabled=false`。
+- 状态文件记录最高版本；降级默认拒绝，`--allow-downgrade` 放行；同名文件未给
+  `--force` 拒绝覆盖。所有写入先写临时文件再原子替换。
+- 离线包成员恰好为 `index.json` 与条目 `package_path`；追加成员、重复/大小写
+  冲突、被替换的包都拒绝。`bundle` 先验证字节再写入，避免校验与读取之间的漂移。
+
+## 独立验证与修复
+
+独立只读代理对 52bb2d2 给出 REJECT：
+
+- BLOCKING：状态文件 `.market-installed.json` 放在目标目录顶层，连接器与模板
+  加载器会 `glob("*.json")` 把它当资产解析，安装后 `connectors list`/`serve-tool-gateway`
+  与 `load_templates` 直接失败。已改为 `<target-dir>/.market/installed.json`，
+  并添加安装后 `FileConnectorStore.list` 可读的用例。
+- 非阻断：状态文件损坏会静默放行降级；已改为 `market_invalid` 拒绝。
+- 非阻断：远端目录的 `base` 是完整 index URL，包 URL 会拼成
+  `.../index.json/packages/...`；已改为索引所在目录，并加解析用例。
+- 非阻断：本地索引先整读再判断 1 MiB；已改为先 `stat`。
+- 非阻断：预发布版本与正式版本比较相等；版本键加入预发布标记。
+- 非阻断：`--force` 安装连接器先删旧文件，失败会丢数据；已改为失败回滚。
+- 非阻断：URL 可携带 userinfo 并出现在错误里；已在来源检查中拒绝。
+- 非阻断：补条目摘要不符、损坏状态、重复 bundle 成员、远端 basename 用例。
+
+修复后 `--fast` 与 `--full` 均 ALL PASS，数字见上。
+
+第二轮增量验证 PASS，另指出三处非阻断：非 UTF-8 状态文件会抛
+`UnicodeDecodeError`；裸主机目录的 base 解析成 `https://`；预发布标识按字符串
+比较（`rc.10 < rc.2`）。均已修复：状态读取映射 `market_invalid`；base 用
+`urlsplit`/`urlunsplit`；预发布标识按 semver 数字/字母分段比较。新增三个用例
+覆盖这三处。
+
+第三轮增量验证指出 `int()` 对 Unicode 数字与超长数字会抛裸 `ValueError`，且
+build 元数据未在预发布解析前剥离。已修复为 `isascii() and isdigit()` 加异常
+映射，并在解析前去掉 `+` 之后的内容；再补三个用例。
+
+## 已知边界
+
+- 目录来源只校验 scheme 与回环主机，不做证书固定；离线包不包含信任公钥。
+- 状态文件是单机记录，不防手工删除；v1 不做跨机器同步。
+- 连接器安装依赖 OpenAPI `servers`；缺少时按 `market_invalid` 拒绝。
+- 控制台目录页与一致性认证规则仍属 SLICE-376/377。
