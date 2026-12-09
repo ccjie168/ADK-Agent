@@ -512,3 +512,24 @@ def test_package_conformance_rejects_a_utf16_be_secret(tmp_path):
         _verify(root, _trust_file(tmp_path, _keypair(), key))
 
     assert exc.value.code == "market_invalid"
+
+
+def test_package_conformance_rejects_a_utf16le_bom_nul_secret(tmp_path):
+    key = _keypair()
+    leak = "\x00token AKIAABCDEFGHIJKLMNOP"  # pragma: allowlist secret
+    data = b"\xff\xfe" + leak.encode("utf-16-le")
+    root = _package(
+        tmp_path,
+        key,
+        kind="connector",
+        package_id="connector.sap.bom",
+        asset_name="openapi.json",
+        asset_type="openapi",
+        data=json.dumps(OPENAPI).encode(),
+        extra_assets=[("readme.txt", "mcp", data)],
+    )
+
+    with pytest.raises(MarketError) as exc:
+        _verify(root, _trust_file(tmp_path, _keypair(), key))
+
+    assert exc.value.code == "market_invalid"

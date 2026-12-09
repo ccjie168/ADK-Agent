@@ -68,23 +68,21 @@ def _scan_secrets(files: Mapping[str, bytes]) -> None:
 
 def _decoded_texts(data: bytes) -> list[str]:
     texts: list[str] = []
-    if data.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
-        text = _decode(data, "utf-32")
-        if text is not None:
-            texts.append(text)
-    elif data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        text = _decode(data, "utf-16")
-        if text is not None:
-            texts.append(text)
-    else:
-        text = _decode(data, "utf-8-sig")
-        if text is not None:
-            texts.append(text)
-        if b"\x00" in data:
-            for encoding in ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"):
-                decoded = _decode(data, encoding)
-                if decoded is not None and "\x00" not in decoded:
-                    texts.append(decoded)
+    seen: set[str] = set()
+    for encoding in (
+        "utf-8-sig",
+        "utf-16",
+        "utf-16-le",
+        "utf-16-be",
+        "utf-32",
+        "utf-32-le",
+        "utf-32-be",
+    ):
+        text = _decode(data, encoding)
+        if text is None or text in seen:
+            continue
+        seen.add(text)
+        texts.append(text)
     return texts
 
 
