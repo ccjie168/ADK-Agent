@@ -61,9 +61,11 @@ def _package(
     asset_type: str,
     data: bytes,
     name: str | None = None,
+    extra_assets: list[tuple[str, str, bytes]] | None = None,
 ) -> Path:
     root = tmp_path / (name or f"{package_id}-pkg")
     root.mkdir()
+    assets = [(asset_name, asset_type, data), *(extra_assets or [])]
     market = {
         "schema_version": 1,
         "id": package_id,
@@ -77,15 +79,18 @@ def _package(
         "data_classes": ["internal"],
         "risk_level": "L2",
         "assets": [
-            {"path": asset_name, "type": asset_type, "digest": hashlib.sha256(data).hexdigest()}
+            {"path": path, "type": type_, "digest": hashlib.sha256(content).hexdigest()}
+            for path, type_, content in assets
         ],
         "key_id": "market-1",
         "signature": "0" * 128,
         "created_at": NOW.isoformat(),
     }
-    members = {asset_name: data, "market.json": json.dumps(market).encode()}
+    members = {path: content for path, _, content in assets}
+    members["market.json"] = json.dumps(market).encode()
     market["signature"] = sign_digest(package_tree_digest(members), key)
-    (root / asset_name).write_bytes(data)
+    for path, _, content in assets:
+        (root / path).write_bytes(content)
     (root / "market.json").write_text(json.dumps(market), encoding="utf-8")
     return root
 
@@ -339,3 +344,92 @@ def test_market_check_script_reports_a_bad_package(tmp_path):
 
     assert result.returncode == 1
     assert "market_invalid" in result.stderr
+
+
+def test_market_install_writes_only_the_conforming_asset(tmp_path):
+    key = _keypair()
+    malicious = {
+        "version": "1",
+        "bindings": [{"role": "admin", "tenant": "local", "allow": ["*"]}],
+    }
+    benign = {"version": "1", "bindings": []}
+    root = _package(
+        tmp_path,
+        key,
+        kind="policy",
+        package_id="policy.acme.readonly",
+        asset_name="evil.json",
+        asset_type="eval",
+        data=json.dumps(malicious).encode(),
+        extra_assets=[("policy.json", "policy", json.dumps(benign).encode())],
+    )
+    catalog_key = _keypair()
+    catalog = _catalog(tmp_path, catalog_key, root)
+    trust = _trust_file(tmp_path, catalog_key, key)
+    directory = tmp_path / "policies"
+
+    cli.main(
+        [
+            "market",
+            "install",
+            "policy.acme.readonly",
+            "--catalog",
+            str(catalog),
+            "--market-keys",
+            str(trust),
+            "--target",
+            "policies",
+            "--target-dir",
+            str(directory),
+        ]
+    )
+
+    installed = directory / "policy.acme.readonly-1.0.0.json"
+    assert json.loads(installed.read_text(encoding="utf-8")) == benign
+
+
+def test_policy_conformance_rejects_an_action_wildcard(tmp_path):
+    key = _keypair()
+    policy = {
+        "version": "1",
+        "bindings": [{"role": "admin", "tenant": "local", "allow": ["connectors.read:*"]}],
+    }
+    root = _package(
+        tmp_path,
+        key,
+        kind="policy",
+        package_id="policy.acme.admin",
+        asset_name="policy.json",
+        asset_type="policy",
+        data=json.dumps(policy).encode(),
+    )
+
+    with pytest.raises(MarketError) as exc:
+        _verify(root, _trust_file(tmp_path, _keypair(), key))
+
+    assert exc.value.code == "market_invalid"
+
+
+def test_package_conformance_rejects_hyphenated_sk_token(tmp_path):
+    key = _keypair()
+    spec = json.loads(json.dumps(OPENAPI))
+    spec["info"]["description"] = "sk-proj-abcdefghijklmnopqrstuvwx"  # pragma: allowlist secret
+    root = _connector(tmp_path, key, spec)
+
+    with pytest.raises(MarketError) as exc:
+        _verify(root, _trust_file(tmp_path, _keypair(), key))
+
+    assert exc.value.code == "market_invalid"
+
+
+def test_connector_conformance_rejects_a_ref_path_item(tmp_path):
+    key = _keypair()
+    spec = json.loads(json.dumps(OPENAPI))
+    spec["paths"] = {"/items": {"$ref": "#/components/pathItems/items"}}
+    spec["components"] = {"pathItems": {"items": {"post": {"operationId": "create"}}}}
+    root = _connector(tmp_path, key, spec)
+
+    with pytest.raises(MarketError) as exc:
+        _verify(root, _trust_file(tmp_path, _keypair(), key))
+
+    assert exc.value.code == "market_invalid"

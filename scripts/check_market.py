@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     except MarketError as exc:
         print(f"market check failed: {exc.code}: {exc}", file=sys.stderr)
         return 1
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         print(f"market check failed: market_unavailable: {exc}", file=sys.stderr)
         return 1
     print(f"verified {len(catalog.index.entries)} entries")

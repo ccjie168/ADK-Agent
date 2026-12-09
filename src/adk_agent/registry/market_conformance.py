@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 _SECRET_PATTERNS = (
     re.compile(r"AKIA[0-9A-Z]{16}"),
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
-    re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"\bghp_[A-Za-z0-9]{20,}\b"),
 )
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -55,13 +55,30 @@ def validate_market_conformance(loaded: LoadedMarketPackage) -> None:
 
 def _scan_secrets(files: Mapping[str, bytes]) -> None:
     for path, data in files.items():
+        text = _decoded_text(data)
+        if text is None:
+            continue
+        if _contains_secret(text):
+            raise MarketError("market_invalid", f"asset {path!r} contains a literal secret")
         try:
-            text = data.decode("utf-8")
+            document = json.loads(text)
+        except ValueError:
+            continue
+        if _contains_secret(json.dumps(document, ensure_ascii=False)):
+            raise MarketError("market_invalid", f"asset {path!r} contains a literal secret")
+
+
+def _decoded_text(data: bytes) -> str | None:
+    for encoding in ("utf-8", "utf-16"):
+        try:
+            return data.decode(encoding)
         except UnicodeDecodeError:
             continue
-        for pattern in _SECRET_PATTERNS:
-            if pattern.search(text):
-                raise MarketError("market_invalid", f"asset {path!r} contains a literal secret")
+    return None
+
+
+def _contains_secret(text: str) -> bool:
+    return any(pattern.search(text) for pattern in _SECRET_PATTERNS)
 
 
 def _load_json(path: str, data: bytes) -> object:
@@ -92,16 +109,22 @@ def _connector(path: str, data: bytes) -> None:
         if parts.scheme == "http" and host in _LOOPBACK_HOSTS:
             continue
         raise MarketError("market_invalid", f"asset {path!r} server must be https or loopback http")
+    if document.get("webhooks"):
+        raise MarketError("market_invalid", f"asset {path!r} declares webhooks")
     paths = document.get("paths")
     if not isinstance(paths, dict) or not paths:
         raise MarketError("market_invalid", f"asset {path!r} has no paths")
+    allowed = {"get", "head", "summary", "description", "servers", "parameters"}
     for item in paths.values():
         if not isinstance(item, dict):
             raise MarketError("market_invalid", f"asset {path!r} has an invalid path item")
-        for method in item:
-            if method.lower() in _WRITE_METHODS:
+        for key in item:
+            lower = key.lower()
+            if lower.startswith("x-"):
+                continue
+            if lower in _WRITE_METHODS or lower not in allowed:
                 raise MarketError(
-                    "market_invalid", f"asset {path!r} declares a write method {method!r}"
+                    "market_invalid", f"asset {path!r} declares a non-read entry {key!r}"
                 )
 
 
@@ -110,10 +133,8 @@ def _template(path: str, data: bytes, asset_paths: set[str]) -> None:
 
     try:
         template = ScenarioTemplate.model_validate_json(data)
-    except (ValidationError, ValueError) as exc:
-        raise MarketError(
-            "market_invalid", f"asset {path!r} is not a valid template: {exc}"
-        ) from None
+    except (ValidationError, ValueError):
+        raise MarketError("market_invalid", f"asset {path!r} is not a valid template") from None
     for connector in template.connectors:
         if connector.openapi_spec is not None and connector.openapi_spec not in asset_paths:
             raise MarketError(
@@ -129,9 +150,7 @@ def _policy(path: str, data: bytes) -> None:
     except ValidationError:
         raise MarketError("market_invalid", f"asset {path!r} is not an AccessPolicy") from None
     for binding in policy.bindings:
-        if binding.role == "admin" and any(
-            entry in {"*", "**"} or entry.endswith(".*") for entry in binding.allow
-        ):
+        if binding.role == "admin" and any("*" in entry for entry in binding.allow):
             raise MarketError("market_invalid", f"asset {path!r} grants a wildcard admin binding")
 
 

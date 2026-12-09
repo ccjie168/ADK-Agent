@@ -14,7 +14,7 @@ SLICE-376 生态市场一致性认证与目录 CI — 证据（ADR-0059）
 
 ## 绿态
 
-- `tests/test_market_conformance.py`：11 passed。
+- `tests/test_market_conformance.py`：15 passed。
 - `validate_market_conformance` 在 `verify_market_package` 与
   `verify_market_package_bytes` 的平台检查之后运行；`market verify`、`install`
   与 `import-bundle` 因此共用同一套规则。
@@ -26,7 +26,7 @@ SLICE-376 生态市场一致性认证与目录 CI — 证据（ADR-0059）
 
     --fast: [PASS] format / lint / types / layering / specs / test / secrets
             ALL PASS
-            test 步: 3112 passed, 114 skipped，覆盖率 81.44%
+            test 步: 3116 passed, 114 skipped，覆盖率 81.45%
 
     --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
             ALL PASS
@@ -37,11 +37,27 @@ SLICE-376 生态市场一致性认证与目录 CI — 证据（ADR-0059）
   http。
 - 模板的 `openapi_spec` 不在包资产集合内即拒；`auth_ref` 非 `secret://` 在模型层
   拒绝。
-- 策略包 `role=admin` 且 `allow` 含 `*`/`**`/`.*` 即拒。
+- 策略包 `role=admin` 且 `allow` 任意项含 `*` 即拒。
 - 评估集只做静态 `EvalSuiteSpec` 校验，不执行用例（契约已写明）。
 - 资产文本命中 AWS access key、PEM 私钥、`sk-`/`ghp_` token 形态即拒；测试用
   假 key 加了 detect-secrets allowlist 注释。
 - 目录脚本逐包重算摘要并跑同一套认证；单个包被替换不会被索引签名遮住。
+
+## 独立验证与修复
+
+独立只读代理对 81eeca3 给出 REJECT：
+
+- BLOCKING：安装写 `assets[0]`，而认证只校验与 kind 匹配的资产；可以在
+  `assets[0]` 放未校验的恶意文件。已改为安装目标 kind 对应的资产，并加掉包用例。
+- BLOCKING：admin 通配只匹配 `*`/`**`/`.*`，漏掉 RBAC 实际支持的
+  `connectors.read:*`。已改为 admin 的 `allow` 任意项含 `*` 即拒。
+- BLOCKING：`sk-` 正则不接受连字符，漏掉 `sk-proj-...`/`sk-ant-...`。已放宽并
+  加用例。
+- 非阻断：密钥扫描补 UTF-16 与 JSON 解析后规范化文本；连接器拒绝 `$ref` 路径项
+  与 webhooks；模板错误不再回显 pydantic 的输入内容；`check_market.py` 捕获
+  非 UTF-8 密钥文件。
+
+修复后 `--fast` 与 `--full` 均 ALL PASS，数字见上。
 
 ## 已知边界
 

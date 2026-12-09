@@ -32,16 +32,21 @@
 - [x] 连接器写方法拒绝 ->
   `test_connector_conformance_rejects_a_write_method`
 - [x] 连接器明文 http（非回环）拒绝 ->
-  `test_connector_conformance_rejects_plain_http`
+  `test_connector_conformance_rejects_plain_http`；`$ref` 路径项与 webhooks
+  拒绝 -> `test_connector_conformance_rejects_a_ref_path_item`
 - [x] 模板引用的 OpenAPI 不在包内时拒绝 ->
   `test_template_conformance_rejects_a_missing_openapi_asset`
 - [x] 模板 `auth_ref` 不是 `secret://` 时拒绝（模型层） ->
   `test_template_conformance_rejects_a_plain_auth_ref`
-- [x] 策略 admin 通配拒绝 ->
-  `test_policy_conformance_rejects_a_wildcard_admin`
+- [x] 策略 admin 通配拒绝（含 `connectors.read:*` 形式） ->
+  `test_policy_conformance_rejects_a_wildcard_admin`、
+  `test_policy_conformance_rejects_an_action_wildcard`
+- [x] 安装写入与目标 kind 匹配的资产，不能被 `assets[0]` 掉包 ->
+  `test_market_install_writes_only_the_conforming_asset`
 - [x] 评估集非法拒绝 -> `test_eval_conformance_requires_a_valid_suite`
-- [x] 资产文本含真实密钥形态时拒绝 ->
-  `test_package_conformance_rejects_literal_secrets`
+- [x] 资产文本含真实密钥形态时拒绝（含带连字符的 `sk-` token） ->
+  `test_package_conformance_rejects_literal_secrets`、
+  `test_package_conformance_rejects_hyphenated_sk_token`
 - [x] `scripts/check_market.py` 对索引与所有包返回 0；任一包失败返回 1 ->
   `test_market_check_script_verifies_a_catalog`、
   `test_market_check_script_reports_a_bad_package`
