@@ -1,0 +1,31 @@
+SLICE-379 平台 CLI --json 与退出码（ADR-0060）验证记录
+日期: 2026-12-09
+
+红态
+- 把 src/adk_agent/cli.py 换回基线（master b5282e6）后运行
+  `python -m pytest tests/test_cli_json_contract.py -q` -> 5 failed。
+  直接原因是 `adk-agent: error: unrecognized arguments: --json`；递归枚举用例因
+  `_build_parser` 不存在而失败。失败来自缺少实现，不是断言值偏差。
+
+绿态
+- `python -m pytest tests/test_cli_json_contract.py -q` -> 5 passed。
+- 递归枚举 68 个叶子命令，全部带 `--json`。
+- 用法错误：`market verify --json`（缺 PATH）-> exit 2，stderr 为
+  `{"error": {"code": "cli_usage", "detail": ...}}`，stdout 为空。
+- 业务失败：无信任键的 `market verify nope --json` -> exit 1，
+  code=`market_invalid`，detail 保留原 stderr 文本。
+- 成功：`plugins list --json` 输出单个 JSON 文档且 stderr 为空；
+  `new demo_agent --json` 报告创建文件列表。
+- 非 JSON 路径由既有 CLI 用例覆盖（approvals prune、backup、market、console
+  compose 等 83 passed / 2 skipped）。
+
+门禁
+- `python scripts/check.py --fast` -> ALL PASS；
+  3146 passed, 116 skipped；覆盖率 81.46%。
+- `python scripts/check.py --full` -> 9 步 ALL PASS
+  (format / lint / types / layering / specs / test / sast / deps / secrets)。
+
+证据路径
+- 本文件
+- 测试：tests/test_cli_json_contract.py
+- 契约：docs/contracts/cli.md「机器可读输出与退出码」

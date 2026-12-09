@@ -1,5 +1,42 @@
 # CLI 契约
 
+## 机器可读输出与退出码（ADR-0060）
+
+每个叶子命令都接受 `--json`。未给时保持本文各节的人读输出。
+
+- 退出码：`0` 成功，`1` 业务失败，`2` 用法错误（缺参数、非法组合、未知选项）。
+- 失败时 stderr 只输出一个 JSON 文档：
+
+  ```json
+  {"error": {"code": "market_invalid", "detail": "market verify failed: ..."}}
+  ```
+
+  `code` 优先取既有错误码（消息里的 `<code>:`），否则 `cli_failed`；用法错误固定
+  `cli_usage`。`detail` 是该命令原本写到 stderr 的人读文本；不新增敏感字段。
+- `--json` 下成功时 stdout 只输出一个 JSON 文档，stderr 不输出人读进度；未给
+  `--json` 时行为与退出码不变。
+- 已经是 JSON 输出的命令（`plugins list`、`market list/show`、`connectors *`、
+  `credentials *`、`peers *`、`releases *`、`tool-grants *`、`templates list`、
+  `eval` 等）字段不变，只是额外接受 `--json`。
+- 本次新增 JSON 字段：
+
+  | 命令 | 输出 |
+  | --- | --- |
+  | `market verify` | `{kind, id, version, package_digest, key_id}` |
+  | `market install` | `{id, version, target, path}` |
+  | `market bundle` | `{path}` |
+  | `market import-bundle` | `{imported}` |
+  | `verify-audit` | `{records}` |
+  | `approvals prune` | `{archived, deleted}` |
+  | `publish` | `{tenant, id, version, digest, artifact_digest}` |
+  | `validate` | `{tenant, id, version, digest}` |
+  | `backup` | `{path, digest}` |
+  | `restore` | `{files, destination}` |
+  | `new` | `{created: [path...]}` |
+
+- 守护用例 `tests/test_cli_json_contract.py::test_every_cli_leaf_accepts_json`
+  递归枚举叶子命令，新增命令漏加 `--json` 时失败。
+
 ## 审计后端选择
 
 接受 `--audit-file`/`--audit-url` 的命令同时接受 `--audit-db URL`，三者互斥。
