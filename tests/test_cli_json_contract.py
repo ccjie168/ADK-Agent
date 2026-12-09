@@ -70,6 +70,33 @@ def test_json_string_exit_is_normalised(capsys, monkeypatch):
     assert raised.value.code == 1
     payload = json.loads(capsys.readouterr().err)
     assert payload["error"]["code"] == "cli_failed"
+    assert payload["error"]["detail"] == "boom"
+
+
+def test_json_unexpected_exception_is_an_envelope(capsys, monkeypatch):
+    def explode(argv):
+        raise RuntimeError("disk gone")
+
+    monkeypatch.setattr(cli, "_run_cli", explode)
+    with pytest.raises(SystemExit) as raised:
+        cli.main(["anything", "--json"])
+
+    assert raised.value.code == 1
+    payload = json.loads(capsys.readouterr().err)
+    assert payload["error"]["code"] == "cli_failed"
+    assert "RuntimeError: disk gone" in payload["error"]["detail"]
+
+
+def test_json_exit_code_above_two_is_normalised(capsys, monkeypatch):
+    def fail(argv):
+        raise SystemExit(3)
+
+    monkeypatch.setattr(cli, "_run_cli", fail)
+    with pytest.raises(SystemExit) as raised:
+        cli.main(["anything", "--json"])
+
+    assert raised.value.code == 1
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "cli_failed"
 
 
 def test_json_success_outputs_one_document(capsys):

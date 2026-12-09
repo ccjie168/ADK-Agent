@@ -14,7 +14,9 @@
   `code` 优先取既有错误码（消息里的 `<code>:`），否则 `cli_failed`；用法错误固定
   `cli_usage`。`detail` 是该命令原本写到 stderr 的人读文本；不新增敏感字段。
 - `--json` 下成功时 stdout 只输出一个 JSON 文档，stderr 不输出人读进度；未给
-  `--json` 时行为与退出码不变。
+  `--json` 时行为与退出码不变。`--json` 写在叶子命令之后，例如
+  `adk-agent market list --json`。未预料的异常也收束为 `cli_failed`，不输出
+  traceback。
 - 已经是 JSON 输出的命令（`plugins list`、`market list/show`、`connectors *`、
   `credentials *`、`peers *`、`releases *`、`tool-grants *`、`templates list`、
   `eval` 等）字段不变，只是额外接受 `--json`。
@@ -28,7 +30,13 @@
   | `market import-bundle` | `{imported}` |
   | `verify-audit` | `{records}` |
   | `approvals prune` | `{archived, deleted}` |
+  | `compose` | `{tenant, id, version, digest, artifact_digest}` |
   | `publish` | `{tenant, id, version, digest, artifact_digest}` |
+  | `lifecycle set` | `{tenant, id, version, status}` |
+  | `sessions enable-rls` | `{session_rls: "enabled"}` |
+  | `releases publish` | `{tenant, id, version, digest}` |
+  | `releases verify` | `{tenant, id, version, verified: true}` |
+  | `eval` | 评估报告 JSON（`--out` 时同时写文件） |
   | `validate` | `{tenant, id, version, digest}` |
   | `backup` | `{path, digest}` |
   | `restore` | `{files, destination}` |

@@ -2227,7 +2227,19 @@ async def _release_publish(args: argparse.Namespace) -> None:
                 status="ok",
             )
         )
-        print(f"published {args.tenant}/{args.id}@{args.version} {stored.digest}")
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "tenant": args.tenant,
+                        "id": args.id,
+                        "version": args.version,
+                        "digest": stored.digest,
+                    }
+                )
+            )
+        else:
+            print(f"published {args.tenant}/{args.id}@{args.version} {stored.digest}")
     finally:
         closer = getattr(registry, "aclose", None)
         if closer is not None:
@@ -2352,7 +2364,19 @@ async def _release_verify(args: argparse.Namespace) -> None:
                 for code in codes:
                     print(code, file=sys.stderr)
                 raise SystemExit(1)
-            print(f"release verified {args.tenant}/{args.id}@{args.version}")
+            if args.json:
+                print(
+                    json.dumps(
+                        {
+                            "tenant": args.tenant,
+                            "id": args.id,
+                            "version": args.version,
+                            "verified": True,
+                        }
+                    )
+                )
+            else:
+                print(f"release verified {args.tenant}/{args.id}@{args.version}")
         except ReleaseCommandError as exc:
             await sink.emit(
                 release_audit_event(
@@ -2722,7 +2746,7 @@ def _error_code(detail: str, exit_code: int) -> str:
     match = _ERROR_CODE_RE.search(detail)
     if match:
         return match.group(1)
-    if detail and re.fullmatch(r"[a-z][a-z0-9_]+", detail):
+    if detail and re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+", detail):
         return detail
     return "cli_usage" if exit_code == 2 else "cli_failed"
 
@@ -5486,7 +5510,10 @@ def _run_cli(argv: list[str] | None = None) -> None:
         except DBAPIError as exc:
             print(f"session rls setup failed: {type(exc).__name__}", file=sys.stderr)
             raise SystemExit(1) from None
-        print("session rls enabled")
+        if args.json:
+            print(json.dumps({"session_rls": "enabled"}))
+        else:
+            print("session rls enabled")
     elif args.cmd == "rag":
         _run_rag(args)
     elif args.cmd == "backup":
@@ -6538,7 +6565,19 @@ def _run_cli(argv: list[str] | None = None) -> None:
         except (LifecycleTransitionError, RegistryError, LookupError, ValueError) as exc:
             print(f"lifecycle failed: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
-        print(f"{args.tenant}/{args.id}@{args.version} status={state.status}")
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "tenant": args.tenant,
+                        "id": args.id,
+                        "version": args.version,
+                        "status": state.status,
+                    }
+                )
+            )
+        else:
+            print(f"{args.tenant}/{args.id}@{args.version} status={state.status}")
     elif args.cmd == "releases":
         _run_releases(args)
     elif args.cmd == "tool-grants":
@@ -6691,12 +6730,27 @@ def _run_cli(argv: list[str] | None = None) -> None:
             print(f"compose failed: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
 
-        print(
-            f"composed {stored.manifest.tenant}/{stored.manifest.id}"
-            f"@{stored.manifest.version} sha256:{stored.digest}"
-        )
-        if stored.artifact is not None:
-            print(f"artifact {stored.artifact.digest}")
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "tenant": stored.manifest.tenant,
+                        "id": stored.manifest.id,
+                        "version": stored.manifest.version,
+                        "digest": stored.digest,
+                        "artifact_digest": (
+                            stored.artifact.digest if stored.artifact is not None else None
+                        ),
+                    }
+                )
+            )
+        else:
+            print(
+                f"composed {stored.manifest.tenant}/{stored.manifest.id}"
+                f"@{stored.manifest.version} sha256:{stored.digest}"
+            )
+            if stored.artifact is not None:
+                print(f"artifact {stored.artifact.digest}")
     elif args.cmd == "publish":
         from .core import AgentManifest, EvalReport, declared_execution_tier
         from .eval import enforce_eval_gate
@@ -6812,7 +6866,10 @@ def _run_cli(argv: list[str] | None = None) -> None:
         payload = report.model_dump_json(indent=2) + "\n"
         if args.out:
             Path(args.out).write_text(payload, encoding="utf-8")
-            print(f"wrote {args.out}")
+            if args.json:
+                print(payload, end="")
+            else:
+                print(f"wrote {args.out}")
         else:
             print(payload, end="")
     elif args.cmd == "new":
@@ -6830,18 +6887,24 @@ def main(argv: list[str] | None = None) -> None:
     _REAL_STDERR = sys.stderr
     buffer = io.StringIO()
     exit_code = 0
+    fallback_detail = ""
     sys.stderr = buffer
     try:
         _run_cli(raw)
     except SystemExit as exc:
-        if isinstance(exc.code, int):
+        if isinstance(exc.code, int) and exc.code in (0, 1, 2):
             exit_code = exc.code
             raise
+        fallback_detail = str(exc.code) if exc.code is not None else ""
+        exit_code = 1
+        raise SystemExit(exit_code) from None
+    except Exception as exc:  # noqa: BLE001
+        fallback_detail = f"{type(exc).__name__}: {exc}"
         exit_code = 1
         raise SystemExit(exit_code) from None
     finally:
         sys.stderr = _REAL_STDERR
-        detail = buffer.getvalue().strip()
+        detail = buffer.getvalue().strip() or fallback_detail
         if exit_code != 0 and not _JSON_ERROR_EMITTED:
             _emit_json_error(_error_code(detail, exit_code), detail)
 

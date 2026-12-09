@@ -25,7 +25,8 @@
 - [x] `--json` 下成功输出可解析的单个 JSON 文档，stderr 不出现人读进度 ->
   `test_json_success_outputs_one_document`
 - [x] `market verify/install/bundle/import-bundle`、`verify-audit`、
-  `approvals prune`、`publish`、`validate`、`backup`、`restore`、`new` 在
+  `approvals prune`、`compose`、`publish`、`lifecycle set`、
+  `sessions enable-rls`、`validate`、`backup`、`restore`、`new` 在
   `--json` 下输出下表字段
 - [x] 非 `--json` 路径输出与退出码不变（既有测试全绿）
 - [x] `docs/contracts/cli.md` 增加「机器可读输出与退出码」一节，列出 envelope、
@@ -42,6 +43,9 @@
   stdout / 错误封装一条。
 - [x] 若在 `--json` 下仍打印进度到 stderr：自动化日志混入非结构化文本；
   wrapper 在 JSON 模式捕获并只在失败时转成 `detail`。
+- [x] 若未预料异常（如文件被占用）逃逸：消费者收到 traceback；wrapper 捕获并
+  输出 `cli_failed` 封装，退出 1。
+- [x] 若进程用 3 之类的内部退出码：违反 0/1/2 契约；wrapper 归一为 1。
 
 ## 契约（如涉及对外接口）
 

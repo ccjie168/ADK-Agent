@@ -1434,10 +1434,11 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         用法错误由自定义 parser 输出 `cli_usage`。新增 JSON 输出的命令：
         market verify/install/bundle/import-bundle、verify-audit、approvals
         prune、publish、validate、backup、restore、new。契约
-        `docs/contracts/cli.md` 增加「机器可读输出与退出码」；5 个新测试；
-        门禁 3146/116，覆盖率 81.46%，`--full` 9 步 ALL PASS；证据
-        `docs/evidence/SLICE-379-cli-json.txt`。下一刀：380 `kind: cli` 模型与
-        市场静态认证。
+        `docs/contracts/cli.md` 增加「机器可读输出与退出码」；8 个新测试；
+        验证代理第一轮 REJECT 后补齐 compose/lifecycle/sessions/releases/eval
+        的成功 JSON 与异常收束；门禁 3149/116，覆盖率 81.45%，`--full` 9 步
+        ALL PASS；证据 `docs/evidence/SLICE-379-cli-json.txt`。下一刀：380
+        `kind: cli` 模型与市场静态认证。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由
