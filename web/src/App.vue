@@ -190,6 +190,9 @@ onBeforeUnmount(() => {
           <router-link v-if="auth.hasCapability('connectors.read')" to="/connectors" class="nav-item" @click="closeNav">
             <NavIcon name="connectors" /><span>连接器</span>
           </router-link>
+          <router-link v-if="auth.hasCapability('connectors.read')" to="/market" class="nav-item" @click="closeNav">
+            <NavIcon name="registry" /><span>市场</span>
+          </router-link>
           <router-link v-if="auth.hasCapability('connectors.read')" to="/credentials" class="nav-item" @click="closeNav">
             <NavIcon name="credentials" /><span>凭据</span>
           </router-link>

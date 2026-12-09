@@ -539,11 +539,15 @@ peer 模式（ADR-0014，见 `a2a.md`）：
 - peer 模式与 `--auth-token-env`、`--allow-unauthenticated` 互斥，同时给出退出 2。
 - peer 模式下 principal、审计身份、动作映射与拒绝规则见 `a2a.md`；legacy 模式保持本节原有行为。
 
-## `adk-agent console [--agents FILE | --agent-ref TENANT/ID@VERSION | --release-ref TENANT/RELEASE_ID@VERSION ...] [--require-release] [--releases-dir DIR | --release-db URL] [--policy FILE] [--role ROLE] [--allow-mcp-stdio] [--mcp-allow-command COMMAND] [--registry DIR] [--tool-catalog FILE] [--oidc-config FILE] [--quota-config FILE] [--approval-dir DIR | --approval-db URL] [--sse-queue-size N] [--rate-limit N --rate-limit-window SECONDS] [--session-tenant-scope] [--session-rls] [--builder-keys FILE | $ADK_BUILDER_KEYS] [--compose-key FILE --compose-key-id ID --compose-builder-key FILE --compose-builder-key-id ID]`
+## `adk-agent console [--agents FILE | --agent-ref TENANT/ID@VERSION | --release-ref TENANT/RELEASE_ID@VERSION ...] [--require-release] [--releases-dir DIR | --release-db URL] [--policy FILE] [--role ROLE] [--allow-mcp-stdio] [--mcp-allow-command COMMAND] [--registry DIR] [--tool-catalog FILE] [--market-catalog DIR|URL --market-keys FILE] [--oidc-config FILE] [--quota-config FILE] [--approval-dir DIR | --approval-db URL] [--sse-queue-size N] [--rate-limit N --rate-limit-window SECONDS] [--session-tenant-scope] [--session-rls] [--builder-keys FILE | $ADK_BUILDER_KEYS] [--compose-key FILE --compose-key-id ID --compose-builder-key FILE --compose-builder-key-id ID]`
 
 启动私有控制台。
 
 - `--registry` 指向注册表根目录，默认 `$ADK_REGISTRY_DIR`，否则 `./registry`。只读运营视图从这里读已发布 agent 和评测报告。
+- `--market-catalog` 与 `--market-keys` 启用控制台市场页（ADR-0059）。`--market-keys`
+  回退 `$ADK_MARKET_KEYS`；给了 `--market-keys` 没给 `--market-catalog`、或
+  `--market-catalog` 没有可用信任键时退出 2。安装还需要 `--connectors-dir`。
+  接口语义见 `console.md`「市场目录」。
 - `--tool-catalog` 指向只读工具目录 JSON，结构是 `{"version": 1, "tools": [ToolEntry...]}`。`ToolEntry` 字段：`tool_id`、`description`、`source`（`function`/`openapi`/`mcp`/`connector`）、`data_classes`、`requires_approval`、可选 `risk_level`（`L1`/`L2`/`L3`/`L4`）、可选 `tenant`、`write`、`idempotency_required`、`delegation`（`service`/`controlled-service`/`obo-later`）、可选 `input_schema`（JSON 对象，序列化后 ≤64 KiB）、`version`（默认 `1`）、`owner`（≤200 字符）、可选 `timeout_seconds`（0–3600，不含 0）。`input_schema`、版本、Owner 与超时是展示元数据，不改变执行语义。重复 `tool_id` 或非法字段退出 1。不给时工具面板返回 404。
 - `--oidc-config` 指向一个 `OidcConfig` JSON，见 `oidc_config.schema.json`。给了就改用 OIDC 鉴权，忽略 `--auth-token-env` 和 `--role`。
 - `--oidc-config` 和 `--allow-unauthenticated` 互斥，同时给退出 1。OIDC 模式允许绑定非回环地址，因为每个请求都验证 token。

@@ -1,0 +1,34 @@
+SLICE-377 控制台市场目录页（ADR-0059）验证记录
+日期: 2026-12-09
+
+红态
+- 基线（SLICE-376b, d2ab550）没有市场接口与 build_console_app 参数。
+- `python -m pytest tests/test_console_market.py -q` -> 8 failed；
+  失败原因是 `build_console_app() got an unexpected keyword argument
+  'market_catalog'`，即接口不存在，而不是断言值偏差。
+
+绿态
+- `python -m pytest tests/test_console_market.py -q` -> 8 passed。
+- 覆盖：
+  - 未配置目录/信任键 -> 404 market_not_configured；
+  - 验签目录只返回条目摘要（无 package_path/digest），requester -> 403 forbidden；
+  - 信任键不匹配 -> 403 market_untrusted；
+  - 安装 -> 201，连接器 enabled=false，`.market/installed.json` 记录版本，
+    审计 action=market.install target=official/connector.sap.material@1.0.0；
+  - 非连接器 -> 400 market_invalid；
+  - 无本地连接器目录 -> 400 market_install_requires_file_store；
+  - 重复安装未给 force -> 400 market_invalid，force -> 201；
+  - 目录不存在 -> 502 market_unavailable，信任键缺失 -> 404。
+- 守卫用例更新：authz 矩阵加入两个路由并把目录读接口列入低权限拒绝；
+  Vue 导航/路由与 dist 构建全部通过。
+
+门禁
+- `python scripts/check.py --full` -> 9 步 ALL PASS
+  (format / lint / types / layering / specs / test / sast / deps / secrets)。
+- 测试：3141 passed, 116 skipped；覆盖率 81.45%（阈值 80%）。
+- `web` 构建：`npm run build` -> dist/assets/index-C1vmDvfi.js (235.45 kB)。
+
+证据路径
+- 本文件
+- 测试：tests/test_console_market.py
+- 契约：docs/contracts/console.md「市场目录（ADR-0059）」

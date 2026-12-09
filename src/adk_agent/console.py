@@ -114,6 +114,7 @@ from .core import (
     UserBindingStoreError,
     canonical_digest,
 )
+from .core.market import MarketError
 from .identity import OidcLogin, OidcLoginError
 from .logsafe import install_log_sanitizer
 from .mcp.http import resolve_port
@@ -145,6 +146,13 @@ from .registry import (
     load_sandbox_agent,
     published_from,
     verify_published_artifact,
+)
+from .registry.market import (
+    MarketTrust,
+    fetch_market_package,
+    install_market_package,
+    select_market_entry,
+    verify_market_index,
 )
 from .release_mode import ReleaseBinding
 from .runtime import AgentRuntime, KillSwitch, RunBlocked, dev_agent_ref
@@ -209,6 +217,15 @@ def _model_key_hint(value: str) -> str:
 
 _GRANT_STATUSES = frozenset({"pending", "approved", "denied", "expired", "cancelled"})
 _CONNECTOR_REQUEST_STATUSES = frozenset({"pending", "approved", "denied"})
+
+_MARKET_STATUS = {
+    "market_invalid": 400,
+    "market_unsafe": 400,
+    "market_untrusted": 403,
+    "market_mismatch": 409,
+    "market_limit": 413,
+    "market_unavailable": 502,
+}
 
 
 def _capabilities_for(roles: Iterable[str]) -> list[str]:
@@ -3027,6 +3044,9 @@ def build_console_app(
     lifecycle: AgentLifecycleStore | None = None,
     tool_grants: ToolGrantStore | None = None,
     connectors: ConnectorStore | None = None,
+    market_catalog: str | None = None,
+    market_trust: MarketTrust | None = None,
+    market_install_dir: str | None = None,
     connector_requests: ConnectorRequestStore | None = None,
     credentials: CredentialStore | None = None,
     allow_mcp_stdio: bool = False,
@@ -5451,6 +5471,120 @@ def build_console_app(
         payload["connector"] = stored.model_dump(mode="json")
         return JSONResponse(payload, status_code=201)
 
+    async def _load_market_catalog() -> tuple[Any, JSONResponse | None]:
+        if market_catalog is None or market_trust is None:
+            return None, JSONResponse({"error": "market_not_configured"}, status_code=404)
+        try:
+            loaded = await asyncio.to_thread(verify_market_index, market_catalog, market_trust)
+        except MarketError as exc:
+            logger.warning("market catalog read failed: %s", exc.code)
+            return None, JSONResponse(
+                {"error": exc.code}, status_code=_MARKET_STATUS.get(exc.code, 400)
+            )
+        return loaded, None
+
+    @app.get("/api/market/catalog")
+    async def list_market_catalog(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "connectors.read")
+        if denied is not None:
+            return denied
+        loaded, failure = await _load_market_catalog()
+        if failure is not None:
+            return failure
+        index = loaded.index
+        return {
+            "catalog_id": index.catalog_id,
+            "generated_at": index.generated_at.isoformat(),
+            "entries": [
+                {
+                    "id": entry.id,
+                    "kind": entry.kind,
+                    "version": entry.version,
+                    "owner": entry.owner,
+                    "summary": entry.summary,
+                    "platform": entry.platform.model_dump(mode="json"),
+                    "permissions": entry.permissions.model_dump(mode="json"),
+                    "data_classes": list(entry.data_classes),
+                    "risk_level": entry.risk_level,
+                }
+                for entry in index.entries
+            ],
+        }
+
+    @app.post("/api/market/install")
+    async def install_market_connector(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "connectors.manage")
+        if denied is not None:
+            return denied
+        if market_catalog is None or market_trust is None:
+            return JSONResponse({"error": "market_not_configured"}, status_code=404)
+        if market_install_dir is None:
+            return JSONResponse({"error": "market_install_requires_file_store"}, status_code=400)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        package_id = body.get("id")
+        if not isinstance(package_id, str) or not package_id:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        version = body.get("version")
+        if version is not None and (not isinstance(version, str) or not version):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        force = body.get("force", False)
+        allow_downgrade = body.get("allow_downgrade", False)
+        if not isinstance(force, bool) or not isinstance(allow_downgrade, bool):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        loaded, failure = await _load_market_catalog()
+        if failure is not None:
+            return failure
+        try:
+            entry = await asyncio.to_thread(select_market_entry, loaded, package_id, version)
+            if entry.kind != "connector":
+                raise MarketError("market_invalid", f"{entry.id} is not a connector")
+            package = await asyncio.to_thread(fetch_market_package, loaded, entry, market_trust)
+            await install_market_package(
+                entry,
+                package,
+                target="connectors",
+                target_dir=market_install_dir,
+                force=force,
+                allow_downgrade=allow_downgrade,
+            )
+        except MarketError as exc:
+            logger.warning("market install failed: %s", exc.code)
+            return JSONResponse({"error": exc.code}, status_code=_MARKET_STATUS.get(exc.code, 400))
+        await audit.emit(
+            AuditEvent(
+                event_id=uuid.uuid4().hex,
+                run_id=uuid.uuid4().hex,
+                trace_id=uuid.uuid4().hex,
+                tenant=caller.tenant,
+                principal=caller,
+                agent_ref=AgentRef(
+                    id=package.package.id,
+                    version="connector",
+                    digest=f"sha256:{package.package_digest}",
+                ),
+                action="market.install",
+                target=f"{loaded.index.catalog_id}/{entry.id}@{entry.version}",
+                args_hash=hash_text(json.dumps(body, sort_keys=True)),
+                status="ok",
+                timestamp=datetime.now(timezone.utc),
+            )
+        )
+        return JSONResponse(
+            {
+                "id": package.package.id,
+                "version": package.package.version,
+                "connector_id": package.package.id,
+            },
+            status_code=201,
+        )
+
     @app.get("/api/connectors/mcp-config")
     async def mcp_registration_config(request: Request) -> Any:
         caller = _principal_for(request)
@@ -7021,6 +7155,9 @@ def run_console(
     lifecycle: AgentLifecycleStore | None = None,
     tool_grants: ToolGrantStore | None = None,
     connectors: ConnectorStore | None = None,
+    market_catalog: str | None = None,
+    market_trust: MarketTrust | None = None,
+    market_install_dir: str | None = None,
     connector_requests: ConnectorRequestStore | None = None,
     credentials: CredentialStore | None = None,
     allow_mcp_stdio: bool = False,
@@ -7081,6 +7218,9 @@ def run_console(
         lifecycle=lifecycle,
         tool_grants=tool_grants,
         connectors=connectors,
+        market_catalog=market_catalog,
+        market_trust=market_trust,
+        market_install_dir=market_install_dir,
         connector_requests=connector_requests,
         credentials=credentials,
         allow_mcp_stdio=allow_mcp_stdio,

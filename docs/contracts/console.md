@@ -694,6 +694,65 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 - `granted_agents` 来自该租户注册表记录中 `manifest.tool_grants` 的同名工具，按 `(id, version)` 排序。没有注册表时为空列表；注册表损坏返回 500 `registry_corrupt`。
 - 结果按 `tool_id` 排序。
 
+## 市场目录（ADR-0059）
+
+启动参数 `--market-catalog DIR|URL` 与 `--market-keys FILE`（回退
+`ADK_MARKET_KEYS`）启用市场面。二者是启动配置，不在页面里编辑。目录只用于
+浏览与安装连接器包；安装还需要 `--connectors-dir`（`FileConnectorStore`），
+`--registry-url` 存储不支持安装。
+
+### `GET /api/market/catalog` -> `{catalog_id, generated_at, entries}`
+
+需要 `connectors.read`。服务端用启动时的信任键验签目录后才返回条目：
+
+```json
+{
+  "catalog_id": "official",
+  "generated_at": "2026-12-07T10:00:00Z",
+  "entries": [
+    {
+      "id": "connector.sap.material",
+      "kind": "connector",
+      "version": "1.0.0",
+      "owner": "ADK First Party",
+      "summary": "SAP material master, read-only",
+      "platform": {"min": "0.1.0", "max": "0.2.0"},
+      "permissions": {"read_only": true},
+      "data_classes": ["internal"],
+      "risk_level": "L2"
+    }
+  ]
+}
+```
+
+- 条目不回传 `package_path`、`package_digest`、签名或信任键。
+- 未配置目录或信任键返回 404 `market_not_configured`。
+- 目录读取或验签失败返回 `{"error": "<market_* 码>"}`，状态按下表：
+  `market_invalid`/`market_unsafe` 400、`market_untrusted` 403、
+  `market_mismatch` 409、`market_limit` 413、`market_unavailable` 502。
+  错误不回显资产内容。
+
+### `POST /api/market/install` -> `{id, version, connector_id}`
+
+需要 `connectors.manage`。请求体：
+
+```json
+{"id": "connector.sap.material", "version": "1.0.0", "force": false, "allow_downgrade": false}
+```
+
+- `id` 必填；`version` 省略时取目录内该 id 的最高 semver。
+- 包只从已验签目录读取并重新校验（摘要、发布者签名、一致性与平台）；
+  请求体不能指定包路径或来源。
+- 只接受 `kind=connector`，装到 `--connectors-dir`；写入的 `connector_id` 等于
+  包 id，默认 disabled，不注册工具、不启用连接器。
+- 成功返回 201 与 `{id, version, connector_id}`，并写审计事件
+  `action=market.install`、`target=<catalog_id>/<id>@<version>`、
+  `status=ok`。失败不写成功事件。
+- 未配置市场返回 404 `market_not_configured`；没有本地连接器目录返回 400
+  `market_install_requires_file_store`；请求体非法返回 400 `invalid_request`；
+  市场类错误按上表映射；目标已存在且未给 `force` 返回 400 `market_invalid`。
+- 能力检查先于请求体解析与配置检查。
+
 ## `GET /api/connector-examples` -> `[ConnectorExample]`
 
 内置连接器示例目录。需要 `connectors.read` 能力；不要求配置连接器存储。
