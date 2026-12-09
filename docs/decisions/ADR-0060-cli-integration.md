@@ -16,7 +16,8 @@
 
 - `serve-tool-gateway` 执行工具，带策略、审批、幂等、审计与配额。
 - MCP stdio 连接器可以启动命令（`mcp_command`/`mcp_args`，受
-  `--mcp-allow-command` 与 L3 风险下限约束）。
+  `--mcp-allow-command` 约束）；控制台注册路径另有 L3 风险下限，CLI 注册与
+  网关默认没有该下限，不能把它当作全局保证。
 
 但市场 v1 只有声明式 HTTP/OpenAPI/MCP 资产，没有 CLI 资产；MCP stdio 要求
 写一个 MCP 服务器，仍然偏重。另一方面，`adk-agent` 自身是控制面的脚本入口，
@@ -97,14 +98,25 @@ CLI 工具只在 `serve-tool-gateway` 中执行，控制台与 `serve` 不启动
 - 工具 id：`<cli_id>.<subcommand>`；按 manifest 的 `tool_grants` 授权。
 - 调用必须命中已声明子命令与参数 schema；未声明的一律拒绝
   （`cli_not_allowed`），不存在“透传模式”。
+- 命令解析：启动时把 `command` 解析为绝对路径并固定；裸名只在部署方
+  `--cli-path` 给出的目录里查找，不使用环境 `PATH`。Windows **只接受
+  `.exe`**；`.cmd`/`.bat`/`.ps1`/`.com` 一律拒绝，因为操作系统会经系统 shell
+  解释这些 shim，`shell=False` 不能阻止参数被 shell 重新解释。POSIX 允许内核
+  直接 exec 的可执行文件。
 - 用 `asyncio.create_subprocess_exec(*argv, shell=False)` 启动；`stdin` 关闭；
-  工作目录固定在沙箱目录；环境变量只保留白名单与声明的 `secret://`。
-- 超时后杀整个进程组；stdout/stderr 边读边截断，超限即终止，错误码
-  `cli_output_limit`。
+  工作目录固定在沙箱目录。argv 的项数与单项长度设上限，拒绝 NUL 与换行；
+  flag 只由声明的 schema 生成，不支持透传。
+- 环境不继承父进程：只提供 `SYSTEMROOT`/`TEMP`/`TMP`（Windows）与
+  `--cli-path` 组成的 `PATH`，加 manifest 声明的 `secret://` 变量。manifest
+  不得声明 `PATH`、`LD_*`、`LD_PRELOAD`、`PYTHON*`、`NODE_OPTIONS`、
+  `COMSPEC`、`SYSTEMROOT`、`TEMP`、`TMP` 等安全敏感名。
+- 超时/取消：POSIX 用 `start_new_session=True` 加 `killpg`；Windows 必须用
+  Job Object 绑定整棵子进程树并终止整个 Job，仅 `proc.kill()` 不够。stdout/
+  stderr 边读边截断，超限即终止，错误码 `cli_output_limit`。
 - 退出码 0 视为成功；非 0 映射 `cli_failed` 并带退出码；超时 `cli_timeout`；
   二进制缺失 `cli_unavailable`。
-- 每次调用写 `tool.invoke` 审计：工具、参数摘要、耗时、退出码、输出哈希、
-  截断标志；不记录原始输出与密钥。
+- 每次调用写既有 `tool.call` 审计（不新增 action），带 `tool_kind="cli"`、
+  工具、参数摘要、耗时、退出码、输出哈希与截断标志；不记录原始输出与密钥。
 - 网络：`network_hosts` 是声明，不保证由平台强制；需要强隔离时由部署方的
   网络策略或沙箱负责。ADR 与手册必须写明这一限制。
 
@@ -115,13 +127,15 @@ CLI 工具只在 `serve-tool-gateway` 中执行，控制台与 `serve` 不启动
   `connectors` 风格的显式操作或网关的 `--cli-enable <id>`。
 - `serve-tool-gateway` 新增 `--cli-tools-dir DIR` 与 `--cli-enable ID`
   （可重复）；未列出的 CLI 工具不加载。
-- 安装只检查 `requires.binaries` 的命令存在与 OS；网关启用工具时执行一次
-  `--version` 检查版本范围，缺失/不符时拒绝并给 `cli_unavailable`；不自动安装、
-  不下载二进制。
+- 安装只检查 `requires.binaries` 的命令可在 `--cli-path` 解析且 OS 匹配，
+  不执行命令。网关启用工具时执行一次 `<command> --version`：与工具调用使用
+  同一沙箱、环境、5 秒超时与 64 KiB 输出上限，审计 `cli.version_check`；缺失/
+  不符时拒绝并给 `cli_unavailable`；不自动安装、不下载二进制。
 - 目录 CI 对 `cli` 资产运行静态认证：路径规则、子命令只读、参数 schema、
   环境变量只允许 `secret://`、禁止 shell 元字符与 `sudo`/安装器。认证**不执行**
   命令。
 - 风险等级不低于 L2；涉及生产环境写权限的 CLI 在 v1 直接拒绝。
+- `read_only: true` 是发布者声明，不是平台证明；平台只做静态白名单与审计。
 
 ### 5. 平台 CLI 客户端契约
 
@@ -135,6 +149,8 @@ CLI 工具只在 `serve-tool-gateway` 中执行，控制台与 `serve` 不启动
 ### 6. 明确不做
 
 - 任意 shell 脚本包、`entry_point` 代码包、二进制分发。
+- Windows 的 `.cmd`/`.bat`/`.ps1` shim（会被系统 shell 解释，无法保证
+  argv 不被二次解析）。
 - 交互式 TUI、远程 shell、`sudo`、包管理器/安装器命令。
 - 写操作 CLI 工具（后续 ADR 再评估）。
 - 由控制台或 `serve` 直接执行 CLI。
@@ -144,14 +160,26 @@ CLI 工具只在 `serve-tool-gateway` 中执行，控制台与 `serve` 不启动
 
 | 风险 | 控制 |
 | --- | --- |
-| 命令注入 | argv 列表、无 shell、固定命令与子命令、参数 schema |
-| 环境投毒 | 环境变量白名单、`secret://` 注入、不继承父进程环境 |
-| PATH 劫持 | 启动时解析并固定绝对路径，限定允许目录 |
-| 输出炸弹 | 流式截断、字节上限、超时杀进程组 |
+| 命令注入 | argv 列表、无 shell、Windows 仅 `.exe`、固定命令与子命令、参数 schema |
+| 环境投毒 | 不继承父进程、固定基础变量、`secret://` 注入、manifest 禁设敏感名 |
+| PATH 劫持 | 只用 `--cli-path` 解析并固定绝对路径，不读环境 `PATH` |
+| 输出炸弹 | 流式截断、字节上限、超时终止整棵进程树 |
 | 密钥泄露 | 不进 argv、不写审计正文、错误信息脱敏 |
-| 破坏性命令 | v1 只读子命令、`sudo`/安装器静态拒绝 |
-| 僵尸进程 | 进程组终止、超时回收 |
-| 二进制替换 | 部署方包管理与路径固定；平台不校验厂商二进制签名（记录为残余风险） |
+| 破坏性命令 | v1 只读子命令、`sudo`/安装器静态拒绝；`read_only` 只是发布者声明 |
+| 僵尸进程 | POSIX `killpg`；Windows Job Object 终止整个 Job |
+| 二进制替换 | 部署方包管理与路径固定；平台不校验厂商二进制签名 |
+
+### 残余风险（接受前必须知情）
+
+- **声明的只读不是证明**：发布者可以把破坏性命令标成 `read_only`；平台只能
+  做白名单、静态检查与审计。部署方应使用低权限账号与 OS 文件权限兜底。
+- **网络不强制**：`network_hosts` 只是声明；注入的 `secret://` 环境变量可被
+  被执行的二进制读取，若该二进制被替换或本身有恶意，并且出口未受部署方网络
+  策略限制，就可能外泄。CLI 工具应只拿低价值、可轮换的凭据。
+- **二进制来源未签名**：平台不校验厂商二进制签名；供应链责任在部署方的包管理。
+- **Windows 进程树**：Job Object 是强制要求；只杀直接子进程会留下孙进程。
+- **退出码与输出语义**：非 0 退出码与 JSON 输出由发布者声明，平台不做业务语义
+  校验。
 
 ## 后果
 
