@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -39,13 +40,29 @@ def _public_hex(key) -> str:
 
 
 def _load_source(directory: Path) -> tuple[dict, dict[str, bytes]]:
-    market = json.loads((directory / "market.json").read_text(encoding="utf-8"))
+    base = directory.resolve()
+    manifest_path = directory / "market.json"
+    if manifest_path.is_symlink() or not manifest_path.resolve().is_relative_to(base):
+        raise MarketError("market_unsafe", f"{directory.name}: market.json escapes the source")
+    try:
+        raw = manifest_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise MarketError(
+            "market_unavailable", f"{directory.name}: cannot read market.json"
+        ) from None
+    try:
+        market = json.loads(raw)
+    except ValueError:
+        raise MarketError(
+            "market_invalid", f"{directory.name}: market.json is not valid JSON"
+        ) from None
+    if not isinstance(market, dict):
+        raise MarketError("market_invalid", f"{directory.name}: market.json must be an object")
     assets = market.get("assets")
     if not isinstance(assets, list) or not assets:
         raise MarketError("market_invalid", f"{directory.name}: market.json has no assets")
     files: dict[str, bytes] = {}
     declared: list[dict] = []
-    base = directory.resolve()
     for asset in assets:
         path = asset.get("path")
         kind = asset.get("type")
@@ -114,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="replace an existing --out")
     args = parser.parse_args(argv)
 
+    staging: Path | None = None
     try:
         catalog_key = load_private_key(args.catalog_key)
         publisher_key = load_private_key(args.publisher_key)
@@ -124,12 +142,15 @@ def main(argv: list[str] | None = None) -> int:
         source = Path(args.source).resolve()
         if not source.is_dir():
             raise MarketError("market_invalid", "source must be a directory")
-        out = Path(args.out)
-        if out.exists():
-            if not args.force:
-                raise MarketError("market_invalid", "output exists; --force is required")
-            shutil.rmtree(out)
-        packages = out / "packages"
+        out = Path(args.out).resolve()
+        if out == source or source.is_relative_to(out) or out.is_relative_to(source):
+            raise MarketError("market_invalid", "output must be outside the source tree")
+        if out.exists() and not args.force:
+            raise MarketError("market_invalid", "output exists; --force is required")
+        staging = out.with_name(f"{out.name}.tmp-{os.getpid()}")
+        if staging.exists():
+            shutil.rmtree(staging)
+        packages = staging / "packages"
         packages.mkdir(parents=True, exist_ok=True)
         entries: list[dict] = []
         seen: set[tuple[str, str]] = set()
@@ -161,7 +182,11 @@ def main(argv: list[str] | None = None) -> int:
         index = index.model_copy(
             update={"signature": sign_digest(catalog_digest(index), catalog_key)}
         )
-        (out / "index.json").write_text(index.model_dump_json(), encoding="utf-8")
+        (staging / "index.json").write_text(index.model_dump_json(), encoding="utf-8")
+        if out.exists():
+            shutil.rmtree(out)
+        os.replace(staging, out)
+        staging = None
     except MarketError as exc:
         print(f"market build failed: {exc.code}: {exc}", file=sys.stderr)
         return 1
@@ -174,6 +199,9 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
+    finally:
+        if staging is not None:
+            shutil.rmtree(staging, ignore_errors=True)
     print(f"built {len(entries)} packages into {out}")
     return 0
 

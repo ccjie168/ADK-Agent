@@ -14,7 +14,7 @@ SLICE-376b 内置市场资产与签名构建 — 证据（ADR-0059）
 
 ## 绿态
 
-- `tests/test_market_build.py`：6 passed / 1 skipped（符号链接用例在 Windows 跳过）。
+- `tests/test_market_build.py`：9 passed / 2 skipped（符号链接用例在 Windows 跳过）。
 - `scripts/build_market.py`：重算资产摘要、签名包、生成 `index.json`；每个包落盘
   前调用 `verify_market_package_bytes`（含一致性认证）。
 - `market/sources`：12 个第一方资产（3 连接器、5 模板、2 策略、2 评估集），
@@ -25,7 +25,7 @@ SLICE-376b 内置市场资产与签名构建 — 证据（ADR-0059）
 
     --fast: [PASS] format / lint / types / layering / specs / test / secrets
             ALL PASS
-            test 步: 3127 passed, 115 skipped，覆盖率 81.49%
+            test 步: 3130 passed, 116 skipped，覆盖率 81.49%
 
     --full: [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
             ALL PASS
@@ -51,6 +51,13 @@ SLICE-376b 内置市场资产与签名构建 — 证据（ADR-0059）
 - 非阻断：`--out` 已存在时会在旧产物上增量写；已改为默认拒绝，`--force`
   先清空。
 - 补 `..` 路径、坏密钥、`--force` 与 POSIX 符号链接用例。
+
+第二轮增量验证又指出：`--out` 可与源重合，`--force` 会删掉源；`market.json`
+本身未做符号链接/包含检查；`--force` 在源校验前删除旧输出；非法 JSON 抛裸
+异常；契约缺 `--force`。已改为：输出与源必须互不包含，先写临时目录、全部成功
+后才替换；`market.json` 读取前做同样检查；JSON 解析映射 `market_invalid`；
+契约补 `--force` 与输出规则。另补 force 成功、输出在源内、符号链接 manifest、
+非法 JSON 用例。
 
 修复后 `--fast` 与 `--full` 均 ALL PASS，数字见上。
 

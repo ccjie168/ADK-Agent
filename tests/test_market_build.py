@@ -61,7 +61,11 @@ def _source(tmp_path: Path, spec: dict) -> Path:
 
 
 def _build(
-    source: Path, out: Path, catalog_key: Path, publisher_key: Path
+    source: Path,
+    out: Path,
+    catalog_key: Path,
+    publisher_key: Path,
+    *extra: str,
 ) -> subprocess.CompletedProcess:
     return subprocess.run(
         [
@@ -75,6 +79,7 @@ def _build(
             str(catalog_key),
             "--publisher-key",
             str(publisher_key),
+            *extra,
         ],
         cwd=ROOT,
         capture_output=True,
@@ -198,3 +203,64 @@ def test_market_build_script_rejects_a_symlinked_source_package(tmp_path):
 
     assert result.returncode == 1
     assert "market_unsafe" in result.stderr
+
+
+def test_market_build_script_replaces_output_with_force(tmp_path):
+    catalog_key, catalog_pem = _keypair(tmp_path, "catalog")
+    publisher_key, publisher_pem = _keypair(tmp_path, "publisher")
+    source = _source(tmp_path, OPENAPI)
+    out = tmp_path / "dist"
+    assert _build(source, out, catalog_pem, publisher_pem).returncode == 0
+
+    result = _build(source, out, catalog_pem, publisher_pem, "--force")
+
+    assert result.returncode == 0, result.stderr
+    catalog = verify_market_index(out, _trust(tmp_path, catalog_key, publisher_key))
+    assert len(catalog.index.entries) == 1
+
+
+def test_market_build_script_rejects_output_inside_source(tmp_path):
+    _, catalog_pem = _keypair(tmp_path, "catalog")
+    _, publisher_pem = _keypair(tmp_path, "publisher")
+    source = _source(tmp_path, OPENAPI)
+    out = source / "dist"
+
+    result = _build(source, out, catalog_pem, publisher_pem)
+
+    assert result.returncode == 1
+    assert "market_invalid" in result.stderr
+    assert (source / "sap/market.json").exists()
+
+
+def test_market_build_script_rejects_a_symlinked_manifest(tmp_path):
+    import os
+
+    if os.name != "posix":
+        import pytest
+
+        pytest.skip("symlink creation requires POSIX privileges")
+    _, catalog_pem = _keypair(tmp_path, "catalog")
+    _, publisher_pem = _keypair(tmp_path, "publisher")
+    source = _source(tmp_path, OPENAPI)
+    manifest = source / "sap/market.json"
+    outside = tmp_path / "outside.json"
+    manifest.replace(outside)
+    os.symlink(outside, manifest)
+
+    result = _build(source, tmp_path / "dist", catalog_pem, publisher_pem)
+
+    assert result.returncode == 1
+    assert "market_unsafe" in result.stderr
+
+
+def test_market_build_script_reports_invalid_json(tmp_path):
+    _, catalog_pem = _keypair(tmp_path, "catalog")
+    _, publisher_pem = _keypair(tmp_path, "publisher")
+    source = _source(tmp_path, OPENAPI)
+    (source / "sap/market.json").write_text("{", encoding="utf-8")
+
+    result = _build(source, tmp_path / "dist", catalog_pem, publisher_pem)
+
+    assert result.returncode == 1
+    assert "market_invalid" in result.stderr
+    assert "Traceback" not in result.stderr
