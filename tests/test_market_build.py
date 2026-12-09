@@ -291,3 +291,43 @@ def test_failed_force_build_keeps_the_previous_output(tmp_path):
     assert result.returncode == 1
     catalog = verify_market_index(out, _trust(tmp_path, catalog_key, publisher_key))
     assert len(catalog.index.entries) == 1
+
+
+def _load_builder():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "build_market_script", ROOT / "scripts/build_market.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_market_build_script_does_not_delete_a_decoy_staging_path(tmp_path, monkeypatch):
+    builder = _load_builder()
+    _, catalog_pem = _keypair(tmp_path, "catalog")
+    _, publisher_pem = _keypair(tmp_path, "publisher")
+    source = _source(tmp_path, OPENAPI)
+    out = tmp_path / "dist"
+    decoy = tmp_path / "dist.tmp-4242"
+    decoy.mkdir()
+    (decoy / "keep.txt").write_text("keep", encoding="utf-8")
+    monkeypatch.setattr(builder.os, "getpid", lambda: 4242)
+
+    result = builder.main(
+        [
+            "--source",
+            str(source),
+            "--out",
+            str(out),
+            "--catalog-key",
+            str(catalog_pem),
+            "--publisher-key",
+            str(publisher_pem),
+        ]
+    )
+
+    assert result == 0
+    assert (decoy / "keep.txt").exists()

@@ -194,7 +194,10 @@ def main(argv: list[str] | None = None) -> int:
                 os.replace(backup, out)
             raise
         if backup is not None:
-            shutil.rmtree(backup, ignore_errors=True)
+            if backup.is_dir():
+                shutil.rmtree(backup, ignore_errors=True)
+            else:
+                backup.unlink(missing_ok=True)
         staging = None
     except MarketError as exc:
         print(f"market build failed: {exc.code}: {exc}", file=sys.stderr)

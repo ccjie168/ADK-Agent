@@ -1415,7 +1415,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `scripts/build_market.py` 从源目录重算摘要、签名并生成 zip 与
         `index.json`，落盘前复用 `verify_market_package_bytes`；`market/sources`
         收录 3 个只读连接器、5 个场景模板、2 个策略包与 2 个评估集，仓库不保存
-        私钥或产物。13 个新测试；门禁 3132/116，覆盖率 81.49%，`--full` 9 步
+        私钥或产物。14 个新测试；门禁 3133/116，覆盖率 81.49%，`--full` 9 步
         ALL PASS；证据 `docs/evidence/SLICE-376b-market-assets.txt`。下一刀：
         377 控制台目录页。
 
