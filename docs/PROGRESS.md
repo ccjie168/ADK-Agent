@@ -1424,7 +1424,21 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `POST /api/market/install`（`connectors.manage`）按 id/version 从目录取包、
         重新校验并装进 `--connectors-dir`，默认停用并写 `market.install` 审计；
         Vue 新增“市场”页与导航。契约 `docs/contracts/console.md` 增加两接口与
-        状态映射。
+        状态映射；`docs/contracts/cli.md` 记录 console 的两个新参数。8 个新测试；
+        PR #485，合并 `b5282e6`；门禁 3141/116，覆盖率 81.45%，`--full` 9 步
+        ALL PASS；证据 `docs/evidence/SLICE-377-console-market.txt`。下一刀：
+        379 平台 CLI JSON 输出与退出码（ADR-0060）。
+      - SLICE-379 平台 CLI `--json` 与退出码（standard，ADR-0060）：
+        68 个叶子命令全部接受 `--json`；JSON 模式下成功只写一个 stdout 文档，
+        失败写 `{"error":{"code","detail"}}` 到 stderr，退出码固定 0/1/2；
+        用法错误由自定义 parser 输出 `cli_usage`。新增 JSON 输出的命令：
+        market verify/install/bundle/import-bundle、verify-audit、approvals
+        prune、publish、validate、backup、restore、new。契约
+        `docs/contracts/cli.md` 增加「机器可读输出与退出码」；8 个新测试；
+        验证代理第一轮 REJECT 后补齐 compose/lifecycle/sessions/releases/eval
+        的成功 JSON 与异常收束；门禁 3149/116，覆盖率 81.45%，`--full` 9 步
+        ALL PASS；证据 `docs/evidence/SLICE-379-cli-json.txt`。下一刀：380
+        `kind: cli` 模型与市场静态认证。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由

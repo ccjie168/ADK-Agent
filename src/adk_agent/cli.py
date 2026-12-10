@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -15,7 +16,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast, get_args
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast, get_args
 from urllib.parse import urlsplit
 
 from .core.policy import DataClass
@@ -515,7 +516,9 @@ def _load_tools(path: str) -> Any:
     return FunctionRegistry(specs)
 
 
-def _scaffold(name: str, template: str = "minimal", tenant: str = "local") -> None:
+def _scaffold(
+    name: str, template: str = "minimal", tenant: str = "local", *, json_mode: bool = False
+) -> None:
     if not _NAME.fullmatch(name):
         print(f"invalid agent name: {name!r}", file=sys.stderr)
         raise SystemExit(1)
@@ -538,11 +541,16 @@ def _scaffold(name: str, template: str = "minimal", tenant: str = "local") -> No
         raise SystemExit(1)
 
     target.mkdir(parents=True, exist_ok=True)
+    created: list[str] = []
     for relative, content in files.items():
         path = target / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
-        print(f"created {path}")
+        created.append(str(path))
+        if not json_mode:
+            print(f"created {path}")
+    if json_mode:
+        print(json.dumps({"created": created}))
 
 
 def _add_http_args(parser: argparse.ArgumentParser) -> None:
@@ -2219,7 +2227,19 @@ async def _release_publish(args: argparse.Namespace) -> None:
                 status="ok",
             )
         )
-        print(f"published {args.tenant}/{args.id}@{args.version} {stored.digest}")
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "tenant": args.tenant,
+                        "id": args.id,
+                        "version": args.version,
+                        "digest": stored.digest,
+                    }
+                )
+            )
+        else:
+            print(f"published {args.tenant}/{args.id}@{args.version} {stored.digest}")
     finally:
         closer = getattr(registry, "aclose", None)
         if closer is not None:
@@ -2344,7 +2364,19 @@ async def _release_verify(args: argparse.Namespace) -> None:
                 for code in codes:
                     print(code, file=sys.stderr)
                 raise SystemExit(1)
-            print(f"release verified {args.tenant}/{args.id}@{args.version}")
+            if args.json:
+                print(
+                    json.dumps(
+                        {
+                            "tenant": args.tenant,
+                            "id": args.id,
+                            "version": args.version,
+                            "verified": True,
+                        }
+                    )
+                )
+            else:
+                print(f"release verified {args.tenant}/{args.id}@{args.version}")
         except ReleaseCommandError as exc:
             await sink.emit(
                 release_audit_event(
@@ -2684,8 +2716,55 @@ def _run_releases(args: argparse.Namespace) -> None:
         raise SystemExit(1) from None
 
 
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="adk-agent")
+_JSON_MODE = False
+_JSON_ERROR_EMITTED = False
+_REAL_STDERR = sys.stderr
+_ERROR_CODE_RE = re.compile(r"\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+):")
+
+
+class _CliParser(argparse.ArgumentParser):
+    """Usage errors honour ``--json`` with the same envelope as runtime failures."""
+
+    def error(self, message: str) -> NoReturn:
+        if not _JSON_MODE:
+            super().error(message)
+        detail = f"{self.prog}: error: {message}"
+        _emit_json_error("cli_usage", detail)
+        raise SystemExit(2)
+
+
+def _emit_json_error(code: str, detail: str) -> None:
+    global _JSON_ERROR_EMITTED
+    print(
+        json.dumps({"error": {"code": code, "detail": detail}}, ensure_ascii=False),
+        file=_REAL_STDERR,
+    )
+    _JSON_ERROR_EMITTED = True
+
+
+def _error_code(detail: str, exit_code: int) -> str:
+    match = _ERROR_CODE_RE.search(detail)
+    if match:
+        return match.group(1)
+    if detail and re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)+", detail):
+        return detail
+    return "cli_usage" if exit_code == 2 else "cli_failed"
+
+
+def _add_json_flags(parsers: argparse._SubParsersAction) -> None:
+    for parser in parsers.choices.values():
+        nested = [
+            action for action in parser._actions if isinstance(action, argparse._SubParsersAction)
+        ]
+        if nested:
+            for action in nested:
+                _add_json_flags(action)
+        else:
+            parser.add_argument("--json", action="store_true", help="machine-readable output")
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = _CliParser(prog="adk-agent")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_serve = sub.add_parser("serve", help="serve an ADK agent over MCP")
@@ -4079,6 +4158,12 @@ def main(argv: list[str] | None = None) -> None:
         help="write the report JSON here (defaults to stdout)",
     )
 
+    _add_json_flags(sub)
+    return parser
+
+
+def _run_cli(argv: list[str] | None = None) -> None:
+    parser = _build_parser()
     args = parser.parse_args(argv)
 
     from .observability import configure_otel
@@ -5027,7 +5112,10 @@ def main(argv: list[str] | None = None) -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"invalid audit file: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
-        print(f"ok {count} records")
+        if args.json:
+            print(json.dumps({"records": count}))
+        else:
+            print(f"ok {count} records")
     elif args.cmd == "demo":
         from .demo import DemoError, run_demo
 
@@ -5373,7 +5461,16 @@ def main(argv: list[str] | None = None) -> None:
             except OSError as exc:
                 print(f"prune failed: {type(exc).__name__}", file=sys.stderr)
                 raise SystemExit(1) from None
-        if args.delete:
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "archived": result.archived,
+                        "deleted": result.deleted,
+                    }
+                )
+            )
+        elif args.delete:
             print(f"deleted {result.deleted} requests")
         else:
             print(f"archived {result.archived} requests")
@@ -5413,7 +5510,10 @@ def main(argv: list[str] | None = None) -> None:
         except DBAPIError as exc:
             print(f"session rls setup failed: {type(exc).__name__}", file=sys.stderr)
             raise SystemExit(1) from None
-        print("session rls enabled")
+        if args.json:
+            print(json.dumps({"session_rls": "enabled"}))
+        else:
+            print("session rls enabled")
     elif args.cmd == "rag":
         _run_rag(args)
     elif args.cmd == "backup":
@@ -5436,7 +5536,10 @@ def main(argv: list[str] | None = None) -> None:
         except (BackupError, OSError) as exc:
             print(f"backup failed: {type(exc).__name__}", file=sys.stderr)
             raise SystemExit(1) from None
-        print(f"wrote {args.out} sha256:{digest}")
+        if args.json:
+            print(json.dumps({"path": str(args.out), "digest": digest}))
+        else:
+            print(f"wrote {args.out} sha256:{digest}")
     elif args.cmd == "restore":
         from .backup import BackupError, restore_backup
 
@@ -5447,7 +5550,10 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit(1) from None
         dest = Path(args.dest)
         files = sum(1 for path in dest.rglob("*") if path.is_file())
-        print(f"restored {files} files to {args.dest}")
+        if args.json:
+            print(json.dumps({"files": files, "destination": args.dest}))
+        else:
+            print(f"restored {files} files to {args.dest}")
     elif args.cmd == "validate":
         from .core import manifest_digest
         from .registry import load_manifest
@@ -5457,9 +5563,20 @@ def main(argv: list[str] | None = None) -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"invalid manifest: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
-        print(
-            f"{manifest.tenant}/{manifest.id}@{manifest.version} sha256:{manifest_digest(manifest)}"
-        )
+        digest = manifest_digest(manifest)
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "tenant": manifest.tenant,
+                        "id": manifest.id,
+                        "version": manifest.version,
+                        "digest": digest,
+                    }
+                )
+            )
+        else:
+            print(f"{manifest.tenant}/{manifest.id}@{manifest.version} sha256:{digest}")
     elif args.cmd == "peers":
         from pydantic import ValidationError
 
@@ -5722,10 +5839,23 @@ def main(argv: list[str] | None = None) -> None:
             if verb == "verify":
                 verified = verify_market_package(args.path, market_trust)
                 package = verified.package
-                print(
-                    f"verified {package.kind} {package.id}@{package.version} "
-                    f"package_digest={verified.package_digest} key={package.key_id}"
-                )
+                if args.json:
+                    print(
+                        json.dumps(
+                            {
+                                "kind": package.kind,
+                                "id": package.id,
+                                "version": package.version,
+                                "package_digest": verified.package_digest,
+                                "key_id": package.key_id,
+                            }
+                        )
+                    )
+                else:
+                    print(
+                        f"verified {package.kind} {package.id}@{package.version} "
+                        f"package_digest={verified.package_digest} key={package.key_id}"
+                    )
             elif verb == "list":
                 catalog = verify_market_index(args.catalog, market_trust)
                 print(
@@ -5749,11 +5879,26 @@ def main(argv: list[str] | None = None) -> None:
                         allow_downgrade=args.allow_downgrade,
                     )
                 )
-                print(f"installed {entry.id}@{entry.version} -> {path}")
+                if args.json:
+                    print(
+                        json.dumps(
+                            {
+                                "id": entry.id,
+                                "version": entry.version,
+                                "target": args.target,
+                                "path": str(path),
+                            }
+                        )
+                    )
+                else:
+                    print(f"installed {entry.id}@{entry.version} -> {path}")
             elif verb == "bundle":
                 catalog = verify_market_index(args.catalog, market_trust)
                 path = write_market_bundle(catalog, market_trust, args.out)
-                print(f"bundled {path}")
+                if args.json:
+                    print(json.dumps({"path": str(path)}))
+                else:
+                    print(f"bundled {path}")
             elif verb == "import-bundle":
                 _, packages = read_market_bundle(args.path, market_trust)
                 expected_kind = TARGET_KINDS[args.target]
@@ -5773,7 +5918,10 @@ def main(argv: list[str] | None = None) -> None:
                             allow_downgrade=args.allow_downgrade,
                         )
                     )
-                print(f"imported {len(packages)} packages")
+                if args.json:
+                    print(json.dumps({"imported": len(packages)}))
+                else:
+                    print(f"imported {len(packages)} packages")
         except MarketError as exc:
             print(f"market {verb} failed: {exc.code}: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
@@ -6417,7 +6565,19 @@ def main(argv: list[str] | None = None) -> None:
         except (LifecycleTransitionError, RegistryError, LookupError, ValueError) as exc:
             print(f"lifecycle failed: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
-        print(f"{args.tenant}/{args.id}@{args.version} status={state.status}")
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "tenant": args.tenant,
+                        "id": args.id,
+                        "version": args.version,
+                        "status": state.status,
+                    }
+                )
+            )
+        else:
+            print(f"{args.tenant}/{args.id}@{args.version} status={state.status}")
     elif args.cmd == "releases":
         _run_releases(args)
     elif args.cmd == "tool-grants":
@@ -6570,12 +6730,27 @@ def main(argv: list[str] | None = None) -> None:
             print(f"compose failed: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
 
-        print(
-            f"composed {stored.manifest.tenant}/{stored.manifest.id}"
-            f"@{stored.manifest.version} sha256:{stored.digest}"
-        )
-        if stored.artifact is not None:
-            print(f"artifact {stored.artifact.digest}")
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "tenant": stored.manifest.tenant,
+                        "id": stored.manifest.id,
+                        "version": stored.manifest.version,
+                        "digest": stored.digest,
+                        "artifact_digest": (
+                            stored.artifact.digest if stored.artifact is not None else None
+                        ),
+                    }
+                )
+            )
+        else:
+            print(
+                f"composed {stored.manifest.tenant}/{stored.manifest.id}"
+                f"@{stored.manifest.version} sha256:{stored.digest}"
+            )
+            if stored.artifact is not None:
+                print(f"artifact {stored.artifact.digest}")
     elif args.cmd == "publish":
         from .core import AgentManifest, EvalReport, declared_execution_tier
         from .eval import enforce_eval_gate
@@ -6637,12 +6812,27 @@ def main(argv: list[str] | None = None) -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"publish failed: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
-        print(
-            f"published {stored.manifest.tenant}/{stored.manifest.id}@{stored.manifest.version} "
-            f"sha256:{stored.digest}"
-        )
-        if stored.artifact is not None:
-            print(f"artifact {stored.artifact.digest}")
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "tenant": stored.manifest.tenant,
+                        "id": stored.manifest.id,
+                        "version": stored.manifest.version,
+                        "digest": stored.digest,
+                        "artifact_digest": (
+                            stored.artifact.digest if stored.artifact is not None else None
+                        ),
+                    }
+                )
+            )
+        else:
+            print(
+                f"published {stored.manifest.tenant}/{stored.manifest.id}@"
+                f"{stored.manifest.version} sha256:{stored.digest}"
+            )
+            if stored.artifact is not None:
+                print(f"artifact {stored.artifact.digest}")
     elif args.cmd == "eval":
         from .adapters.adk import in_memory_session_service, make_runner
         from .core import EvalSuiteSpec, Invocation, InvocationResult, Principal
@@ -6676,11 +6866,47 @@ def main(argv: list[str] | None = None) -> None:
         payload = report.model_dump_json(indent=2) + "\n"
         if args.out:
             Path(args.out).write_text(payload, encoding="utf-8")
-            print(f"wrote {args.out}")
+            if args.json:
+                print(payload, end="")
+            else:
+                print(f"wrote {args.out}")
         else:
             print(payload, end="")
     elif args.cmd == "new":
-        _scaffold(args.name, args.template, args.tenant)
+        _scaffold(args.name, args.template, args.tenant, json_mode=args.json)
+
+
+def main(argv: list[str] | None = None) -> None:
+    global _JSON_MODE, _JSON_ERROR_EMITTED, _REAL_STDERR
+    raw = list(sys.argv[1:] if argv is None else argv)
+    _JSON_MODE = "--json" in raw
+    _JSON_ERROR_EMITTED = False
+    if not _JSON_MODE:
+        _run_cli(raw)
+        return
+    _REAL_STDERR = sys.stderr
+    buffer = io.StringIO()
+    exit_code = 0
+    fallback_detail = ""
+    sys.stderr = buffer
+    try:
+        _run_cli(raw)
+    except SystemExit as exc:
+        if isinstance(exc.code, int) and exc.code in (0, 1, 2):
+            exit_code = exc.code
+            raise
+        fallback_detail = str(exc.code) if exc.code is not None else ""
+        exit_code = 1
+        raise SystemExit(exit_code) from None
+    except Exception as exc:  # noqa: BLE001
+        fallback_detail = f"{type(exc).__name__}: {exc}"
+        exit_code = 1
+        raise SystemExit(exit_code) from None
+    finally:
+        sys.stderr = _REAL_STDERR
+        detail = buffer.getvalue().strip() or fallback_detail
+        if exit_code != 0 and not _JSON_ERROR_EMITTED:
+            _emit_json_error(_error_code(detail, exit_code), detail)
 
 
 if __name__ == "__main__":  # pragma: no cover
