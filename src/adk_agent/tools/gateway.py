@@ -8,7 +8,7 @@ import time
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from ..audit.hashing import hash_json, safe_hash_json
 from ..core import (
@@ -24,7 +24,7 @@ from ..core import (
 )
 from ..ratelimit import FixedWindowLimiter
 from ..sandbox import ToolSandbox
-from .registry import FunctionRegistry, ToolSpec
+from .registry import FunctionRegistry, ToolOutcome, ToolSpec
 
 logger = logging.getLogger(__name__)
 
@@ -227,9 +227,15 @@ class FunctionToolGateway:
                 error_code=getattr(exc, "error_code", type(exc).__name__),
                 started=started,
                 args_hash=args_hash,
+                tool_kind=getattr(exc, "tool_kind", None),
+                exit_code=getattr(exc, "exit_code", None),
+                truncated=getattr(exc, "truncated", None),
             )
             raise
 
+        metadata = output if isinstance(output, ToolOutcome) else None
+        if metadata is not None:
+            output = metadata.output
         response = ToolResponse(output=output, data_classes=list(spec.data_classes))
         if record is not None:
             if store is None or idempotency_key is None:  # unreachable, defensive
@@ -274,6 +280,9 @@ class FunctionToolGateway:
             started=started,
             args_hash=args_hash,
             output=output,
+            tool_kind=metadata.tool_kind if metadata is not None else None,
+            exit_code=metadata.exit_code if metadata is not None else None,
+            truncated=metadata.truncated if metadata is not None else None,
         )
         return response
 
@@ -301,6 +310,9 @@ class FunctionToolGateway:
         started: float,
         args_hash: str,
         output: Any = None,
+        tool_kind: str | None = None,
+        exit_code: int | None = None,
+        truncated: bool | None = None,
     ) -> None:
         if self.audit is None:
             return
@@ -320,6 +332,9 @@ class FunctionToolGateway:
             egress=spec.egress if spec is not None else "none",
             status=status,
             error_code=error_code,
+            tool_kind=cast(Any, tool_kind),
+            exit_code=exit_code,
+            truncated=truncated,
             timestamp=datetime.now(timezone.utc),
         )
         await self.audit.emit(event)

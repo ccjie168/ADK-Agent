@@ -53,6 +53,11 @@ class AuditEvent(BaseModel):
     secret_ref: str | None = Field(
         default=None, max_length=512, pattern=r"^secret://", exclude_if=_is_none
     )
+    tool_kind: Literal["function", "openapi", "mcp", "connector", "plugin", "cli"] | None = Field(
+        default=None, exclude_if=_is_none
+    )
+    exit_code: int | None = Field(default=None, ge=0, le=255, exclude_if=_is_none)
+    truncated: bool | None = Field(default=None, exclude_if=_is_none)
     timestamp: datetime
 
     @field_validator("timestamp")
