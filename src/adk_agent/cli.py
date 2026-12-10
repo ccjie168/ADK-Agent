@@ -4507,7 +4507,7 @@ def _run_cli(argv: list[str] | None = None) -> None:
 
         metrics = MetricsRegistry() if args.metrics else None
         if args.cli_enable and not args.cli_tools_dir:
-            print("--cli-enable requires --cli-tools-dir", file=sys.stderr)
+            print("cli tool load failed: cli_unavailable", file=sys.stderr)
             raise SystemExit(1)
         cli_specs: list[Any] = []
         if args.cli_tools_dir:

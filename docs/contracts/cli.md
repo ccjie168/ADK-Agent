@@ -432,11 +432,12 @@ Ed25519 发布者签名、路径与归档限制。信任键来自 `--market-keys
   未声明的键拒绝，`boolean` flag 为 true 时只放 flag 名、false 时省略。
   单个值 ≤256 字符且不含 NUL/换行，argv ≤64 项、单项 ≤512 字符。
 - 环境不继承父进程。Windows 只保留 `SYSTEMROOT`/`TEMP`/`TMP`；所有平台设
-  `PATH=--cli-path`，再加 manifest 的 `secret://` 变量（从 `ADK_SECRET_*` 或
-  已配置的凭据源解析）。密钥不进 argv、错误与审计。
+  `PATH=--cli-path`，再加 manifest 的 `secret://` 变量（v1 只从
+  `ADK_SECRET_*` 环境变量解析）。密钥不进 argv、错误与审计。
 - 超时 `timeout_seconds`（1–120 秒），终止整棵进程树：POSIX `killpg`，
   Windows Job Object。stdout 上限 `max_output_bytes`，stderr 上限 64 KiB；
-  边读边截断，超限终止并返回 `cli_output_limit`。
+  边读边截断，超限终止并返回 `cli_output_limit`。Windows 上 Job Object 分配
+  失败时终止已启动的子进程并以 `cli_unavailable` 拒绝，不留孤儿进程。
 - 错误码：`cli_not_allowed`（未声明/缺参/值不符）、`cli_timeout`、
   `cli_output_limit`、`cli_failed`（非 0 退出，带退出码）、
   `cli_output_invalid`（`output=json` 但 stdout 不是 JSON）、

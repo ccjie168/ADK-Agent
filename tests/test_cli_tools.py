@@ -95,7 +95,7 @@ def _load(root: Path, command: str, enabled: list[str], **kwargs):
         load_cli_tools(
             root,
             enabled=enabled,
-            cli_path=str(root),
+            cli_path=str(root.parent),
             version_check=kwargs.pop("version_check", False),
             **kwargs,
         )
@@ -182,7 +182,7 @@ def test_cli_invoke_rejects_unsafe_argv(tmp_path):
     executor = CliExecutor(package, cli_path=str(tmp_path), version_check=False)
     sub = package.spec.subcommands[0]
 
-    for value in ("a\nb", "a\x00b", "x" * 300):
+    for value in ("a\nb", "a\x00b", "x" * 300, "-rf"):
         with pytest.raises(CliToolError) as raised:
             asyncio.run(executor.invoke(sub, {"name": value}))
         assert raised.value.error_code == "cli_not_allowed"
@@ -195,7 +195,9 @@ def test_cli_invoke_uses_a_fixed_environment(tmp_path, monkeypatch):
 
     outcome = asyncio.run(executor.invoke(executor.spec.subcommands[0], {}))
 
-    assert outcome.output == {"PATH": str(tmp_path), "TOKEN": "s3cr3t"}
+    assert outcome.output["PATH"] == str(tmp_path)
+    assert outcome.output["TOKEN"] == "s3cr3t"
+    assert "PARENT_ONLY" not in outcome.output
 
 
 def test_cli_invoke_enforces_timeout_and_output_cap(tmp_path):
@@ -250,7 +252,7 @@ def test_cli_invoke_audits_tool_kind_and_exit_code(tmp_path):
     assert event.action == "tool.call"
     assert event.tool_kind == "cli"
     assert event.exit_code == 0
-    assert event.truncated is None
+    assert event.truncated is False
 
 
 def _load_specs(executor):
@@ -282,12 +284,16 @@ def test_cli_enable_runs_the_version_check(tmp_path, monkeypatch):
     assert event.action == "cli.version_check"
     assert event.status == "ok"
 
-    monkeypatch.setenv("FAKE_VERSION_EXIT", "7")
+    failing = tmp_path / "badcli"
+    failing.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(7)\n", encoding="utf-8")
+    failing.chmod(failing.stat().st_mode | stat.S_IXUSR)
+    bad_root = tmp_path / "bad-tools"
+    _write_tool(bad_root, _installed("cli.acme.bad", _spec(str(failing), ["run"])))
     with pytest.raises(CliToolError) as raised:
         _load(
-            root,
-            str(script),
-            ["cli.acme.one"],
+            bad_root,
+            str(failing),
+            ["cli.acme.bad"],
             version_check=True,
             audit=ListAuditSink(),
         )

@@ -77,7 +77,7 @@ def _resolve_command(command: str, cli_path: str) -> Path:
         if not candidate.is_file():
             raise CliToolError("cli_unavailable", "command is not a file")
         _check_executable(candidate)
-        return candidate
+        return candidate.resolve()
     directories = [part for part in cli_path.split(os.pathsep) if part]
     if not directories:
         raise CliToolError("cli_unavailable", "--cli-path is required for bare commands")
@@ -85,7 +85,7 @@ def _resolve_command(command: str, cli_path: str) -> Path:
         candidate = Path(directory) / command
         if candidate.is_file():
             _check_executable(candidate)
-            return candidate
+            return candidate.resolve()
     raise CliToolError("cli_unavailable", "command is not in --cli-path")
 
 
@@ -98,7 +98,7 @@ def _check_executable(path: Path) -> None:
         raise CliToolError("cli_unavailable", "command is not executable")
 
 
-def _value_text(spec: CliValueSpec, value: Any) -> str:
+def _value_text(spec: CliValueSpec, value: Any, *, positional: bool = False) -> str:
     if isinstance(value, bool):
         if spec.type not in (None, "boolean"):
             raise CliToolError("cli_not_allowed", "boolean value in a non-boolean slot")
@@ -115,9 +115,19 @@ def _value_text(spec: CliValueSpec, value: Any) -> str:
         raise CliToolError("cli_not_allowed", "argument values must be scalar")
     if len(text) > _MAX_VALUE_CHARS:
         raise CliToolError("cli_not_allowed", "argument value is too long")
-    if "\x00" in text or "\n" in text or "\r" in text:
+    if any(
+        ord(char) < 0x20
+        or ord(char) == 0x7F
+        or 0xD800 <= ord(char) <= 0xDFFF
+        or ord(char) in (0x2028, 0x2029)
+        for char in text
+    ):
         raise CliToolError("cli_not_allowed", "argument value contains a control character")
-    if spec.enum is not None and value not in spec.enum:
+    if positional and text.startswith("-"):
+        raise CliToolError("cli_not_allowed", "positional values must not look like flags")
+    if spec.enum is not None and not any(
+        type(item) is type(value) and item == value for item in spec.enum
+    ):
         raise CliToolError("cli_not_allowed", "argument value is not in the enum")
     if spec.pattern is not None and re.fullmatch(spec.pattern, text) is None:
         raise CliToolError("cli_not_allowed", "argument value does not match the pattern")
@@ -134,7 +144,7 @@ def _argv_for(spec: CliToolSpec, subcommand: CliSubcommand, args: dict[str, Any]
         raise CliToolError("cli_not_allowed", "missing declared arguments")
     argv = [subcommand.name]
     for name, value_spec in subcommand.args.items():
-        argv.append(_value_text(value_spec, args[name]))
+        argv.append(_value_text(value_spec, args[name], positional=True))
     for flag in subcommand.flags:
         if flag.name not in args:
             continue
@@ -182,7 +192,7 @@ async def _read_limited(stream: Any, cap: int, on_limit: Any) -> tuple[bytes, bo
 def _terminate(process: Any, job: Any) -> None:
     if _WINDOWS:
         if job is not None:
-            _terminate_job(job)
+            _kill_job(job)
         with contextlib.suppress(Exception):
             process.kill()
         return
@@ -198,7 +208,7 @@ def _kernel32() -> Any:
     import ctypes
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
     kernel32.CreateJobObjectW.restype = wintypes.HANDLE
     kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
     kernel32.SetInformationJobObject.restype = wintypes.BOOL
@@ -277,7 +287,15 @@ def _assign_job(pid: int) -> Any:
     return job
 
 
-def _terminate_job(job: Any) -> None:
+def _kill_job(job: Any) -> None:
+    if not _WINDOWS:
+        return
+    kernel32 = _kernel32()
+    with contextlib.suppress(Exception):
+        kernel32.TerminateJobObject(job, 1)
+
+
+def _close_job(job: Any) -> None:
     if not _WINDOWS:
         return
     kernel32 = _kernel32()
@@ -297,16 +315,25 @@ async def _run(
     process = None
     job = None
     try:
-        process = await asyncio.create_subprocess_exec(
-            *argv,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=env,
-            cwd=workdir,
-            start_new_session=not _WINDOWS,
-        )
-        job = _assign_job(process.pid)
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *argv,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=env,
+                cwd=workdir,
+                start_new_session=not _WINDOWS,
+            )
+        except OSError:
+            raise CliToolError("cli_unavailable", "command could not be started") from None
+        try:
+            job = _assign_job(process.pid)
+        except CliToolError:
+            _terminate(process, None)
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(process.wait(), 5)
+            raise
 
         async def limit() -> None:
             _terminate(process, job)
@@ -315,7 +342,7 @@ async def _run(
         stderr_task = asyncio.create_task(_read_limited(process.stderr, _STDERR_CAP, limit))
         try:
             await asyncio.wait_for(process.wait(), timeout)
-        except TimeoutError:
+        except asyncio.TimeoutError:
             _terminate(process, job)
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(process.wait(), 5)
@@ -327,7 +354,7 @@ async def _run(
             (stdout, stdout_truncated), (stderr, stderr_truncated) = await asyncio.wait_for(
                 asyncio.gather(stdout_task, stderr_task), 5
             )
-        except TimeoutError:
+        except asyncio.TimeoutError:
             _terminate(process, job)
             stdout_task.cancel()
             stderr_task.cancel()
@@ -342,8 +369,12 @@ async def _run(
             code = 255
         return _RunResult(code, stdout, stderr, False)
     finally:
+        if process is not None and process.returncode is None:
+            _terminate(process, job)
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(process.wait(), 5)
         if job is not None:
-            _terminate_job(job)
+            _close_job(job)
         shutil.rmtree(workdir, ignore_errors=True)
 
 
@@ -368,13 +399,22 @@ class CliExecutor:
         else:
             self._version_checked = True
 
+    async def _env(self) -> dict[str, str]:
+        env = _base_env(self.cli_path)
+        for name, reference in self.spec.env.items():
+            try:
+                env[name] = await self.secrets.resolve(reference)
+            except Exception:
+                raise CliToolError("cli_unavailable", "secret is unavailable") from None
+        return env
+
     async def enable(self) -> None:
         if self._version_checked:
             return
         try:
             result = await _run(
                 [str(self.command), "--version"],
-                env=_base_env(self.cli_path),
+                env=await self._env(),
                 timeout=_VERSION_TIMEOUT,
                 max_output=_STDERR_CAP,
             )
@@ -417,12 +457,7 @@ class CliExecutor:
 
     async def invoke(self, subcommand: CliSubcommand, args: dict[str, Any]) -> ToolOutcome:
         argv = [str(self.command), *_argv_for(self.spec, subcommand, args)]
-        env = _base_env(self.cli_path)
-        for name, reference in self.spec.env.items():
-            try:
-                env[name] = await self.secrets.resolve(reference)
-            except Exception:
-                raise CliToolError("cli_unavailable", "secret is unavailable") from None
+        env = await self._env()
         result = await _run(
             argv,
             env=env,
@@ -465,14 +500,14 @@ async def load_cli_tools(
         raise CliToolError("cli_unavailable", "--cli-tools-dir is not a directory")
     wanted = set(enabled)
     installed: dict[str, InstalledCliTool] = {}
-    for path in sorted(root.glob("*.json")):
+    for package_id in sorted(wanted):
+        path = root / f"{package_id}.json"
+        if not path.is_file():
+            raise CliToolError("cli_unavailable", "enabled cli package is not installed")
         package = _load_file(path)
-        if path.stem != package.id:
+        if package.id != package_id:
             raise CliToolError("cli_unavailable", f"{path.name} does not match its id")
-        installed[package.id] = package
-    missing = wanted - set(installed)
-    if missing:
-        raise CliToolError("cli_unavailable", "enabled cli package is not installed")
+        installed[package_id] = package
     specs: list[ToolSpec] = []
     for package_id in sorted(wanted):
         executor = CliExecutor(
