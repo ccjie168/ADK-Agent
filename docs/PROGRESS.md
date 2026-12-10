@@ -1446,10 +1446,11 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `cli`。静态认证拒绝 shell 元字符与 `~`、解释器/安装器命令、Windows
         `.cmd/.bat/.ps1/.com`、非只读/非法子命令、无约束值规格、敏感环境名与非
         `secret://` 值、L1 风险与多资产/缺资产。`market.schema.json` 与
-        `market_index.schema.json` 枚举同步；不执行命令。8 个新测试；门禁
-        3157/116，覆盖率 81.55%，`--full` 9 步 ALL PASS；证据
-        `docs/evidence/SLICE-380-market-cli.txt`。下一刀：381 工具网关 CLI
-        执行器。
+        `market_index.schema.json` 枚举同步；不执行命令。验证代理第一轮
+        REJECT 后补齐解释器族前缀、Windows 尾随点/空格、ADS 与 `secret://`
+        换行绕过；8 个新测试；门禁 3157/116，覆盖率 81.56%，`--full` 9 步
+        ALL PASS；证据 `docs/evidence/SLICE-380-market-cli.txt`。下一刀：381
+        工具网关 CLI 执行器。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由

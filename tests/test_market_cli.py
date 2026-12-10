@@ -160,6 +160,43 @@ def test_cli_conformance_rejects_shells_and_shims(tmp_path):
     )
     _rejects(tmp_path / "shim", _changed(lambda doc: doc.update(command="C:\\bin\\tool.cmd")))
     _rejects(tmp_path / "ps1", _changed(lambda doc: doc.update(command="C:\\bin\\tool.ps1")))
+    for index, command in enumerate(
+        (
+            "python3.11",
+            "pip3.11",
+            "perl5.36",
+            "ruby3.2",
+            "node18",
+            "php8.2",
+            "bash.sh",
+            "sudo.sh",
+            "env",
+            "xargs",
+        )
+    ):
+        _rejects(
+            tmp_path / f"alias{index}",
+            _changed(lambda doc, command=command: doc.update(command=command)),
+        )
+    for index, command in enumerate(
+        (
+            "C:\\bin\\python.exe.",
+            "C:\\bin\\python.exe ",
+            "C:\\bin\\tool.cmd.",
+            "C:\\bin\\tool.CMD ",
+            "C:\\bin\\tool.ps1 ",
+            "C:\\bin\\tool.bat.",
+            "C:\\bin\\tool.com.",
+        )
+    ):
+        _rejects(
+            tmp_path / f"trailing{index}",
+            _changed(lambda doc, command=command: doc.update(command=command)),
+        )
+    _rejects(
+        tmp_path / "ads",
+        _changed(lambda doc: doc.update(command="C:\\bin\\kubectl.exe:evil")),
+    )
 
 
 def test_cli_conformance_requires_read_only_subcommands(tmp_path):
@@ -218,6 +255,10 @@ def test_cli_conformance_rejects_unsafe_environment(tmp_path):
     _rejects(
         tmp_path / "lower",
         _changed(lambda doc: doc.update(env={"kube_token": "secret://local/x"})),
+    )
+    _rejects(
+        tmp_path / "newline",
+        _changed(lambda doc: doc.update(env={"KUBE_TOKEN": "secret://local/x\n"})),
     )
 
 

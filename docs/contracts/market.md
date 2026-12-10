@@ -158,10 +158,13 @@ python scripts/build_market.py --source DIR --out DIR \
 规则：
 
 - `command` 是裸命令名或绝对路径（POSIX `/...` 或 Windows `X:\...` 或
-  `X:/...`）。不得包含 shell 元字符、换行、NUL、`~`；绝对路径可含空格。
-  拒绝 shell/解释器/安装器（`sh`、`bash`、`powershell`、`cmd`、`python*`、
-  `node`、`sudo`、`curl`、`wget`、`apt`、`pip`、`npm` 等）和 Windows shim
-  后缀 `.cmd`/`.bat`/`.ps1`/`.com`（大小写不敏感）。
+  `X:/...`）。不得包含 shell 元字符、换行、NUL、`~`；绝对路径可含空格，但
+  不能以点或空格结尾。Windows 路径在盘符后不得再出现 `:`（拒绝 ADS）。
+  拒绝 shell/解释器/安装器（`sh`、`bash`、`powershell`、`cmd`、`sudo`、
+  `curl`、`wget`、`apt`、`npm`、`env`、`xargs` 等，以及 `python*`、`pip*`、
+  `perl*`、`ruby*`、`node*`、`php*` 族，按 basename 第一个点前的前缀判断）
+  和 Windows shim 后缀 `.cmd`/`.bat`/`.ps1`/`.com`（大小写不敏感）。比较前
+  去掉 Windows 会忽略的尾随点/空格和 `.exe` 后缀。
 - `requires.binaries`：1–32 项，名称唯一且为裸命令名；`version` 可选，只允许
   semver 范围字符，最多 100 字符。平台不分发二进制。
 - `requires.os`：`linux`/`darwin`/`windows` 的非空子集，唯一。

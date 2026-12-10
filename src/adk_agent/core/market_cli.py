@@ -17,7 +17,7 @@ _FLAG_NAME = re.compile(r"^--[a-z][a-z0-9-]{0,62}$")
 _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 _BINARY_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _VERSION_RANGE = re.compile(r"^[0-9A-Za-z.*+<>=!~ ,-]{1,100}$")
-_SECRET_REF = re.compile(r"^secret://\S{1,200}$")
+_SECRET_REF = re.compile(r"^secret://[^\s\x00-\x1f\x7f]{1,200}\Z")
 
 _DENIED_COMMANDS = frozenset(
     {
@@ -56,6 +56,8 @@ _DENIED_COMMANDS = frozenset(
         "scoop",
         "pip",
         "pip3",
+        "env",
+        "xargs",
         "npm",
         "npx",
         "yarn",
@@ -65,6 +67,7 @@ _DENIED_COMMANDS = frozenset(
         "go",
     }
 )
+_DENIED_FAMILIES = ("python", "pip", "perl", "ruby", "node", "php")
 _DENIED_SUFFIXES = (".cmd", ".bat", ".ps1", ".com")
 _FORBIDDEN_ENV = frozenset(
     {
@@ -92,6 +95,14 @@ def _basename(command: str) -> str:
     return re.split(r"[\\/]", command)[-1]
 
 
+def _normalized_name(command: str) -> tuple[str, str]:
+    """Return the basename and its first-dot stem after Win32 normalisation."""
+    name = _basename(command).lower().rstrip(" .")
+    if name.endswith(".exe"):
+        name = name[:-4].rstrip(" .")
+    return name, name.split(".", 1)[0]
+
+
 def _check_command(value: str) -> str:
     if not value:
         raise ValueError("command is empty")
@@ -99,16 +110,20 @@ def _check_command(value: str) -> str:
         raise ValueError("command contains a shell metacharacter")
     if value.startswith("~") or "~" in value:
         raise ValueError("command must not use a home-directory shortcut")
+    if value != value.rstrip(" ."):
+        raise ValueError("command must not end with a dot or space")
     if not (
         _BARE_COMMAND.match(value) or _POSIX_ABSOLUTE.match(value) or _WINDOWS_ABSOLUTE.match(value)
     ):
         raise ValueError("command must be a bare name or an absolute path")
-    name = _basename(value).lower()
-    if name.endswith(".exe"):
-        name = name[:-4]
-    if name in _DENIED_COMMANDS:
+    if _WINDOWS_ABSOLUTE.match(value) and ":" in value[2:]:
+        raise ValueError("command must not contain an alternate data stream")
+    name, stem = _normalized_name(value)
+    if name in _DENIED_COMMANDS or stem in _DENIED_COMMANDS:
         raise ValueError("command is a shell, interpreter or installer")
-    if _basename(value).lower().endswith(_DENIED_SUFFIXES):
+    if any(stem.startswith(family) for family in _DENIED_FAMILIES):
+        raise ValueError("command is a shell, interpreter or installer")
+    if name.endswith(_DENIED_SUFFIXES):
         raise ValueError("command must not be a Windows shell shim")
     return value
 

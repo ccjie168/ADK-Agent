@@ -26,10 +26,19 @@ SLICE-380 kind=cli 模型与市场静态认证（ADR-0060）验证记录
   与 enum 排序用例通过。`cli.json` 不单独导出 schema，字段以 `market.md` 与
   `CliToolSpec` 为准。
 
+验证代理第一轮 REJECT
+- 绕过：`python3.11`/`pip3.11` 等版本化解释器、`bash.sh`、`env`/`xargs`，
+  以及 Windows 尾随点/空格（`python.exe.`、`tool.cmd `）可通过认证。
+- 修复：basename 先去掉尾随点/空格与 `.exe`；拒绝尾随点/空格整串、盘符后的
+  `:`（ADS）；denylist 同时比较 basename 与第一个点前的 stem，并按
+  `python*`/`pip*`/`perl*`/`ruby*`/`node*`/`php*` 族前缀拒绝；`secret://`
+  改用 `\Z` 并拒绝控制字符。
+- 新增断言在旧提交 `d5ada5d` 上 2 failed，本提交转绿。
+
 门禁
 - `python scripts/check.py --full` -> 9 步 ALL PASS
   (format / lint / types / layering / specs / test / sast / deps / secrets)。
-- 测试：3157 passed, 116 skipped；覆盖率 81.55%（阈值 80%）。
+- 测试：3157 passed, 116 skipped；覆盖率 81.56%（阈值 80%）。
 
 证据路径
 - 本文件
