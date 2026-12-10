@@ -81,6 +81,14 @@ from .market import (
     platform_supports,
     safe_market_path,
 )
+from .market_cli import (
+    CliBinary,
+    CliFlag,
+    CliRequires,
+    CliSubcommand,
+    CliToolSpec,
+    CliValueSpec,
+)
 from .model import (
     EmbeddingRequest,
     EmbeddingResponse,
@@ -300,6 +308,12 @@ __all__ = [
     "MarketPackage",
     "MarketPermissions",
     "MarketPlatform",
+    "CliBinary",
+    "CliFlag",
+    "CliRequires",
+    "CliSubcommand",
+    "CliToolSpec",
+    "CliValueSpec",
     "catalog_digest",
     "catalog_payload",
     "package_tree_digest",

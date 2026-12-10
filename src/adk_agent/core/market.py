@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from .release import canonical_digest
 
 MARKET_SCHEMA_VERSION = 1
-MARKET_KINDS = ("connector", "template", "policy", "eval")
+MARKET_KINDS = ("connector", "template", "policy", "eval", "cli")
 MAX_MEMBERS = 256
 MAX_MEMBER_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_BYTES = 64 * 1024 * 1024
@@ -123,7 +123,7 @@ class MarketAsset(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     path: str
-    type: Literal["openapi", "mcp", "template", "policy", "eval"]
+    type: Literal["openapi", "mcp", "template", "policy", "eval", "cli"]
     digest: str
 
     @field_validator("path")
@@ -147,7 +147,7 @@ class MarketPackage(BaseModel):
 
     schema_version: Literal[1]
     id: str
-    kind: Literal["connector", "template", "policy", "eval"]
+    kind: Literal["connector", "template", "policy", "eval", "cli"]
     version: str
     owner: str = Field(min_length=1, max_length=200)
     description: str = Field(min_length=1, max_length=200)
@@ -225,7 +225,7 @@ class MarketIndexEntry(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
-    kind: Literal["connector", "template", "policy", "eval"]
+    kind: Literal["connector", "template", "policy", "eval", "cli"]
     version: str
     owner: str = Field(min_length=1, max_length=200)
     summary: str = Field(min_length=1, max_length=200)

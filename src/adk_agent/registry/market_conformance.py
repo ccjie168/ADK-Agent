@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from ..core.eval import EvalSuiteSpec
 from ..core.market import MarketError
+from ..core.market_cli import CliToolSpec
 from ..core.rbac import AccessPolicy
 
 if TYPE_CHECKING:
@@ -30,16 +31,23 @@ _REQUIRED_ASSET = {
     "template": "template",
     "policy": "policy",
     "eval": "eval",
+    "cli": "cli",
 }
 
 
 def validate_market_conformance(loaded: LoadedMarketPackage) -> None:
     package = loaded.package
     _scan_secrets(loaded.files)
+    if package.kind == "cli" and package.risk_level == "L1":
+        raise MarketError("market_invalid", "cli packages need risk level L2 or higher")
     required = _REQUIRED_ASSET[package.kind]
     relevant = [asset for asset in package.assets if asset.type == required]
     if not relevant:
         raise MarketError("market_invalid", f"{package.kind} packages need an {required!r} asset")
+    if package.kind == "cli" and (
+        len(relevant) != 1 or {asset.type for asset in package.assets} != {"cli"}
+    ):
+        raise MarketError("market_invalid", "cli packages need exactly one cli asset")
     asset_paths = {asset.path for asset in package.assets}
     for asset in relevant:
         data = loaded.files[asset.path]
@@ -49,6 +57,8 @@ def validate_market_conformance(loaded: LoadedMarketPackage) -> None:
             _template(asset.path, data, asset_paths)
         elif package.kind == "policy":
             _policy(asset.path, data)
+        elif package.kind == "cli":
+            _cli(asset.path, data)
         else:
             _eval(asset.path, data)
 
@@ -175,6 +185,19 @@ def _eval(path: str, data: bytes) -> None:
         EvalSuiteSpec.model_validate_json(data)
     except ValidationError:
         raise MarketError("market_invalid", f"asset {path!r} is not an EvalSuiteSpec") from None
+
+
+def _cli(path: str, data: bytes) -> None:
+    document = _load_json(path, data)
+    try:
+        CliToolSpec.model_validate(document)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        location = ".".join(str(part) for part in first.get("loc", ())) or "cli"
+        message = str(first.get("msg", "invalid cli asset"))
+        raise MarketError(
+            "market_invalid", f"asset {path!r} is not a valid cli tool: {location}: {message}"
+        ) from None
 
 
 __all__ = ["validate_market_conformance"]
