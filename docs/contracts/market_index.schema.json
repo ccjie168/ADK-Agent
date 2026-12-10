@@ -38,6 +38,7 @@
         },
         "kind": {
           "enum": [
+            "cli",
             "connector",
             "eval",
             "policy",

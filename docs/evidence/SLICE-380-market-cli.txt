@@ -1,0 +1,46 @@
+SLICE-380 kind=cli 模型与市场静态认证（ADR-0060）验证记录
+日期: 2026-12-11
+
+红态
+- 只把 `src/adk_agent/core/market.py` 与
+  `src/adk_agent/registry/market_conformance.py` 换回基线（master b6d5b66），
+  保留新测试与模型模块，运行 `python -m pytest tests/test_market_cli.py -q`
+  -> 8 failed。基线把 `kind=cli` 在模型层直接拒绝，错误文本不含 `cli` 规则，
+  所有用例都未走到本切片的认证逻辑。
+
+绿态
+- `python -m pytest tests/test_market_cli.py tests/core/test_contracts.py -q`
+  -> 24 passed。
+- 覆盖：
+  - `kind=cli` + 单个 `cli` 资产通过 `market verify`，`CliToolSpec` 可往返；
+  - 裸命令、POSIX 绝对路径、Windows `C:\...\kubectl.exe` 接受；
+  - `;`、`|`、`~`、相对路径拒绝；`bash`/`python3`/`sudo`、`cmd.exe`、
+    `.cmd`、`.ps1` 拒绝；
+  - 子命令重复、`read_only=false`、空列表、非法名称拒绝；
+  - 值规格三者全空、enum/type 不一致、flag 重复/非法名称拒绝；
+  - `PATH`、`LD_PRELOAD`、`PYTHONPATH`、`NODE_OPTIONS`、`COMSPEC`、`TEMP`
+    与非 `secret://` 值、非法键名拒绝；
+  - L1、附带额外资产、缺少 cli 资产拒绝。
+- 契约 schema 同步：`market.schema.json` 的 kind/asset type 与
+  `market_index.schema.json` 的 kind 枚举加入 `cli`，`test_contracts_in_sync`
+  与 enum 排序用例通过。`cli.json` 不单独导出 schema，字段以 `market.md` 与
+  `CliToolSpec` 为准。
+
+验证代理第一轮 REJECT
+- 绕过：`python3.11`/`pip3.11` 等版本化解释器、`bash.sh`、`env`/`xargs`，
+  以及 Windows 尾随点/空格（`python.exe.`、`tool.cmd `）可通过认证。
+- 修复：basename 先去掉尾随点/空格与 `.exe`；拒绝尾随点/空格整串、盘符后的
+  `:`（ADS）；denylist 同时比较 basename 与第一个点前的 stem，并按
+  `python*`/`pip*`/`perl*`/`ruby*`/`node*`/`php*` 族前缀拒绝；`secret://`
+  改用 `\Z` 并拒绝控制字符。
+- 新增断言在旧提交 `d5ada5d` 上 2 failed，本提交转绿。
+
+门禁
+- `python scripts/check.py --full` -> 9 步 ALL PASS
+  (format / lint / types / layering / specs / test / sast / deps / secrets)。
+- 测试：3157 passed, 116 skipped；覆盖率 81.56%（阈值 80%）。
+
+证据路径
+- 本文件
+- 测试：tests/test_market_cli.py
+- 契约：docs/contracts/market.md「CLI 工具资产（ADR-0060）」

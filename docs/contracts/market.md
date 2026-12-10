@@ -33,8 +33,9 @@
 
 - `schema_version` 固定为 `1`。
 - `id`：`^[a-z0-9][a-z0-9._-]*$`，至少三段，第一段等于 `kind`，全局唯一。
-- `kind`：`connector`、`template`、`policy`、`eval`。`plugin` 及未知值拒绝
-  （`market_invalid`）。
+- `kind`：`connector`、`template`、`policy`、`eval`、`cli`。`plugin` 及未知值
+  拒绝（`market_invalid`）。`cli` 是 ADR-0060 的声明式只读命令模板，资产类型
+  固定为 `cli`。
 - `version`：semver，`^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$`。
 - `owner`/`description`：1–200 字符；`license`：1–100 字符。
 - `platform`：`min`/`max` 为 semver，闭区间；当前平台版本为 `adk_agent.__version__`。
@@ -127,6 +128,65 @@ python scripts/build_market.py --source DIR --out DIR \
 - `market.json` 与资产路径都必须留在源目录内；符号链接拒绝。
 - 仓库不保存私钥或构建产物；密钥由调用方临时提供。
 
+## CLI 工具资产（ADR-0060）
+
+`kind: cli` 的包恰好有一个 `type: cli` 资产，文件名通常为 `cli.json`：
+
+```json
+{
+  "schema_version": 1,
+  "command": "kubectl",
+  "requires": {
+    "binaries": [{"name": "kubectl", "version": ">=1.28,<2"}],
+    "os": ["linux", "darwin", "windows"]
+  },
+  "subcommands": [
+    {
+      "name": "get",
+      "args": {"name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9.-]{0,62}$"}},
+      "flags": [{"name": "--namespace", "value": {"pattern": "^[a-z0-9][a-z0-9-]{0,62}$"}}],
+      "read_only": true
+    }
+  ],
+  "output": "json",
+  "timeout_seconds": 20,
+  "max_output_bytes": 1048576,
+  "env": {"KUBE_TOKEN": "secret://local/kube-token"}
+}
+```
+
+规则：
+
+- `command` 是裸命令名或绝对路径（POSIX `/...` 或 Windows `X:\...` 或
+  `X:/...`）。不得包含 shell 元字符、换行、NUL、`~`；绝对路径可含空格，但
+  不能以点或空格结尾。Windows 路径在盘符后不得再出现 `:`（拒绝 ADS）。
+  拒绝 shell/解释器/安装器（`sh`、`bash`、`powershell`、`cmd`、`sudo`、
+  `curl`、`wget`、`apt`、`npm`、`env`、`xargs` 等，以及 `python*`、`pip*`、
+  `perl*`、`ruby*`、`node*`、`php*` 族，按 basename 第一个点前的前缀判断）
+  和 Windows shim 后缀 `.cmd`/`.bat`/`.ps1`/`.com`（大小写不敏感）。比较前
+  去掉 Windows 会忽略的尾随点/空格和 `.exe` 后缀。
+- `requires.binaries`：1–32 项，名称唯一且为裸命令名；`version` 可选，只允许
+  semver 范围字符，最多 100 字符。平台不分发二进制。
+- `requires.os`：`linux`/`darwin`/`windows` 的非空子集，唯一。
+- `subcommands`：1–32 项，名称 `^[a-z][a-z0-9-]{0,62}$` 且唯一；
+  `read_only` 必须为 `true`。`args` 是 0–16 个
+  `^[a-z][a-z0-9_]{0,62}$` 键到值规格的映射，`flags` 0–32 项，
+  名称 `^--[a-z][a-z0-9-]{0,62}$` 且同一子命令内唯一。
+- 值规格（`args` 的值与 `flag.value`）只允许 `type`（`string`/`integer`/
+  `boolean`）、`enum`（≤64 个标量）、`pattern`（≤200 字符的合法正则）；
+  三者至少一个。平台不执行正则之外的业务语义。
+- `output`：`json` 或 `text`；`timeout_seconds` 1–120；`max_output_bytes`
+  64 KiB–4 MiB。
+- `env`：0–16 项，键为 `^[A-Z_][A-Z0-9_]{0,63}$`，值为 `secret://` 引用。
+  拒绝敏感名：`PATH`、`PATHEXT`、`COMSPEC`、`SYSTEMROOT`、`SYSTEMDRIVE`、
+  `WINDIR`、`TEMP`、`TMP`、`TMPDIR`、`HOME`、`SHELL`、`IFS`、`BASH_ENV`、
+  `ENV`、`NODE_OPTIONS`，以及 `LD_`、`DYLD_`、`PYTHON`、`NODE_`、`GIT_`
+  前缀（大小写敏感，契约要求发布者用大写）。
+- `extra="forbid"`；`cli` 包的风险等级必须为 L2–L4，L1 拒绝。
+- 认证只做静态检查，**不执行** `command`，也不检查二进制是否存在；网关启用
+  工具时才做路径解析、OS 匹配与 `<command> --version` 检查（SLICE-381）。
+- `read_only: true` 是发布者声明，不是平台证明。
+
 ## 一致性认证
 
 `market verify` 在包摘要、发布者签名与平台检查之后执行；`install` 与
@@ -146,6 +206,9 @@ python scripts/build_market.py --source DIR --out DIR \
   `*` 的绑定拒绝。
 - `eval`：资产可解析为 `EvalSuiteSpec`；v1 只做静态校验，运行评估集仍是显式
   操作，不在 `verify`/安装中执行。
+- `cli`：包内恰好一个 `cli` 资产且没有其他资产；资产可解析为 `CliToolSpec`，
+  并满足上一节的命令、子命令、值规格与环境变量规则；风险等级不是 L1。认证
+  不执行命令。
 - 规则失败时 `verify` 与 `install` 均拒绝；目录 CI 不执行资产内容。
 
 目录 CI：

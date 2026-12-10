@@ -13,6 +13,7 @@
         },
         "type": {
           "enum": [
+            "cli",
             "eval",
             "mcp",
             "openapi",
@@ -130,6 +131,7 @@
     },
     "kind": {
       "enum": [
+        "cli",
         "connector",
         "eval",
         "policy",
