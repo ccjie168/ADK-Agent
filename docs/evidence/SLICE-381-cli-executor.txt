@@ -26,10 +26,24 @@ SLICE-381 工具网关 CLI 执行器（ADR-0060）验证记录
 - 既有网关/审计回归：`tests/test_tool_data_boundary.py`、`test_hitl_gate.py`、
   `test_gateway_metrics.py`、`tests/audit` -> 95 passed / 15 skipped。
 
+验证代理第一轮 REJECT
+- Linux CI `types` 因 `ctypes.WinDLL` 无类型存根失败；`test` 因 4 个用例在
+  Linux 上的真实差异失败（cli_path 目录、PEP 538 `LC_CTYPE`、`truncated`
+  期望、版本检查依赖父进程 env）。
+- Windows Job Object 分配失败时子进程未被清理。
+- 修复：定向 `# type: ignore[attr-defined]`；用例改为断言 PATH/TOKEN 与
+  `PARENT_ONLY` 缺席、`truncated is False`、独立 exit 7 脚本；Job 分配失败
+  先终止并等待子进程，句柄只在 finally 关闭一次；spawn `OSError` 归一为
+  `cli_unavailable`；`asyncio.TimeoutError` 兼容 3.10；相对 `--cli-path`
+  解析为绝对路径；只解析已启用的 `<id>.json`；位置参数拒绝前导 `-`；enum
+  精确类型比较；拒绝控制字符/代理对；版本检查复用同一套环境（含 secrets）。
+- 修复后 PR #488 的两个 Linux `gate` job 均 PASS（8m51s / 8m31s），10 个 CLI
+  用例在 Linux 实际执行。
+
 门禁
 - `python scripts/check.py --full` -> 9 步 ALL PASS
   (format / lint / types / layering / specs / test / sast / deps / secrets)。
-- 测试：3157 passed, 126 skipped；覆盖率 80.72%（阈值 80%）。跳过的 10 个
+- 测试：3157 passed, 126 skipped；覆盖率 80.65%（阈值 80%）。跳过的 10 个
   是用例在 Windows 上无法运行 POSIX 假命令，Linux CI 会执行它们。
 
 证据路径
