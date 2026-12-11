@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 import EmptyState from "../components/EmptyState.vue";
 import PageHeader from "../components/PageHeader.vue";
 import { getJson } from "../api/client";
+import { findNavItem, visibleNavItems, type NavItem } from "../nav";
 import { useAuthStore } from "../stores/auth";
 
 interface Card {
@@ -81,6 +82,15 @@ function loadSections(): Sections {
 
 const auth = useAuthStore();
 const router = useRouter();
+const askText = ref("");
+const navItems = computed(() => visibleNavItems((capability) => auth.hasCapability(capability)));
+const suggestions = computed<NavItem[]>(() => {
+  const preferred = ["/tasks", "/approvals", "/market", "/runs"];
+  const picked = preferred
+    .map((path) => navItems.value.find((item) => item.to === path))
+    .filter((item): item is NavItem => Boolean(item));
+  return picked.length ? picked : navItems.value.slice(0, 4);
+});
 const cards = ref<Card[]>([]);
 const events = ref<AuditEvent[]>([]);
 const activityError = ref("");
@@ -159,6 +169,23 @@ function displayValue(value: number | null): string {
   return value === null ? "未配置" : String(value);
 }
 
+function submitAsk() {
+  const text = askText.value.trim();
+  if (!text) return;
+  const target = findNavItem(text, (capability) => auth.hasCapability(capability));
+  if (target) {
+    askText.value = "";
+    void router.push(target.to);
+    return;
+  }
+  void router.push({ path: "/ask-ai", query: { q: text } });
+}
+
+function pickSuggestion(item: NavItem) {
+  askText.value = item.label;
+  submitAsk();
+}
+
 function openPanel(panel: string) {
   void router.push(PANEL_ROUTES[panel] ?? "/");
 }
@@ -210,9 +237,39 @@ onMounted(async () => {
       </span>
     </PageHeader>
 
+    <section v-if="!denied" class="ai-workspace">
+      <div class="ai-hero">
+        <span class="ai-eyebrow">AI 工作台</span>
+        <h2>今天想做什么？</h2>
+        <p>输入页面名直达，或把问题交给 AI；两者都在同一个输入框里。</p>
+      </div>
+      <form class="ai-composer" @submit.prevent="submitAsk">
+        <input
+          v-model="askText"
+          class="ai-composer-input"
+          type="text"
+          placeholder="搜索页面，或直接问 AI…"
+          aria-label="搜索页面或问 AI"
+          autocomplete="off"
+        />
+        <button type="submit" class="ai-composer-submit">问 AI</button>
+      </form>
+      <div class="ai-chips" aria-label="建议">
+        <button
+          v-for="item in suggestions"
+          :key="item.to"
+          type="button"
+          class="ai-chip"
+          @click="pickSuggestion(item)"
+        >
+          {{ item.label }}
+        </button>
+      </div>
+    </section>
+
     <p v-if="denied" class="placeholder">无访问权限：需要 ops.read 能力，向管理员申请。</p>
     <template v-else-if="businessMode">
-      <section class="todo-list">
+      <section class="todo-list home-secondary">
         <h2>现在要做什么</h2>
         <div v-if="canApprove" class="todo-card">
           <h3>待我审批</h3>
@@ -275,7 +332,7 @@ onMounted(async () => {
         </router-link>
       </section>
 
-      <div v-if="sections.cards">
+      <div v-if="sections.cards" class="home-secondary">
         <p v-if="loading" class="placeholder">加载中…</p>
         <p v-else-if="overviewError" class="login-msg">{{ overviewError }}</p>
         <div v-else-if="cards.length" class="metric-grid">
@@ -301,7 +358,7 @@ onMounted(async () => {
         <EmptyState v-else>暂无可展示的指标</EmptyState>
       </div>
 
-      <section v-if="sections.activity" class="recent-activity">
+      <section v-if="sections.activity" class="recent-activity home-secondary">
         <h2>最近活动</h2>
         <p v-if="!canAudit" class="placeholder">无权查看审计事件</p>
         <p v-else-if="activityLoading" class="placeholder">加载中…</p>
