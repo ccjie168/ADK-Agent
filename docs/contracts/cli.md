@@ -392,7 +392,7 @@ Ed25519 发布者签名、路径与归档限制。信任键来自 `--market-keys
 - 设置了 `ADK_AUDIT_KEYRING` 时按记录的 `kid` 选密钥验签：未知 `kid` 退出 1；没有 `kid` 的记录用 `legacy` 指定的密钥，没给 `legacy` 时退出 1。`ADK_AUDIT_SIGNING_KEY` 单密钥模式要求每条记录都没有 `kid` 且签名匹配。两个变量同时设置时退出 1。都设置时以外的缺失签名也退出 1。没设置任何密钥时只验哈希链。
 - 轮换步骤：把新密钥加进 `keys`，把 `active` 指向它，保留旧密钥；如果旧历史没有 `kid`，把 `legacy` 指向旧密钥。全部旧记录验完之前不要删掉旧密钥。
 
-## `adk-agent serve-tool-gateway [--tools FILE] [--connectors-dir DIR | $CONNECTOR_URL] [--connector-tenant TENANT] [--credentials-dir DIR | --credential-db URL | $CREDENTIAL_DATABASE_URL] [--audit-file PATH | --audit-url URL] [--audit-token-env VAR] [--oidc-config FILE] [--rate-limit N --rate-limit-window SECONDS] [--registry DIR | --registry-url URL] [--tool-grants-dir DIR] [--trust-caller-policy]`
+## `adk-agent serve-tool-gateway [--tools FILE] [--connectors-dir DIR | $CONNECTOR_URL] [--connector-tenant TENANT] [--cli-tools-dir DIR --cli-enable ID ... --cli-path DIRS] [--credentials-dir DIR | --credential-db URL | $CREDENTIAL_DATABASE_URL] [--audit-file PATH | --audit-url URL] [--audit-token-env VAR] [--oidc-config FILE] [--rate-limit N --rate-limit-window SECONDS] [--registry DIR | --registry-url URL] [--tool-grants-dir DIR] [--trust-caller-policy]`
 
 把工具网关作为独立服务运行。
 
@@ -411,6 +411,39 @@ Ed25519 发布者签名、路径与归档限制。信任键来自 `--market-keys
 - 审计 token 从 `--audit-token-env` 指定的环境变量读，默认 `ADK_AUDIT_AUTH_TOKEN`。非回环 URL 没有 token 拒绝启动，退出 1。
 - 给了 `--oidc-config` 就改用 OIDC 鉴权，忽略 `--auth-token-env`。和 `--allow-unauthenticated` 互斥。
 - OIDC 模式下，请求体的 `invocation.principal` 的 `tenant` 和 `subject` 必须与 token 一致，否则返回 403 `principal_mismatch`。角色、kind、attributes 以 token 为准。
+
+### 声明式 CLI 工具（ADR-0060）
+
+- `--cli-tools-dir DIR` 读取 `DIR/<id>.json`。每个文件结构：
+  `{"id","version","risk_level","data_classes","network_hosts","spec": CliToolSpec}`，
+  其中 `spec` 是 `docs/contracts/market.md` 的 `cli.json`。文件名必须等于 `id`。
+- 只有 `--cli-enable ID` 列出的包才注册；未列出的包不读命令、不注册工具。
+  `--cli-enable` 没有 `--cli-tools-dir`、或列出的 id 未安装时启动退出 1
+  `cli_unavailable`。
+- `--cli-path DIRS` 是裸命令的搜索目录（`os.pathsep` 分隔，默认
+  `$ADK_CLI_PATH`）。绝对路径直接使用。Windows 只接受 `.exe`；POSIX 要求
+  可执行位。找不到时启动退出 1。
+- 每个子命令注册为工具 `<id>.<subcommand>`，只读、`egress` 在
+  `network_hosts` 非空时为 `third_party`。
+- 启用时执行一次 `<command> --version`，5 秒、64 KiB 上限，审计
+  `cli.version_check`（`tool_kind=cli`、退出码）；非 0 拒绝启动。
+  `--no-cli-version-check` 跳过。
+- 调用 argv 为 `[command, subcommand, arg..., flag...]`；`args` 必须全部提供，
+  未声明的键拒绝，`boolean` flag 为 true 时只放 flag 名、false 时省略。
+  单个值 ≤256 字符且不含 NUL/换行，argv ≤64 项、单项 ≤512 字符。
+- 环境不继承父进程。Windows 只保留 `SYSTEMROOT`/`TEMP`/`TMP`；所有平台设
+  `PATH=--cli-path`，再加 manifest 的 `secret://` 变量（v1 只从
+  `ADK_SECRET_*` 环境变量解析）。密钥不进 argv、错误与审计。
+- 超时 `timeout_seconds`（1–120 秒），终止整棵进程树：POSIX `killpg`，
+  Windows Job Object。stdout 上限 `max_output_bytes`，stderr 上限 64 KiB；
+  边读边截断，超限终止并返回 `cli_output_limit`。Windows 上 Job Object 分配
+  失败时终止已启动的子进程并以 `cli_unavailable` 拒绝，不留孤儿进程。
+- 错误码：`cli_not_allowed`（未声明/缺参/值不符）、`cli_timeout`、
+  `cli_output_limit`、`cli_failed`（非 0 退出，带退出码）、
+  `cli_output_invalid`（`output=json` 但 stdout 不是 JSON）、
+  `cli_unavailable`（命令/密钥/版本检查失败）。
+- `tool.call` 审计新增 `tool_kind=cli`、`exit_code`、`truncated`；只记退出码与
+  输出哈希，不记原始输出或密钥。
 
 ## `adk-agent serve-registry --database-url URL [--artifact-dir DIR | $ARTIFACT_URL] [--artifact-keys FILE | $ADK_ARTIFACT_KEYS] [--credentials-dir DIR | --credential-db URL | $CREDENTIAL_DATABASE_URL] [--oidc-config FILE] [--rate-limit N --rate-limit-window SECONDS]`
 

@@ -3032,6 +3032,28 @@ def _build_parser() -> argparse.ArgumentParser:
         help="path to a Python file defining a `tools` mapping (tool_id -> callable or ToolSpec)",
     )
     p_tools.add_argument(
+        "--cli-tools-dir",
+        default=None,
+        help="directory of installed kind=cli market packages (ADR-0060)",
+    )
+    p_tools.add_argument(
+        "--cli-enable",
+        action="append",
+        default=[],
+        metavar="ID",
+        help="cli package id to enable; repeatable, unlisted packages stay off",
+    )
+    p_tools.add_argument(
+        "--cli-path",
+        default=None,
+        help="directories searched for bare CLI commands (default $ADK_CLI_PATH)",
+    )
+    p_tools.add_argument(
+        "--no-cli-version-check",
+        action="store_true",
+        help="skip the once-per-enable <command> --version check",
+    )
+    p_tools.add_argument(
         "--connectors-dir",
         default=None,
         help="directory of registered connectors to expose as tools",
@@ -4484,14 +4506,36 @@ def _run_cli(argv: list[str] | None = None) -> None:
         from .metrics import MetricsRegistry
 
         metrics = MetricsRegistry() if args.metrics else None
+        if args.cli_enable and not args.cli_tools_dir:
+            print("cli tool load failed: cli_unavailable", file=sys.stderr)
+            raise SystemExit(1)
+        cli_specs: list[Any] = []
+        if args.cli_tools_dir:
+            from .tools.cli_tools import CliToolError, load_cli_tools
+
+            cli_path = args.cli_path or os.environ.get("ADK_CLI_PATH", "")
+            try:
+                cli_specs = asyncio.run(
+                    load_cli_tools(
+                        args.cli_tools_dir,
+                        enabled=list(args.cli_enable or []),
+                        cli_path=cli_path,
+                        secrets=PrefixedEnvSecretProvider(),
+                        version_check=not args.no_cli_version_check,
+                        audit=sink,
+                    )
+                )
+            except CliToolError as exc:
+                print(f"cli tool load failed: {exc.error_code}", file=sys.stderr)
+                raise SystemExit(1) from None
         connector_url = os.environ.get("CONNECTOR_URL")
         connector_source = bool(args.connectors_dir) + bool(connector_url)
         if args.connectors_dir and connector_url:
             print("set exactly one of --connectors-dir or CONNECTOR_URL", file=sys.stderr)
             raise SystemExit(1)
-        if not args.tools and connector_source == 0 and not args.plugins:
+        if not args.tools and connector_source == 0 and not args.plugins and not cli_specs:
             print(
-                "provide --tools, --connectors-dir, CONNECTOR_URL or --plugins",
+                "provide --tools, --connectors-dir, CONNECTOR_URL, --plugins or --cli-tools-dir",
                 file=sys.stderr,
             )
             raise SystemExit(1)
@@ -4585,6 +4629,7 @@ def _run_cli(argv: list[str] | None = None) -> None:
         else:
             # --plugins alone, and every plugin failed: an empty gateway is fine.
             base_specs = []
+        base_specs.extend(cli_specs)
 
         def _gateway(extra_specs: Any = ()) -> FunctionToolGateway:
             try:

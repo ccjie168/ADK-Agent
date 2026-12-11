@@ -11,6 +11,16 @@ from ..core import DataClass, DelegationMode, RiskLevel
 
 
 @dataclass(frozen=True)
+class ToolOutcome:
+    """A handler result plus execution metadata for ``tool.call`` audit."""
+
+    output: Any
+    tool_kind: Literal["cli"] | None = None
+    exit_code: int | None = None
+    truncated: bool | None = None
+
+
+@dataclass(frozen=True)
 class ToolSpec:
     tool_id: str
     handler: Callable[..., Any]

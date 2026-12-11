@@ -1448,9 +1448,23 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `secret://` 值、L1 风险与多资产/缺资产。`market.schema.json` 与
         `market_index.schema.json` 枚举同步；不执行命令。验证代理第一轮
         REJECT 后补齐解释器族前缀、Windows 尾随点/空格、ADS 与 `secret://`
-        换行绕过；8 个新测试；门禁 3157/116，覆盖率 81.56%，`--full` 9 步
-        ALL PASS；证据 `docs/evidence/SLICE-380-market-cli.txt`。下一刀：381
-        工具网关 CLI 执行器。
+        换行绕过；8 个新测试；PR #487，合并 `12ab9b3`；门禁 3157/116，覆盖率
+        81.56%，`--full` 9 步 ALL PASS；证据
+        `docs/evidence/SLICE-380-market-cli.txt`。下一刀：381 工具网关 CLI
+        执行器。
+      - SLICE-381 工具网关 CLI 执行器（standard，ADR-0060）：
+        `tools/cli_tools.py` 从 `--cli-tools-dir` 读取 `<id>.json`，只在
+        `--cli-enable` 列出的包上按子命令注册 `<id>.<subcommand>`；argv 列表、
+        无 shell、`--cli-path` 解析、固定环境、`secret://` 注入、超时终止整棵
+        进程树（POSIX killpg / Windows Job Object）、stdout/stderr 流式截断。
+        错误码 `cli_not_allowed`/`cli_timeout`/`cli_output_limit`/
+        `cli_failed`/`cli_output_invalid`/`cli_unavailable`；启用时执行
+        `--version` 并审计 `cli.version_check`。`AuditEvent` 新增
+        `tool_kind`/`exit_code`/`truncated`，`tool.call` 记录 CLI 元数据。
+        契约 `docs/contracts/cli.md` 增加参数与执行规则。10 个新测试（Windows
+        跳过，Linux CI 执行）；门禁 3157/126，覆盖率 80.72%，`--full` 9 步
+        ALL PASS；证据 `docs/evidence/SLICE-381-cli-executor.txt`。下一刀：
+        382 安装、目录 CI 与示例资产。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由
