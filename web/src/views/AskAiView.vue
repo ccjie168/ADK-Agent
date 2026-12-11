@@ -1,13 +1,32 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import { apiFetch } from "../api/client";
 import { useAuthStore } from "../stores/auth";
 import PageHeader from "../components/PageHeader.vue";
 
 const auth = useAuthStore();
+const route = useRoute();
 const text = ref("");
 const result = ref("");
+const input = ref<HTMLInputElement | null>(null);
 const denied = computed(() => !auth.hasCapability("runs.read"));
+
+function focusInput() {
+  void nextTick(() => input.value?.focus());
+}
+
+function applyQuery() {
+  const raw = route.query.q;
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value === "string" && value.trim()) {
+    text.value = value;
+  }
+  focusInput();
+}
+
+onMounted(applyQuery);
+watch(() => route.query.q, applyQuery);
 
 async function runAskAi() {
   if (!text.value.trim()) return;
@@ -29,9 +48,11 @@ async function runAskAi() {
     <template v-else>
       <div class="row">
         <input
+          ref="input"
           v-model="text"
           class="grow"
           placeholder="用自然语言描述需求..."
+          aria-label="Ask AI 问题"
           autocomplete="off"
         />
         <button class="primary" @click="runAskAi">Ask</button>

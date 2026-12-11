@@ -1,11 +1,11 @@
 :root {
   color-scheme: light;
 
-  --canvas: #f6f6f7;
+  --canvas: #faf8f4;
   --card: #ffffff;
-  --card-muted: #fafafa;
-  --sidebar: #fbfbfc;
-  --topbar: #ffffff;
+  --card-muted: #f6f1eb;
+  --sidebar: #f8f4ee;
+  --topbar: #fffdfa;
   --overlay: rgba(17, 24, 39, 0.4);
 
   --border: #e4e4e7;
@@ -19,6 +19,15 @@
   --accent-hover: #9a3412;
   --accent-soft: #fff3ec;
   --accent-border: #fdba74;
+
+  /* Coral AI surface: warm, rounded and distinct from the management accent. */
+  --coral: #f2684a;
+  --coral-hover: #e4553a;
+  --coral-strong: #cc4426;
+  --coral-soft: #fff1ec;
+  --coral-border: #ffc7b8;
+  --coral-contrast: #3a1208;
+  --coral-glow: rgba(242, 104, 74, 0.22);
 
   --danger: #b42318;
   --danger-soft: #fef3f2;
@@ -65,11 +74,11 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --canvas: #0f1115;
-  --card: #171a20;
-  --card-muted: #1c2027;
-  --sidebar: #12151a;
-  --topbar: #15181e;
+  --canvas: #121110;
+  --card: #1a1816;
+  --card-muted: #211e1b;
+  --sidebar: #161412;
+  --topbar: #181614;
   --overlay: rgba(0, 0, 0, 0.62);
 
   --border: #2a2f38;
@@ -83,6 +92,14 @@
   --accent-hover: #fb923c;
   --accent-soft: #2a1a10;
   --accent-border: #7c3a0f;
+
+  --coral: #ff6b4a;
+  --coral-hover: #ff8166;
+  --coral-strong: #ff9d86;
+  --coral-soft: #2a1712;
+  --coral-border: #6e3024;
+  --coral-contrast: #1a0d08;
+  --coral-glow: rgba(255, 107, 74, 0.26);
 
   --danger: #f97066;
   --danger-soft: #2a1414;

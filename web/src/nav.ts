@@ -20,6 +20,37 @@ export type NavGroup = {
   sections: NavSection[];
 };
 
+type HasCapability = (capability: string) => boolean;
+
+// Flatten the shared navigation into the entries a principal can reach. The
+// sidebar, the command palette and the home workspace all consume this data so
+// route names and capability rules cannot drift apart.
+export function visibleNavItems(hasCapability: HasCapability): NavItem[] {
+  const items: NavItem[] = [];
+  for (const group of NAV_GROUPS) {
+    for (const section of group.sections) {
+      for (const item of section.items) {
+        if (item.external) continue;
+        if (item.capabilities && !item.capabilities.some((capability) => hasCapability(capability))) {
+          continue;
+        }
+        items.push(item);
+      }
+    }
+  }
+  return items;
+}
+
+// An exact navigation term (label or path) goes to that page; anything else is
+// free text and belongs to Ask AI.
+export function findNavItem(text: string, hasCapability: HasCapability): NavItem | undefined {
+  const needle = text.trim().toLowerCase();
+  if (!needle) return undefined;
+  return visibleNavItems(hasCapability).find(
+    (item) => item.label.toLowerCase() === needle || item.to.toLowerCase() === needle,
+  );
+}
+
 export const NAV_GROUPS: NavGroup[] = [
   {
     label: "业务",

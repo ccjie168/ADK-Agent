@@ -128,10 +128,12 @@
 <p>登录后右上角显示租户与主体名。左侧导航只显示你有能力访问的入口；看不到某个页面通常意味着当前角色缺少对应能力，而不是页面坏了。</p>
 
 <h2 id="keys">2. 键盘与命令面板</h2>
-<p>按 <kbd>Ctrl</kbd>+<kbd>K</kbd>（macOS 上 <kbd>⌘</kbd>+<kbd>K</kbd>）打开命令面板，输入页面名或路径即可过滤：</p>
+<p>按 <kbd>Ctrl</kbd>+<kbd>K</kbd>（macOS 上 <kbd>⌘</kbd>+<kbd>K</kbd>）或点侧栏顶部的「快速搜索… Ctrl K」打开命令面板，输入页面名或路径即可过滤：</p>
 <ul>
-  <li><kbd>↑</kbd> / <kbd>↓</kbd> 选择，<kbd>Enter</kbd> 跳转，<kbd>Esc</kbd> 或点遮罩关闭；</li>
+  <li><kbd>↑</kbd> / <kbd>↓</kbd> 选择，<kbd>Enter</kbd> 打开页面，<kbd>Esc</kbd> 或点遮罩关闭；</li>
+  <li>输入不出现在页面列表里的自由文本时，末尾会出现「问 AI：&lt;query&gt;」，<kbd>Enter</kbd> 把整段文本送到 Ask AI；</li>
   <li>面板与左侧导航用同一份数据，只列出当前角色有能力的入口；「使用说明」这类外部链接不在面板里；</li>
+  <li>右上角「问 AI」按钮（需要 <code>chat.run</code>）与首页的大号输入框也能直接进入 Ask AI；首页输入页面名直达该页，其他文本带到 Ask AI；</li>
   <li>切换主题按钮仍在右上角；命令面板不改变任何权限判断，服务端授权照旧。</li>
 </ul>
 
@@ -140,7 +142,7 @@
   <tr><th>分组</th><th>管什么</th><th>入口</th></tr>
   <tr><td>概览</td><td>平台状态与常用入口</td><td>总览、Agent、注册表</td></tr>
   <tr><td>运行</td><td>一次请求从计划到聊天结果</td><td>运行、计划、会话、审批、聊天、Ask AI</td></tr>
-  <tr><td>治理</td><td>谁能做什么、发生了什么、接入了什么</td><td>策略、角色、用户、授权、审计、安全、工具、连接器、凭据、对端、语义层、检索、配额</td></tr>
+  <tr><td>治理</td><td>谁能做什么、发生了什么、接入了什么</td><td>策略、角色、用户、授权、审计、安全、工具、连接器、市场、凭据、对端、语义层、检索、配额</td></tr>
   <tr><td>开发</td><td>创建与发布 Agent</td><td>新建 Agent、模型、生态、导入</td></tr>
   <tr><td>设置</td><td>控制台自身</td><td>设置、使用说明</td></tr>
 </table>
@@ -180,7 +182,7 @@
 </section>
 <section class="page" data-route="/ask-ai">
   <h3>Ask AI <span class="route">/ask-ai</span></h3>
-  <p>用术语表做确定性路由回放：输入问题，看命中的概念与建议入口。</p>
+  <p>用术语表做确定性路由回放：输入问题，看命中的概念与建议入口。从首页或命令面板跳转时，问题会预填在输入框里，需要你确认后再发送。</p>
   <p class="meta">前提：<code>runs.read</code>；术语表为空时先到「语义层」导入。</p>
 </section>
 
@@ -229,6 +231,11 @@
   <h3>连接器 <span class="route">/connectors</span></h3>
   <p>外部 API 的访问方式：ID、租户、类型、Base URL、方法与启用状态。下方表单可直接登记。</p>
   <p class="meta">前提：<code>connectors.read</code>；登记与停用需要 <code>connectors.manage</code>。未配置时提示 <code>--connectors-dir</code>。</p>
+</section>
+<section class="page" data-route="/market">
+  <h3>生态市场 <span class="route">/market</span></h3>
+  <p>浏览已签名的目录条目：包 ID、类型、版本、风险等级与说明。连接器包可在页面直接安装，安装后默认停用，需要到「连接器」页启用；CLI、模板、策略与评估集条目显示「需在 CLI 安装」。</p>
+  <p class="meta">前提：<code>connectors.read</code>；安装需要 <code>connectors.manage</code> 与本地 <code>--connectors-dir</code>。目录地址与信任键由启动参数 <code>--market-catalog</code> 与 <code>--market-keys</code> 提供；签名不匹配时拒绝安装且不写入任何内容。</p>
 </section>
 <section class="page" data-route="/credentials">
   <h3>凭据 <span class="route">/credentials</span></h3>

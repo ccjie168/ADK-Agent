@@ -1,0 +1,57 @@
+SLICE-383 console AI home evidence
+
+1. Counterexamples red on the baseline
+--------------------------------------
+The new tests were copied onto a `git archive HEAD` checkout (implementation
+absent), then:
+
+  python -m pytest tests/test_console_vue_command_palette.py -q -p no:cacheprovider \
+    -k "ask_ai_pill or palette_offers or palette_locks or ai_home_composer or ask_ai_view_prefills or shared_nav_source or console_ai_entries"
+
+Result: 7 failed, 6 deselected
+
+FAILED tests/test_console_vue_command_palette.py::test_app_ask_ai_pill_is_capability_gated
+FAILED tests/test_console_vue_command_palette.py::test_palette_offers_ask_ai_fallback
+FAILED tests/test_console_vue_command_palette.py::test_palette_locks_background_scroll
+FAILED tests/test_console_vue_command_palette.py::test_ai_home_composer_routes_navigation_and_free_text
+FAILED tests/test_console_vue_command_palette.py::test_ask_ai_view_prefills_from_query
+FAILED tests/test_console_vue_command_palette.py::test_ai_entry_points_use_the_shared_nav_source
+FAILED tests/test_console_vue_command_palette.py::test_console_ai_entries_are_built
+
+2. Bundle rebuilt
+-----------------
+  cd web && npm run build
+  109 modules transformed.
+  dist/index.html                   0.98 kB
+  dist/assets/index-DScE6_RH.js   238.30 kB
+  dist/assets/index-DDYMHiyP.css  27.92 kB
+
+The built JavaScript contains "问 AI：", "快速搜索" and "今天想做什么".
+
+3. Green gate
+-------------
+  python scripts/check.py --fast
+  [PASS] format
+  [PASS] lint
+  [PASS] types
+  [PASS] layering
+  [PASS] specs
+  [PASS] test
+  [PASS] secrets
+  ALL PASS
+  3165 passed, 126 skipped, 7 warnings in 344.75s
+  Required test coverage of 80% reached. Total coverage: 80.65%
+
+  python scripts/check.py --full
+  [PASS] format
+  [PASS] lint
+  [PASS] types
+  [PASS] layering
+  [PASS] specs
+  [PASS] test
+  [PASS] sast
+  [PASS] deps
+  [PASS] secrets
+  ALL PASS
+  3165 passed, 126 skipped, 7 warnings in 342.42s
+  Required test coverage of 80% reached. Total coverage: 80.65%

@@ -97,3 +97,102 @@ def test_guide_documents_the_palette():
     assert "Ctrl" in guide
     assert "⌘" in guide
     assert "Esc" in guide
+
+
+def test_guide_covers_the_market_page():
+    guide = (_ROOT / "docs" / "guides" / "console-ui.html").read_text(encoding="utf-8")
+
+    assert 'data-route="/market"' in guide
+    assert "生态市场" in guide
+    assert "connectors.manage" in guide
+    assert "--market-catalog" in guide
+    assert "--market-keys" in guide
+    assert "需在 CLI 安装" in guide
+
+
+def test_app_ask_ai_pill_is_capability_gated():
+    app = _read("src", "App.vue")
+
+    assert 'class="ask-ai-pill"' in app
+    assert "问 AI" in app
+    index = app.index('class="ask-ai-pill"')
+    window = app[max(0, index - 240) : index + 180]
+    assert "auth.hasCapability('chat.run')" in window
+    assert "/ask-ai" in window
+    assert "快速搜索" in app
+    assert "Ctrl K" in app
+
+
+def test_palette_offers_ask_ai_fallback():
+    palette = _read("src", "components", "CommandPalette.vue")
+
+    assert "问 AI：" in palette
+    assert "/ask-ai" in palette
+    assert "query: { q:" in palette
+    assert 'kind === "ask"' in palette
+    assert "ArrowDown" in palette
+    assert "ArrowUp" in palette
+    assert "Enter" in palette
+
+
+def test_palette_locks_background_scroll():
+    palette = _read("src", "components", "CommandPalette.vue")
+
+    assert "onBeforeUnmount" in palette
+    assert "document.body.style.overflow" in palette
+    assert '"hidden"' in palette
+
+
+def test_ai_home_composer_routes_navigation_and_free_text():
+    home = _read("src", "views", "OverviewView.vue")
+
+    assert "问 AI" in home
+    assert "ai-composer" in home
+    assert "askText" in home
+    assert "findNavItem" in home
+    assert "visibleNavItems" in home
+    assert '"/ask-ai"' in home
+    assert "query: { q:" in home
+    assert "ai-chip" in home
+    assert "今天" in home
+    # the existing metrics stay below the workspace
+    assert "stat-card" in home
+    assert "quick-action" in home
+
+
+def test_ask_ai_view_prefills_from_query():
+    src = _read("src", "views", "AskAiView.vue")
+    script = src.split("</script>", 1)[0]
+
+    assert "useRoute" in src
+    assert "route.query.q" in src
+    assert "nextTick" in src
+    assert "focus()" in src
+    # ?q= prefills only; asking is still an explicit click/Enter
+    assert script.count("runAskAi(") == 1
+
+
+def test_ai_entry_points_use_the_shared_nav_source():
+    nav = _read("src", "nav.ts")
+    palette = _read("src", "components", "CommandPalette.vue")
+    home = _read("src", "views", "OverviewView.vue")
+
+    assert "export function visibleNavItems" in nav
+    assert "export function findNavItem" in nav
+    assert 'from "../nav"' in palette
+    assert 'from "../nav"' in home
+    assert "NAV_GROUPS" in nav
+    # the home workspace must not copy the navigation entries
+    assert 'label: "总览"' not in home
+    assert 'label: "场景"' not in home
+
+
+def test_console_ai_entries_are_built():
+    assets = "\n".join(
+        path.read_text(encoding="utf-8", errors="ignore")
+        for path in (_WEB / "dist" / "assets").glob("*.js")
+    )
+
+    assert "问 AI：" in assets
+    assert "快速搜索" in assets
+    assert "今天想做什么" in assets

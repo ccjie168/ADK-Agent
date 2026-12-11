@@ -90,6 +90,14 @@ onBeforeUnmount(() => {
       </div>
       <div class="topbar-right">
         <button
+          v-if="auth.hasCapability('chat.run')"
+          class="ask-ai-pill"
+          type="button"
+          @click="router.push('/ask-ai')"
+        >
+          <NavIcon name="sparkles" /><span>问 AI</span>
+        </button>
+        <button
           class="theme-toggle"
           :aria-label="theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'"
           :aria-pressed="theme === 'dark'"
@@ -108,6 +116,16 @@ onBeforeUnmount(() => {
     <div v-if="auth.isAuthenticated" class="body">
       <div v-if="navOpen" class="nav-scrim" @click="closeNav"></div>
       <nav id="console-nav" class="sidebar" :class="{ open: navOpen }">
+        <button
+          type="button"
+          class="search-trigger"
+          aria-label="快速搜索（Ctrl K）"
+          @click="paletteOpen = true"
+        >
+          <NavIcon name="rag" />
+          <span class="search-trigger-label">快速搜索…</span>
+          <kbd>Ctrl K</kbd>
+        </button>
         <div class="nav-area-label">业务</div>
         <div v-if="auth.hasCapability('runs.read') ||
           auth.hasCapability('chat.run') ||

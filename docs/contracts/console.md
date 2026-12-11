@@ -25,6 +25,17 @@ OIDC 模式下，会话按 principal 的 `subject` 隔离。非 `admin` 身份�
 - `/tasks`（`runs.read`）是业务语言的任务列表：合并 `GET /api/runs` 与
   `GET /api/approvals`，状态只用「等待审批 / 进行中 / 已完成 / 失败」四词，未知状态
   归入「进行中」；run id、trace id 等技术字段放在折叠区，默认不展开。不新增后端接口。
+- 右上角常驻「问 AI」胶囊按钮，只在 `chat.run` 能力下显示，点击进入 `/ask-ai`；
+  侧栏顶部的「快速搜索… Ctrl K」触发器与全局 Ctrl/Cmd+K 打开同一个命令面板。
+- 命令面板与侧栏共用 `web/src/nav.ts` 的页面数据，只列当前角色有能力的入口。
+  输入匹配页面时 Enter 跳转；输入非空自由文本时结果末尾追加「问 AI：<query>」，
+  无页面匹配时它是唯一结果，Enter 跳 `/ask-ai?q=<query>`（查询串按 URL 编码）。
+  面板保持 dialog/aria-modal、上下键、Enter、Esc、焦点归还，并在打开时锁住背景滚动。
+- `/` 的运维总览与业务待办两种分支上方都有 AI 工作台：标题、一句说明、大号输入框
+  与 3–4 个建议词。输入精确的页面名或路径时跳该页，否则跳
+  `/ask-ai?q=<query>`。原有指标卡、快捷操作、待办与最近活动保留在下方，视觉次之。
+- `/ask-ai` 读取 `?q=` 作为输入框预填并聚焦，不自动发送；`q` 只用于前端预填，
+  提交仍走 `POST /api/ask-ai` 与既有授权。
 
 ## `GET /guide` -> HTML
 
@@ -1185,3 +1196,10 @@ MCP 登记也用这个端点，请求体是 `ConnectorSpec` 加一个可选信�
 - `tests/test_console_mcp_registration.py::test_register_stdio_mcp_requires_the_flag`
 - `tests/test_console_mcp_registration.py::test_approving_stdio_request_requires_the_flag`
 - `tests/test_console_vue_connector_forms.py::test_connectors_view_registers_mcp_with_confirmation`
+- `tests/test_console_vue_command_palette.py::test_app_ask_ai_pill_is_capability_gated`
+- `tests/test_console_vue_command_palette.py::test_palette_offers_ask_ai_fallback`
+- `tests/test_console_vue_command_palette.py::test_palette_locks_background_scroll`
+- `tests/test_console_vue_command_palette.py::test_ai_home_composer_routes_navigation_and_free_text`
+- `tests/test_console_vue_command_palette.py::test_ask_ai_view_prefills_from_query`
+- `tests/test_console_vue_command_palette.py::test_ai_entry_points_use_the_shared_nav_source`
+- `tests/test_console_vue_command_palette.py::test_console_ai_entries_are_built`
