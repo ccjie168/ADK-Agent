@@ -1461,10 +1461,12 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `cli_failed`/`cli_output_invalid`/`cli_unavailable`；启用时执行
         `--version` 并审计 `cli.version_check`。`AuditEvent` 新增
         `tool_kind`/`exit_code`/`truncated`，`tool.call` 记录 CLI 元数据。
-        契约 `docs/contracts/cli.md` 增加参数与执行规则。10 个新测试（Windows
-        跳过，Linux CI 执行）；门禁 3157/126，覆盖率 80.72%，`--full` 9 步
-        ALL PASS；证据 `docs/evidence/SLICE-381-cli-executor.txt`。下一刀：
-        382 安装、目录 CI 与示例资产。
+        契约 `docs/contracts/cli.md` 增加参数与执行规则。验证代理第一轮
+        REJECT（Linux mypy/test、Job 失败泄漏）后修复；PR #488，合并
+        `f1f6a61`；10 个新测试在 Linux CI 执行；Windows 本地门禁 3157/126，
+        覆盖率 80.65%，`--full` 9 步 ALL PASS；证据
+        `docs/evidence/SLICE-381-cli-executor.txt`。下一刀：382 安装、目录 CI
+        与示例资产。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由
