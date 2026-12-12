@@ -223,9 +223,11 @@
 
 ## `adk-agent market list|show|install|bundle|import-bundle`
 
-- `market list [--catalog DIR|URL] [--market-keys FILE]` 输出已认证条目 JSON 数组。
+- `market list [--catalog DIR|URL] [--market-keys FILE]` 输出已认证条目 JSON 数组；
+  目录同级有已验签 `revocations.json` 时过滤已撤销条目。
 - `market show ID [--version V] [--catalog DIR|URL] [--market-keys FILE]` 输出一个
-  条目 JSON；缺省取最高 semver。
+  条目 JSON；缺省取未撤销的最高 semver；指定版本被撤销时退出 1
+  `market_revoked`。
 - `market install ID --catalog DIR|URL --market-keys FILE --target
   connectors|templates|policies|evals|cli --target-dir DIR [--cli-path DIRS]
   [--version V] [--force] [--allow-downgrade]`；规则见
@@ -236,21 +238,25 @@
 - `market import-bundle FILE --market-keys FILE --target ... --target-dir DIR
   [--cli-path DIRS] [--force] [--allow-downgrade]` 校验后安装。
 - 失败统一 `market <verb> failed: <code>: <detail>` 退出 1；码与 `market verify`
-  相同。
+  相同。撤销命中额外有 `market_revoked`；`--force` 与 `--allow-downgrade`
+  不能覆盖撤销，已安装文件不会自动停用或删除。
 - 目录 CI 用 `python scripts/check_market.py --catalog DIR|URL --market-keys FILE`
   校验索引与每个包，不经过 `adk-agent` 子命令。
 
-## `adk-agent market verify PATH [--market-keys FILE]`
+## `adk-agent market verify PATH [--market-keys FILE] [--market-revocations FILE]`
 
 校验生态市场包（ADR-0059）：`market.json` 模型、成员集合与 `package_digest`、
 Ed25519 发布者签名、路径与归档限制。信任键来自 `--market-keys FILE` 或
 `$ADK_MARKET_KEYS`，格式见 `docs/contracts/market.md`（`catalogs` 与 `publishers`
 两组）。
 
+- 给了 `--market-revocations FILE` 时，在包校验之后用撤销列表的 `catalog_id`
+  找 `catalogs` 组验签并检查目标 `(id, version)`；命中退出 1 `market_revoked`。
+  文件不存在或不可读按 `market_unavailable`，不能当作“没有撤销”。
 - 成功输出 `verified <kind> <id>@<version> package_digest=<hex> key=<key_id>`。
 - 失败向 stderr 输出 `market verify failed: <code>: <detail>` 并退出 1；码为
   `market_invalid`、`market_untrusted`、`market_mismatch`、`market_unsafe`、
-  `market_limit`、`market_unavailable`。
+  `market_limit`、`market_unavailable`、`market_revoked`。
 - 未给信任键（flag 与环境变量都为空）按 `market_invalid` 退出 1。
 
 ## `adk-agent connectors list|register|disable`
@@ -853,5 +859,6 @@ M1 的 `signature` 是 `sha256:<digest>` 完整性标记。它不是密钥签名
 - `tests/test_new_cli.py::test_new_rejects_unsafe_tenant`
 - `tests/test_cli_connectors.py::test_cli_file_flow`
 - `tests/test_market_catalog.py::test_market_install_cli_writes_the_gateway_file`
+- `tests/test_market_revocations.py::test_market_verify_rejects_a_revoked_package`
 - `tests/test_cli_tools.py::test_cli_tools_reject_unsafe_package_ids`
 - `tests/test_cli_tools.py::test_cli_tools_reject_an_escaped_tool_file`

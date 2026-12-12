@@ -88,6 +88,73 @@
 `catalog_digest` 使用与 `package_digest` 相同的序列化规则，覆盖除 `signature`
 与 `generated_at` 外的全部字段。
 
+## `revocations.json`（ADR-0061）
+
+可选的撤销列表，与目录索引同级：
+
+```json
+{
+  "schema_version": 1,
+  "catalog_id": "official",
+  "generated_at": "2026-12-12T10:00:00Z",
+  "entries": [
+    {
+      "id": "cli.acme.kubectl",
+      "version": "1.0.0",
+      "package_digest": "<64 hex>",
+      "reason": "malicious argv construction",
+      "revoked_at": "2026-12-12T10:00:00Z"
+    }
+  ],
+  "signature": "<128 hex>",
+  "key_id": "catalog-1"
+}
+```
+
+- `schema_version` 固定为 `1`；`catalog_id` 规则与 `index.json` 相同。
+- `entries`：0–4096 项，`(id, version)` 唯一；空数组合法，表示目录已签名声明
+  当前无撤销。`id` 规则与包 id 相同；`version` 必须是 semver。
+- `package_digest` 可选，填写时必须是 64 hex；用于钉住确切包字节。
+- `reason` 可选，1–200 字符，含控制字符（含换行）即拒绝；只用于人读与错误
+  详情。`revoked_at` 可选，必须带时区，参与摘要但不用于新鲜度判断。
+- 不支持通配符或“整个 id”；撤销全部版本需要逐版本列出，或删除发布者键。
+- `generated_at` 必须带时区，不参与摘要；`signature`/`key_id` 规则与索引相同。
+- `revocation_digest` 使用 `canonical_digest` 覆盖除 `signature` 与
+  `generated_at` 外的全部字段；`signature` 是 Ed25519 对裸十六进制
+  `revocation_digest` 字符串的签名。时间字段按模型序列化后的 RFC 3339 值参与
+  摘要。
+- 文件不超过 1 MiB；超过按 `market_limit` 拒绝。
+- **签署者**：只接受该 `catalog_id` 对应 `catalogs` 组内的键；发布者键不能签
+  撤销列表。`key_id` 不在组内或签名无效按 `market_untrusted` 拒绝。
+- **作用域**：一个目录一份列表；与同目录 `index.json` 比对时 `catalog_id`
+  必须相等，否则 `market_mismatch`。独立 `market verify --market-revocations
+  FILE` 没有索引，只按列表自身 `catalog_id` 找信任组。
+- **发现顺序**：本地目录取 `<catalog>/revocations.json`（`--catalog` 指向
+  `index.json` 时取同目录）；URL 目录取索引 URL 同级的 `revocations.json`。
+  本地不存在或 HTTP 404 视为“没有撤销数据”；其他读取/验签错误 fail-closed，
+  不回退到其他目录或发布者键。
+- 显式 `--market-revocations FILE` 指向不存在的文件按 `market_unavailable`
+  拒绝，不能当成“没有撤销”。
+
+### 撤销检查点
+
+| 操作 | 撤销检查 | 行为 |
+| --- | --- | --- |
+| `market verify PATH --market-revocations FILE` | 给了才检查 | 命中 `market_revoked`；不给时保持纯包校验 |
+| `market list` | 读取同级撤销列表 | 过滤已撤销条目；列表或撤销文件无效时整体失败 |
+| `market show ID [--version V]` | 读取同级撤销列表 | 指定版本被撤销返回 `market_revoked`；未指定时选未撤销的最高版本 |
+| `market install` | 读取同级撤销列表，验包后、落盘前检查 | 命中 `market_revoked`；`--force`/`--allow-downgrade` 不能覆盖 |
+| `market import-bundle` | 读取离线包内 `revocations.json` | 与 install 同一判据 |
+| `market bundle` | 读取同级撤销列表 | 目录有撤销文件时验签后写入离线包 |
+
+- 撤销是安装侧控制，不是运行时杀开关。已安装的包不会因列表更新自动停用、
+  删除或回滚；只拒绝新的安装、升级与重装。
+- 撤销条目 `package_digest` 与实际包摘要或目录条目摘要不一致时按
+  `market_mismatch` fail-closed，不静默放行。
+- `market install`/`import-bundle` 的撤销检查在包摘要、发布者签名、平台与
+  一致性认证之后、落盘之前执行；错误详情带 `id`、`version` 与 `reason`，
+  不回显包内容或信任键。
+
 ## 目录来源
 
 - `--catalog DIR` 读取 `DIR/index.json`；`--catalog URL` 只接受 `https://` 与
@@ -259,13 +326,18 @@ adk-agent market install ID --catalog DIR|URL --market-keys FILE \
 
 ## 离线包
 
-- `market bundle --out FILE --catalog DIR` 生成 zip，成员恰好为 `index.json` 与
-  每个条目的 `package_path`（目录内相对路径，通常是 `packages/...`），不包含未
-  引用文件。
+- `market bundle --out FILE --catalog DIR` 生成 zip，成员恰好为 `index.json`、
+  每个条目的 `package_path`（目录内相对路径，通常是 `packages/...`）与可选的
+  `revocations.json`（仅当目录存在该文件），不包含未引用文件。写出撤销成员前
+  先验签。
 - `market import-bundle FILE --market-keys FILE --target ... --target-dir DIR`
-  先按第 2 节路径与大小规则校验成员集合，再验证索引签名与每个包，最后按
-  `install` 的同一套规则写入目标。
-- 未引用成员、重复/大小写冲突成员、被篡改的包、未知目录键一律拒绝。
+  先按第 2 节路径与大小规则校验成员集合，再验证索引签名、可选撤销文件签名与
+  每个包，最后按 `install` 的同一套规则检查撤销并写入目标。
+- 撤销文件仍不携带公钥；公钥由部署方通过 `--market-keys` 带外配置。
+- 目录没有撤销文件时，离线包也不写该成员；导入端视为“没有撤销数据”。
+- 未引用成员、重复/大小写冲突成员、被篡改的包、未知目录键一律拒绝。旧客户端
+  会按“未引用成员”拒绝含 `revocations.json` 的新离线包，这是有意的
+  fail-closed；升级两端后再生成/导入新包。
 
 ## 摘要
 
@@ -320,16 +392,27 @@ separators=(",", ":"), ensure_ascii=False)` 的 sha256，返回裸小写十六�
 | `market_untrusted` | key_id 未知、签名无效 |
 | `market_mismatch` | 包摘要、资产摘要或成员集合与声明不符 |
 | `market_unsafe` | 路径逃逸、符号链接、Windows 危险文件名 |
-| `market_limit` | 条目数、大小或压缩比超限 |
-| `market_unavailable` | 路径不可读、zip 损坏、非目录/zip |
+| `market_limit` | 条目数、大小或压缩比超限（含撤销文件超过 1 MiB 或超过 4096 项） |
+| `market_unavailable` | 路径不可读、zip 损坏、非目录/zip、显式撤销文件不存在或不可读 |
+| `market_revoked` | 目标 `(id, version)` 命中已验签的撤销列表 |
 
-CLI 失败时向 stderr 输出 `market verify failed: <code>: <detail>` 并退出 1。
+撤销文件字段非法、重复 `(id, version)`、`reason` 超限或 `catalog_id` 未配置按
+`market_invalid`；撤销签名无效或 `key_id` 不在该目录组按 `market_untrusted`；
+撤销 `catalog_id` 与索引不一致或 `package_digest` 不匹配按 `market_mismatch`。
+
+CLI 失败时向 stderr 输出 `market <verb> failed: <code>: <detail>` 并退出 1。
+`market_revoked` 的人读文本为
+`<id>@<version> is revoked: <reason>`（无 `reason` 时省略冒号段）。
 
 ## CLI
 
 ```
-adk-agent market verify PATH [--market-keys FILE]
+adk-agent market verify PATH [--market-keys FILE] [--market-revocations FILE]
 ```
+
+- 给了 `--market-revocations` 时，在包校验之后用该列表的 `catalog_id` 找
+  `catalogs` 组验签并检查目标版本；命中退出 1 `market_revoked`。
+- 未给时保持 ADR-0059 的纯包校验；目录命令自动发现同级撤销文件。
 
 成功输出：
 
@@ -356,3 +439,11 @@ verified <kind> <id>@<version> package_digest=<hex> key=<key_id>
 - `tests/test_market_conformance.py::test_market_check_script_rejects_an_invalid_cli_package`
 - `tests/test_market_build.py::test_builtin_market_sources_build_and_verify`
 - `tests/test_market_build.py::test_builtin_market_sources_include_a_cli_package`
+- `tests/test_market_revocations.py::test_market_revocations_accept_a_signed_list`
+- `tests/test_market_revocations.py::test_market_revocations_reject_a_tampered_signature`
+- `tests/test_market_revocations.py::test_market_revocations_missing_file_is_not_an_error`
+- `tests/test_market_revocations.py::test_market_verify_rejects_a_revoked_package`
+- `tests/test_market_revocations.py::test_market_install_rejects_a_revoked_package`
+- `tests/test_market_revocations.py::test_market_list_filters_revoked_entries`
+- `tests/test_market_revocations.py::test_market_bundle_round_trips_revocations`
+- `tests/test_market_revocations.py::test_market_import_bundle_rejects_a_revoked_package`

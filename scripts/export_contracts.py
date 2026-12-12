@@ -30,6 +30,7 @@ from adk_agent.core import (  # noqa: E402
     Invocation,
     MarketIndex,
     MarketPackage,
+    MarketRevocations,
     ModelGatewayRequest,
     OrchestrationPlan,
     Principal,
@@ -70,6 +71,7 @@ SCHEMAS: dict[str, type[BaseModel]] = {
     "release.schema.json": ConfigRelease,
     "market.schema.json": MarketPackage,
     "market_index.schema.json": MarketIndex,
+    "market_revocations.schema.json": MarketRevocations,
 }
 
 

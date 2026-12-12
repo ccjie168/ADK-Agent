@@ -11,8 +11,8 @@ import sys
 import tempfile
 import zipfile
 import zlib
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
@@ -22,14 +22,18 @@ from ..core.market import (
     MAX_COMPRESSION_RATIO,
     MAX_MEMBER_BYTES,
     MAX_MEMBERS,
+    MAX_REVOCATIONS_BYTES,
     MAX_TOTAL_BYTES,
     MarketError,
     MarketIndex,
     MarketIndexEntry,
     MarketPackage,
+    MarketRevocationEntry,
+    MarketRevocations,
     catalog_digest,
     package_tree_digest,
     platform_supports,
+    revocation_digest,
     safe_market_path,
 )
 from ..core.market_cli import CliToolSpec
@@ -215,6 +219,8 @@ class LoadedMarketCatalog:
     catalog_digest: str
     base: str
     raw: bytes
+    revocations: MarketRevocations | None = None
+    revocations_raw: bytes | None = None
 
 
 def load_market_index(source: str | Path) -> LoadedMarketCatalog:
@@ -242,7 +248,9 @@ def load_market_index(source: str | Path) -> LoadedMarketCatalog:
     return _build_catalog(raw, base)
 
 
-def verify_market_index(source: str | Path, trust: MarketTrust) -> LoadedMarketCatalog:
+def verify_market_index(
+    source: str | Path, trust: MarketTrust, *, with_revocations: bool = False
+) -> LoadedMarketCatalog:
     catalog = load_market_index(source)
     trust.verify_catalog(
         catalog.index.catalog_id,
@@ -250,18 +258,166 @@ def verify_market_index(source: str | Path, trust: MarketTrust) -> LoadedMarketC
         catalog.index.signature,
         catalog.index.key_id,
     )
+    if with_revocations:
+        discovered = load_catalog_revocations(catalog, trust)
+        if discovered is not None:
+            revocations, raw = discovered
+            catalog = replace(catalog, revocations=revocations, revocations_raw=raw)
     return catalog
 
 
+def load_catalog_revocations(
+    catalog: LoadedMarketCatalog, trust: MarketTrust
+) -> tuple[MarketRevocations, bytes] | None:
+    """Load, verify and scope the optional ``revocations.json`` beside the index."""
+    if catalog.base.startswith(("http://", "https://")):
+        url = catalog.base.rstrip("/") + "/revocations.json"
+        _check_catalog_url(url)
+        raw = _fetch_optional_bytes(url, MAX_REVOCATIONS_BYTES)
+        if raw is None:
+            return None
+    else:
+        path = Path(catalog.base) / "revocations.json"
+        try:
+            size = path.stat().st_size
+            if size > MAX_REVOCATIONS_BYTES:
+                raise MarketError("market_limit", "revocations exceed 1 MiB")
+            raw = path.read_bytes()
+        except FileNotFoundError:
+            return None
+        except MarketError:
+            raise
+        except OSError as exc:
+            raise MarketError("market_unavailable", f"cannot read revocations: {exc}") from None
+        if len(raw) > MAX_REVOCATIONS_BYTES:
+            raise MarketError("market_limit", "revocations exceed 1 MiB")
+    return _build_revocations(raw, trust, catalog.index.catalog_id), raw
+
+
+def load_market_revocations_file(path: str | Path, trust: MarketTrust) -> MarketRevocations:
+    """Load an explicitly requested revocation file; a missing file is an error."""
+    source = Path(path)
+    try:
+        if source.stat().st_size > MAX_REVOCATIONS_BYTES:
+            raise MarketError("market_limit", "revocations exceed 1 MiB")
+        raw = source.read_bytes()
+    except MarketError:
+        raise
+    except OSError as exc:
+        raise MarketError("market_unavailable", f"cannot read revocations: {exc}") from None
+    return _build_revocations(raw, trust)
+
+
+def _build_revocations(
+    raw: bytes,
+    trust: MarketTrust,
+    expected_catalog_id: str | None = None,
+) -> MarketRevocations:
+    if len(raw) > MAX_REVOCATIONS_BYTES:
+        raise MarketError("market_limit", "revocations exceed 1 MiB")
+    try:
+        revocations = MarketRevocations.model_validate_json(raw)
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        if first.get("type") == "too_long" and first.get("loc") == ("entries",):
+            raise MarketError("market_limit", "revocations exceed 4096 entries") from None
+        raise MarketError(
+            "market_invalid", f"{first.get('loc', ())}: {first.get('msg', 'invalid')}"
+        ) from None
+    trust.verify_catalog(
+        revocations.catalog_id,
+        revocation_digest(revocations),
+        revocations.signature,
+        revocations.key_id,
+    )
+    if expected_catalog_id is not None and revocations.catalog_id != expected_catalog_id:
+        raise MarketError("market_mismatch", "revocations catalog_id does not match the catalog")
+    return revocations
+
+
+def _revocation_for(
+    revocations: MarketRevocations | None, package_id: str, version: str
+) -> MarketRevocationEntry | None:
+    if revocations is None:
+        return None
+    for entry in revocations.entries:
+        if entry.id == package_id and entry.version == version:
+            return entry
+    return None
+
+
+def _raise_revoked(entry: MarketRevocationEntry, package_digest: str | None) -> None:
+    if entry.package_digest is not None and entry.package_digest != package_digest:
+        raise MarketError(
+            "market_mismatch",
+            f"revocation digest for {entry.id}@{entry.version} does not match the package",
+        )
+    detail = f"{entry.id}@{entry.version} is revoked"
+    if entry.reason:
+        detail = f"{detail}: {entry.reason}"
+    raise MarketError("market_revoked", detail)
+
+
+def enforce_not_revoked(
+    revocations: MarketRevocations | None,
+    package_id: str,
+    version: str,
+    package_digest: str | None,
+) -> None:
+    entry = _revocation_for(revocations, package_id, version)
+    if entry is not None:
+        _raise_revoked(entry, package_digest)
+
+
+def filter_revoked_entries(
+    entries: Iterable[MarketIndexEntry], revocations: MarketRevocations | None
+) -> list[MarketIndexEntry]:
+    if revocations is None:
+        return list(entries)
+    kept: list[MarketIndexEntry] = []
+    for entry in entries:
+        revocation = _revocation_for(revocations, entry.id, entry.version)
+        if revocation is None:
+            kept.append(entry)
+            continue
+        if revocation.package_digest is not None and (
+            revocation.package_digest != entry.package_digest
+        ):
+            raise MarketError(
+                "market_mismatch",
+                f"revocation digest for {entry.id}@{entry.version} "
+                "does not match the catalog entry",
+            )
+    return kept
+
+
 def select_market_entry(
-    catalog: LoadedMarketCatalog, package_id: str, version: str | None = None
+    catalog: LoadedMarketCatalog,
+    package_id: str,
+    version: str | None = None,
+    *,
+    skip_revoked: bool = True,
+    enforce_revocations: bool = True,
 ) -> MarketIndexEntry:
     matches = [entry for entry in catalog.index.entries if entry.id == package_id]
     if version is not None:
         matches = [entry for entry in matches if entry.version == version]
-    if not matches:
+        if not matches:
+            raise MarketError("market_invalid", f"catalog has no {package_id!r} entry")
+        entry = max(matches, key=lambda item: _version_key(item.version))
+        if enforce_revocations:
+            enforce_not_revoked(catalog.revocations, entry.id, entry.version, entry.package_digest)
+        return entry
+    if skip_revoked:
+        matches = filter_revoked_entries(matches, catalog.revocations)
+        if not matches:
+            raise MarketError("market_invalid", f"catalog has no {package_id!r} entry")
+    elif not matches:
         raise MarketError("market_invalid", f"catalog has no {package_id!r} entry")
-    return max(matches, key=lambda entry: _version_key(entry.version))
+    entry = max(matches, key=lambda item: _version_key(item.version))
+    if enforce_revocations:
+        enforce_not_revoked(catalog.revocations, entry.id, entry.version, entry.package_digest)
+    return entry
 
 
 def fetch_market_package(
@@ -327,6 +483,11 @@ async def install_market_package(
 def write_market_bundle(catalog: LoadedMarketCatalog, trust: MarketTrust, out: str | Path) -> Path:
     if catalog.base.startswith(("http://", "https://")):
         raise MarketError("market_invalid", "bundles need a local catalog directory")
+    revocations_raw = catalog.revocations_raw
+    if revocations_raw is None:
+        discovered = load_catalog_revocations(catalog, trust)
+        if discovered is not None:
+            revocations_raw = discovered[1]
     target = Path(out)
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=target.parent, prefix=".market-bundle-")
@@ -335,6 +496,8 @@ def write_market_bundle(catalog: LoadedMarketCatalog, trust: MarketTrust, out: s
     try:
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("index.json", catalog.raw)
+            if revocations_raw is not None:
+                archive.writestr("revocations.json", revocations_raw)
             for entry in catalog.index.entries:
                 source = Path(catalog.base) / entry.package_path
                 data = source.read_bytes()
@@ -349,7 +512,11 @@ def write_market_bundle(catalog: LoadedMarketCatalog, trust: MarketTrust, out: s
 
 def read_market_bundle(
     path: str | Path, trust: MarketTrust
-) -> tuple[MarketIndex, list[tuple[MarketIndexEntry, LoadedMarketPackage]]]:
+) -> tuple[
+    MarketIndex,
+    MarketRevocations | None,
+    list[tuple[MarketIndexEntry, LoadedMarketPackage]],
+]:
     try:
         archive = zipfile.ZipFile(path)
     except (OSError, zipfile.BadZipFile) as exc:
@@ -366,15 +533,24 @@ def read_market_bundle(
         catalog.index.signature,
         catalog.index.key_id,
     )
+    raw_revocations = files.get("revocations.json")
     expected = {"index.json"} | {entry.package_path for entry in catalog.index.entries}
+    if raw_revocations is not None:
+        expected.add("revocations.json")
     if set(files) != expected:
         raise MarketError("market_mismatch", "bundle members do not match the catalog")
+    revocations = (
+        _build_revocations(raw_revocations, trust, catalog.index.catalog_id)
+        if raw_revocations is not None
+        else None
+    )
     loaded: list[tuple[MarketIndexEntry, LoadedMarketPackage]] = []
     for entry in catalog.index.entries:
         package = verify_market_package_bytes(files[entry.package_path], trust)
         _check_identity(entry, package)
+        enforce_not_revoked(revocations, entry.id, entry.version, package.package_digest)
         loaded.append((entry, package))
-    return catalog.index, loaded
+    return catalog.index, revocations, loaded
 
 
 def _build_catalog(raw: bytes, base: str) -> LoadedMarketCatalog:
@@ -414,6 +590,33 @@ def _fetch_bytes(url: str, limit: int) -> bytes:
             httpx.Client(trust_env=False, follow_redirects=False, timeout=10.0) as client,
             client.stream("GET", url) as response,
         ):
+            if response.status_code != 200:
+                raise MarketError("market_unavailable", f"{url} returned {response.status_code}")
+            for chunk in response.iter_bytes():
+                total += len(chunk)
+                if total > limit:
+                    raise MarketError("market_limit", "downloaded content exceeds its cap")
+                chunks.append(chunk)
+    except httpx.HTTPError as exc:
+        raise MarketError("market_unavailable", f"cannot fetch {url}: {exc}") from None
+    return b"".join(chunks)
+
+
+def _fetch_optional_bytes(url: str, limit: int) -> bytes | None:
+    """Fetch an optional same-directory file; HTTP 404 means it does not exist."""
+    try:
+        import httpx
+    except ImportError:
+        raise MarketError("market_unavailable", "httpx is not installed") from None
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        with (
+            httpx.Client(trust_env=False, follow_redirects=False, timeout=10.0) as client,
+            client.stream("GET", url) as response,
+        ):
+            if response.status_code == 404:
+                return None
             if response.status_code != 200:
                 raise MarketError("market_unavailable", f"{url} returned {response.status_code}")
             for chunk in response.iter_bytes():

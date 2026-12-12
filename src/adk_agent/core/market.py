@@ -19,6 +19,8 @@ MAX_MEMBERS = 256
 MAX_MEMBER_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_BYTES = 64 * 1024 * 1024
 MAX_COMPRESSION_RATIO = 100
+MAX_REVOCATIONS = 4096
+MAX_REVOCATIONS_BYTES = 1024 * 1024
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 _VERSION = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
@@ -313,6 +315,101 @@ class MarketIndex(BaseModel):
         return self
 
 
+class MarketRevocationEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    version: str
+    package_digest: str | None = None
+    reason: str | None = Field(default=None, min_length=1, max_length=200)
+    revoked_at: datetime | None = None
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, value: str) -> str:
+        if not _ID.match(value) or len(value.split(".")) < 3:
+            raise ValueError("id must be lowercase, at least three segments, and safe")
+        return value
+
+    @field_validator("version")
+    @classmethod
+    def _version(cls, value: str) -> str:
+        if not _VERSION.match(value):
+            raise ValueError("version must be semver")
+        return value
+
+    @field_validator("package_digest")
+    @classmethod
+    def _digest(cls, value: str | None) -> str | None:
+        if value is not None and not _SHA256.match(value):
+            raise ValueError("package_digest must be 64 lowercase hex characters")
+        return value
+
+    @field_validator("reason")
+    @classmethod
+    def _reason(cls, value: str | None) -> str | None:
+        if value is not None and any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+            raise ValueError("reason must not contain control characters")
+        return value
+
+    @field_validator("revoked_at")
+    @classmethod
+    def _revoked_at(cls, value: datetime | None) -> datetime | None:
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("revoked_at must be timezone-aware")
+        return value
+
+
+class MarketRevocations(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal[1]
+    catalog_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    generated_at: datetime
+    entries: list[MarketRevocationEntry] = Field(max_length=MAX_REVOCATIONS)
+    signature: str
+    key_id: str
+
+    @field_validator("signature")
+    @classmethod
+    def _signature(cls, value: str) -> str:
+        if not _SIGNATURE.match(value):
+            raise ValueError("signature must be 128 lowercase hex characters")
+        return value
+
+    @field_validator("key_id")
+    @classmethod
+    def _key_id(cls, value: str) -> str:
+        if not _KEY_ID.match(value):
+            raise ValueError("key_id is not a safe key id")
+        return value
+
+    @field_validator("generated_at")
+    @classmethod
+    def _generated_at(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("generated_at must be timezone-aware")
+        return value
+
+    @model_validator(mode="after")
+    def _unique_entries(self) -> MarketRevocations:
+        keys = [(entry.id, entry.version) for entry in self.entries]
+        if len(set(keys)) != len(keys):
+            raise ValueError("revocations must be unique by (id, version)")
+        return self
+
+
+def revocation_payload(revocations: MarketRevocations) -> dict[str, Any]:
+    payload = revocations.model_dump(mode="json")
+    for key in ("signature", "generated_at"):
+        payload.pop(key, None)
+    return payload
+
+
+def revocation_digest(revocations: MarketRevocations) -> str:
+    return canonical_digest(revocation_payload(revocations))
+
+
 def catalog_payload(index: MarketIndex) -> dict[str, Any]:
     payload = index.model_dump(mode="json")
     for key in ("signature", "generated_at"):
@@ -365,6 +462,8 @@ __all__ = [
     "MAX_COMPRESSION_RATIO",
     "MAX_MEMBER_BYTES",
     "MAX_MEMBERS",
+    "MAX_REVOCATIONS",
+    "MAX_REVOCATIONS_BYTES",
     "MAX_TOTAL_BYTES",
     "MarketAsset",
     "MarketEntryPermissions",
@@ -374,9 +473,13 @@ __all__ = [
     "MarketPackage",
     "MarketPermissions",
     "MarketPlatform",
+    "MarketRevocationEntry",
+    "MarketRevocations",
     "catalog_digest",
     "catalog_payload",
     "package_tree_digest",
     "platform_supports",
+    "revocation_digest",
+    "revocation_payload",
     "safe_market_path",
 ]

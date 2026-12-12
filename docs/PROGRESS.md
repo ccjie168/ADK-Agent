@@ -351,22 +351,26 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
   ADR-0060 已标记 Accepted；379–382 全部交付。契约
   `docs/contracts/market.md`、`docs/contracts/cli.md`；证据
   `docs/evidence/SLICE-382-cli-install.txt`。PR #492（未合并）。
-- **P1 市场运维硬化**（按此顺序；设计见
-  `docs/decisions/ADR-0061-market-operations.md`，**Proposed，待用户确认**）：
-  - **ADR-0061（Proposed，2026-12-12）**：覆盖下面第 2、3 项的撤销、兼容元数据与
-    安装文件信任决策，建议切片 386–389；用户确认前不进入实现，确认后再把切片
-    写入本节并分配 spec。
-  1. `--cli-enable` id/路径包含校验 — **已随 SLICE-382 交付**：拒绝路径分隔符、
-     `..`、盘符与绝对路径，并确认解析后的 `<id>.json` 仍在 `--cli-tools-dir`
-     下（含符号链接逃逸）。
-  2. 安装文件加载时复核，或明确记录为残余风险：重算包摘要并与目录签名/安装记录
-     比对；不实现则必须在文档写明“安装后文件可被替换”的风险与部署侧补偿。
-     **实现重算可直接切片**；**接受残余风险需用户确认**；若引入新签名/记录格式
-     **需用户确认 ADR**。ADR-0061 推荐“本地写信任 + 部署补偿”，待确认。
-  3. 撤销与兼容元数据设计：按包/版本撤销列表、撤销检查、兼容矩阵字段与校验规则。
-     **需用户确认 ADR**（新增/变更目录契约与行为）。设计见 ADR-0061：签名撤销
-     列表按目录键、按 `(id, version)` 精确撤销；v1 不新增兼容字段，只强制平台
-     范围；待确认。
+- **P1 市场运维硬化**（设计见 `docs/decisions/ADR-0061-market-operations.md`，
+  **2026-12-12 用户逐条确认，Accepted**）：
+  - **SLICE-387 撤销列表核心（full，安全面）— 已交付，未合并**：
+    `MarketRevocations`/`MarketRevocationEntry` 与 `revocation_digest`；
+    目录/URL 自动发现与目录键验签；`market verify --market-revocations FILE`、
+    `list` 过滤、`show` 跳过、`install`/`import-bundle` 拒绝，`market_revoked`
+    错误码；离线包可选 `revocations.json` 成员。已安装包不自动停用；`--force`
+    与 `--allow-downgrade` 不能绕过。契约 `docs/contracts/market.md`、
+    `docs/contracts/cli.md` 与 `market_revocations.schema.json`；证据
+    `docs/evidence/SLICE-387-market-revocation.txt`。控制台接入在 388。
+  - **SLICE-388 撤销接入控制台与目录 CI（待开工）**：`GET /api/market/catalog`
+    过滤撤销条目，`POST /api/market/install` 返回 409 `market_revoked`，补
+    `docs/contracts/console.md` 映射；评估 `scripts/check_market.py` 的撤销校验。
+  - **SLICE-389 安装文件信任落地（待开工）**：把本地写信任威胁模型、部署补偿与
+    已安装包处置 runbook 写进 `docs/contracts/cli.md` 与
+    `docs/guides/operations.md`，补锁定用例。
+  - **SLICE-390 兼容边界锁定（待开工）**：契约写清平台/OS/二进制检查边界，
+    锁定 `list` 不过滤平台、`install` 强制平台、`--cli-path` 才检查 OS/二进制、
+    `requires.binaries[].version` 不执行；不改 schema。
+  - `--cli-enable` id/路径包含校验已随 SLICE-382 交付。
 - **P2 生产硬化**：
   1. 共享市场安装状态，或明确单写者约束：为多副本提供 Postgres 后端，或在运维
      手册写明市场安装状态只支持单副本/单机并给出部署禁令。**共享后端需 ADR**；
