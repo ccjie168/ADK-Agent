@@ -400,8 +400,16 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      deferred，仅保留文件状态后端接缝。证据
      `docs/evidence/SLICE-392-market-install-lock.txt`。
      下一步：等用户批准多副本共享状态后再评估 Postgres 后端。
-  2. Windows Job 回退/限制文档：写清 Job Object 失败、无法分配、无资源配额时的
-     行为与部署建议。**文档可直接切片**；**新增回退路径需切片 + 契约更新**。
+  2. Windows Job 限制文档与锁定：**SLICE-393（micro，低）— 已交付，未合并**。
+     契约与运维手册写清 Windows 上 Job Object 是 CLI 执行与进程树终止的强制
+     要求；网关自身在禁止 breakaway 的 Job 中时分配失败，先终止并等待已启动
+     子进程再固定 `cli_unavailable`（fail-closed，不崩溃、不留孤儿）；支持
+     部署为服务或独立进程，不放在 IDE/CI Job 沙箱；诊断用 `IsProcessInJob`；
+     `taskkill /T` 不是 v1 回退；残余风险已写明。新增锁定用例
+     `test_job_assignment_failure_maps_to_cli_unavailable_and_cleans_child`
+     覆盖失败映射与子进程清理，不改 `src/`。证据
+     `docs/evidence/SLICE-393-windows-job-limit.txt`。新增回退路径仍需切片 +
+     契约更新。
   3. legacy 控制台退役计划：迁移判据、保留期限与删除顺序。**需用户确认 ADR**
      （产品决策与兼容承诺）。
 - **P3 生态冷启动**：

@@ -486,13 +486,41 @@ Ed25519 发布者签名、平台范围、路径与归档限制。信任键来自
 - 超时 `timeout_seconds`（1–120 秒），终止整棵进程树：POSIX `killpg`，
   Windows Job Object。stdout 上限 `max_output_bytes`，stderr 上限 64 KiB；
   边读边截断，超限终止并返回 `cli_output_limit`。Windows 上 Job Object 分配
-  失败时终止已启动的子进程并以 `cli_unavailable` 拒绝，不留孤儿进程。
+  失败时终止已启动的子进程并以 `cli_unavailable` 拒绝，不留孤儿进程；细节见
+  下方「Windows Job Object 要求」。Windows 上 `taskkill /T` **不是** v1 的
+  进程树终止回退。
 - 错误码：`cli_not_allowed`（未声明/缺参/值不符）、`cli_timeout`、
   `cli_output_limit`、`cli_failed`（非 0 退出，带退出码）、
   `cli_output_invalid`（`output=json` 但 stdout 不是 JSON）、
   `cli_unavailable`（命令/密钥/版本检查失败）。
 - `tool.call` 审计新增 `tool_kind=cli`、`exit_code`、`truncated`；只记退出码与
   输出哈希，不记原始输出或密钥。
+
+#### Windows Job Object 要求（v1）
+
+- Windows 上执行 CLI 工具前，网关为每个子进程创建一个 Job Object 并立即
+  `AssignProcessToJobObject`。超时、stdout/stderr 超限或取消时用
+  `TerminateJobObject` 终止整个 Job，因此孙进程也被收束；只 `proc.kill()`
+  不够。Job Object 是该平台执行 CLI 工具的**强制要求**。
+- 若分配失败（典型是网关进程自身已在一个不允许 breakaway 的 Job 中，例如
+  IDE 终端或 CI runner 为清理进程创建的 Job），网关先终止已经启动的子进程、
+  等待其退出，再以 `cli_unavailable` 失败关闭。这是预期的拒绝而不是崩溃：
+  网关继续提供服务，只有该 CLI 工具调用不可用；不留孤儿进程。
+- 支持的部署方式是让 `serve-tool-gateway` 作为 Windows 服务或独立进程运行，
+  不要从会限制子进程的 IDE 终端或 CI Job 沙箱里直接拉起。v1 不请求
+  `CREATE_BREAKAWAY_FROM_JOB`，也不设置 `JOB_OBJECT_LIMIT_BREAKAWAY_OK`：
+  宿主的进程清理边界优先，平台不为拿到独立 Job 而削弱它。
+- 诊断：失败调用带固定错误码 `cli_unavailable`（detail 含
+  `cannot assign the job object`）。用 `IsProcessInJob(OpenProcess(
+  PROCESS_QUERY_LIMITED_INFORMATION), NULL, &in_job)` 确认网关进程是否在 Job
+  中；具体命令见 `docs/guides/operations.md` 的「Windows Job Object 与 CLI
+  执行」。
+- 非回退：`taskkill /T` 按 PID 树竞态终止，PID 可被复用且不覆盖 Job 语义；
+  v1 不提供该回退，也不因分配失败降级为只杀直接子进程。
+- 残余风险：在受限 Job 中部署时 CLI 工具按设计不可用，重试无益；从 spawn 到
+  分配完成之间子进程极短时间不受网关 Job 约束（失败时会立即终止）；外层
+  Job 的 kill-on-close 等策略仍由宿主决定；不同 Windows 版本的嵌套 Job 行为
+  可能不同，本契约只承诺上文的失败关闭语义。
 
 ## `adk-agent serve-registry --database-url URL [--artifact-dir DIR | $ARTIFACT_URL] [--artifact-keys FILE | $ADK_ARTIFACT_KEYS] [--credentials-dir DIR | --credential-db URL | $CREDENTIAL_DATABASE_URL] [--oidc-config FILE] [--rate-limit N --rate-limit-window SECONDS]`
 
@@ -898,3 +926,4 @@ M1 的 `signature` 是 `sha256:<digest>` 完整性标记。它不是密钥签名
 - `tests/test_market_revocations.py::test_market_verify_rejects_a_revoked_package`
 - `tests/test_cli_tools.py::test_cli_tools_reject_unsafe_package_ids`
 - `tests/test_cli_tools.py::test_cli_tools_reject_an_escaped_tool_file`
+- `tests/test_cli_job_limit.py::test_job_assignment_failure_maps_to_cli_unavailable_and_cleans_child`

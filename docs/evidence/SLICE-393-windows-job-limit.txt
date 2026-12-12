@@ -1,0 +1,58 @@
+SLICE-393 Windows Job 限制文档与锁定（P2 生产硬化）验证记录
+日期: 2026-12-13
+基线: master 167be35（SLICE-392 已合并）
+分支: slice-393-windows-job-limit
+档位: micro（文档 + 锁定用例，不改 src/，无行为变化）
+
+红态与锁定说明
+- 本切片锁定 SLICE-381 已修复并交付的行为：Windows Job 分配失败时先终止并
+  等待已启动的子进程，再把失败映射为 cli_unavailable，不留孤儿。该行为在
+  基线即已实现，新增用例在基线即为绿，无法先写红态；按
+  docs/guides/slice-checklist.md 在 spec 的「红态说明」记录。
+- 文档反例（改动前会被推翻的旧内容）：
+  * docs/contracts/cli.md 旧句只写“Windows 上 Job Object 分配失败时终止已启动
+    的子进程并以 cli_unavailable 拒绝”，没有写清 Job 是强制要求、宿主 Job
+    禁止 breakaway 的根因、支持部署、IsProcessInJob 诊断与 taskkill /T 非回退。
+  * docs/guides/operations.md 没有 CLI 执行的 Windows Job 小节，也没有故障
+    模式行；“CLI 工具不可用”会被误判为崩溃或需要重试的瞬时错误。
+- 新增锁定用例（基线即绿）：
+  tests/test_cli_job_limit.py::test_job_assignment_failure_maps_to_cli_unavailable_and_cleans_child
+  monkeypatch _assign_job 抛 CliToolError(cli_unavailable)，同时 spy _terminate；
+  断言 _terminate 以 job=None 被调用、子进程 returncode 已置（已退出），且
+  最终异常码为 cli_unavailable。用例跨平台运行（不依赖 POSIX 假命令）。
+
+定向结果
+- python -m pytest tests/test_cli_job_limit.py -q -> 1 passed。
+- python -m pytest tests/test_cli_job_limit.py tests/test_deploy_manifests.py -q
+  -> 6 passed。
+- python scripts/check_specs.py -> PASS（活跃 spec 章节齐全，引用的用例名真实
+  存在；cli.md 守护用例引用可解析）。
+
+契约与运维手册
+- docs/contracts/cli.md：声明式 CLI 工具一节的超时/进程树条目补充“taskkill /T
+  不是 v1 回退”，新增「Windows Job Object 要求（v1）」：强制要求、分配失败的
+  fail-closed 语义、支持部署（服务/独立进程，不请求 breakaway）、
+  IsProcessInJob 诊断、非回退与残余风险；守护用例追加新用例。
+- docs/guides/operations.md：新增「Windows Job Object 与 CLI 执行」小节
+  （失败模式、支持部署、check_job.py 诊断脚本、非回退、残余风险），故障模式
+  表新增“网关在限制子进程的 Windows Job 中”一行。
+- docs/PROGRESS.md：P2 第 2 项记 SLICE-393 已交付、未合并并引用本证据。
+
+门禁（最终树）
+- python scripts/check.py --fast -> ALL PASS（7 步：format / lint / types /
+  layering / specs / test / secrets）；3230 passed, 130 skipped；覆盖率 81.07%
+  （阈值 80%）。
+- python scripts/check.py --full -> ALL PASS（9 步：fast 7 步 + sast / deps）；
+  3230 passed, 130 skipped；覆盖率 81.07%（阈值 80%）；pip-audit 无已知漏洞，
+  40 条已接受忽略。
+
+证据路径
+- 本文件
+- 锁定用例：tests/test_cli_job_limit.py（1 个用例）
+- spec：docs/specs/SLICE-393-windows-job-limit.md
+- 契约：docs/contracts/cli.md；运维手册：docs/guides/operations.md
+
+残余风险 / 明确非目标
+- 不新增回退路径、不请求 breakaway；受限 Job 中 CLI 工具按设计不可用。
+- 不同 Windows 版本的嵌套 Job 行为可能不同，平台只承诺失败关闭语义。
+- 本切片不改 src/，不改变 Job 分配、终止或错误映射行为。
