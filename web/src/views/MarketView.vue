@@ -28,6 +28,7 @@ const ERROR_TEXT: Record<string, string> = {
   market_invalid: "目录或包校验失败，未写入任何内容。",
   market_unavailable: "目录不可用，无法读取。",
   market_mismatch: "包内容与目录声明不一致，已拒绝。",
+  market_revoked: "该版本已被目录撤销，无法安装/升级。",
   market_unsafe: "包路径不安全，已拒绝。",
   market_limit: "包或目录超出大小限制，已拒绝。",
   forbidden: "无操作权限：需要 connectors.manage。",

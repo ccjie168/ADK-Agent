@@ -149,7 +149,9 @@ from .registry import (
 )
 from .registry.market import (
     MarketTrust,
+    enforce_not_revoked,
     fetch_market_package,
+    filter_revoked_entries,
     install_market_package,
     select_market_entry,
     verify_market_index,
@@ -223,6 +225,7 @@ _MARKET_STATUS = {
     "market_unsafe": 400,
     "market_untrusted": 403,
     "market_mismatch": 409,
+    "market_revoked": 409,
     "market_limit": 413,
     "market_unavailable": 502,
 }
@@ -5475,7 +5478,9 @@ def build_console_app(
         if market_catalog is None or market_trust is None:
             return None, JSONResponse({"error": "market_not_configured"}, status_code=404)
         try:
-            loaded = await asyncio.to_thread(verify_market_index, market_catalog, market_trust)
+            loaded = await asyncio.to_thread(
+                verify_market_index, market_catalog, market_trust, with_revocations=True
+            )
         except MarketError as exc:
             logger.warning("market catalog read failed: %s", exc.code)
             return None, JSONResponse(
@@ -5493,6 +5498,13 @@ def build_console_app(
         if failure is not None:
             return failure
         index = loaded.index
+        try:
+            entries = await asyncio.to_thread(
+                filter_revoked_entries, index.entries, loaded.revocations
+            )
+        except MarketError as exc:
+            logger.warning("market catalog filter failed: %s", exc.code)
+            return JSONResponse({"error": exc.code}, status_code=_MARKET_STATUS.get(exc.code, 400))
         return {
             "catalog_id": index.catalog_id,
             "generated_at": index.generated_at.isoformat(),
@@ -5508,7 +5520,7 @@ def build_console_app(
                     "data_classes": list(entry.data_classes),
                     "risk_level": entry.risk_level,
                 }
-                for entry in index.entries
+                for entry in entries
             ],
         }
 
@@ -5542,10 +5554,24 @@ def build_console_app(
         if failure is not None:
             return failure
         try:
-            entry = await asyncio.to_thread(select_market_entry, loaded, package_id, version)
+            entry = await asyncio.to_thread(
+                select_market_entry,
+                loaded,
+                package_id,
+                version,
+                skip_revoked=False,
+                enforce_revocations=False,
+            )
             if entry.kind != "connector":
                 raise MarketError("market_invalid", f"{entry.id} is not a connector")
             package = await asyncio.to_thread(fetch_market_package, loaded, entry, market_trust)
+            await asyncio.to_thread(
+                enforce_not_revoked,
+                loaded.revocations,
+                entry.id,
+                entry.version,
+                package.package_digest,
+            )
             await install_market_package(
                 entry,
                 package,

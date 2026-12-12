@@ -1,0 +1,40 @@
+SLICE-388 控制台撤销接入（ADR-0061 切片 2）验证记录
+日期: 2026-12-12
+基线: master 49f46f4（SLICE-387 撤销核心已合并）
+分支: slice-388-console-revocation
+
+红态（实现前）
+- 在 `tests/test_console_market.py` 追加 8 个用例后，
+  `python -m pytest tests/test_console_market.py -q` -> 7 failed, 9 passed。
+  失败覆盖：目录仍返回已撤销条目；篡改撤销签名后目录与安装仍返回 200；
+  非法撤销文件仍返回 200；撤销版本仍安装成功（201）；`force` 重装已撤销版本
+  仍返回 201；`web/dist` 不含撤销文案。
+- `test_console_market_install_allows_unrevoked_with_revocations` 是回归守
+  卫，基线预期为绿；用于锁定“目录新增合法撤销文件不会回退未撤销安装”。
+
+绿态（实现后）
+- `python -m pytest tests/test_console_market.py -q` -> 16 passed。
+- `npm run build`（`web/`）-> `dist/assets/index-Bzp2I7jF.js` 238.40 kB；
+  `dist/index.html` 引用新 bundle，旧 `index-CXlJ8MLB.js` 删除。
+- `python scripts/check_specs.py` -> active slices 与契约守护用例引用全部存在。
+
+门禁
+- `python scripts/check.py --fast` -> ALL PASS（format / lint / types / layering /
+  specs / test / secrets）；3209 passed, 128 skipped；覆盖率 80.66%（阈值 80%）。
+- `python scripts/check.py --full` -> ALL PASS（format / lint / types / layering /
+  specs / test / sast / deps / secrets，9 步）；test 步与上面同源：3209 passed,
+  128 skipped，覆盖率 80.66%；pip-audit `No known vulnerabilities found, 40 ignored`。
+
+证据路径
+- 本文件
+- 测试：`tests/test_console_market.py`（新增 8 个用例）
+- 契约：`docs/contracts/console.md`「市场目录」的撤销发现、目录过滤与
+  `market_revoked` -> 409 映射
+- 前端：`web/src/views/MarketView.vue`、`web/dist/`
+- 进度：`docs/PROGRESS.md` P1「SLICE-388」
+
+残余
+- 已安装包不自动停用/删除，运行时 v1 不检查撤销（ADR-0061 第 1.4 节）。
+- `scripts/check_market.py` 的撤销校验评估未纳入本切片，留待后续。
+- 控制台每次目录读取/安装都重新读取撤销文件；URL 目录不可达时按
+  `market_unavailable` fail-closed。

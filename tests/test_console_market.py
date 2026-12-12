@@ -13,7 +13,13 @@ from google.adk.agents import LlmAgent
 
 from adk_agent.audit import ListAuditSink
 from adk_agent.console import build_console_app
-from adk_agent.core.market import MarketIndex, catalog_digest, package_tree_digest
+from adk_agent.core.market import (
+    MarketIndex,
+    MarketRevocations,
+    catalog_digest,
+    package_tree_digest,
+    revocation_digest,
+)
 from adk_agent.registry import FileConnectorStore
 from adk_agent.registry.market import MarketTrust, load_market_package
 from adk_agent.registry.signing import sign_digest
@@ -317,3 +323,246 @@ def test_console_market_errors_map_to_status_codes(tmp_path):
     assert unavailable.json() == {"error": "market_unavailable"}
     assert not_configured.status_code == 404
     assert not_configured.json() == {"error": "market_not_configured"}
+
+
+def _write_revocations(
+    catalog: Path,
+    key,
+    entries: list[dict],
+    *,
+    catalog_id: str = "official",
+    key_id: str = "catalog-1",
+) -> Path:
+    document = {
+        "schema_version": 1,
+        "catalog_id": catalog_id,
+        "generated_at": NOW.isoformat(),
+        "entries": entries,
+        "signature": "0" * 128,
+        "key_id": key_id,
+    }
+    parsed = MarketRevocations(**document)
+    document["signature"] = sign_digest(revocation_digest(parsed), key)
+    path = catalog / "revocations.json"
+    path.write_text(MarketRevocations(**document).model_dump_json(), encoding="utf-8")
+    return path
+
+
+def _revoke(catalog: Path, key, *versions: str) -> Path:
+    return _write_revocations(
+        catalog,
+        key,
+        [
+            {
+                "id": "connector.sap.material",
+                "version": version,
+                "reason": "malicious connector",
+            }
+            for version in versions
+        ],
+    )
+
+
+def _store_root(tmp_path: Path) -> Path:
+    return tmp_path / "connectors"
+
+
+def _assert_nothing_installed(tmp_path: Path) -> None:
+    root = _store_root(tmp_path)
+    assert not (root / "connector.sap.material.json").exists()
+    assert not (root / ".market/installed.json").exists()
+
+
+def test_console_market_catalog_hides_revoked_entries(tmp_path):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    catalog = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        [{"version": "1.0.0"}, {"version": "2.0.0"}],
+    )
+    _revoke(catalog, catalog_key, "1.0.0")
+    app = _app(tmp_path, catalog=str(catalog), trust=_trust(catalog_key, publisher_key))
+
+    with TestClient(app) as client:
+        listed = client.get("/api/market/catalog", headers=AUTH)
+
+    assert listed.status_code == 200
+    versions = [entry["version"] for entry in listed.json()["entries"]]
+    assert versions == ["2.0.0"]
+
+
+def test_console_market_revocation_tamper_fails_closed(tmp_path):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    catalog = _catalog(tmp_path, catalog_key, publisher_key)
+    path = _revoke(catalog, catalog_key, "1.0.0")
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["signature"] = ("1" if document["signature"][0] != "1" else "2") + "0" * 127
+    path.write_text(json.dumps(document), encoding="utf-8")
+    sink = ListAuditSink()
+    app = _app(
+        tmp_path,
+        catalog=str(catalog),
+        trust=_trust(catalog_key, publisher_key),
+        audit=sink,
+    )
+
+    with TestClient(app) as client:
+        listed = client.get("/api/market/catalog", headers=AUTH)
+        installed = client.post(
+            "/api/market/install", json={"id": "connector.sap.material"}, headers=AUTH
+        )
+
+    assert listed.status_code == 403
+    assert listed.json() == {"error": "market_untrusted"}
+    assert "entries" not in listed.json()
+    assert installed.status_code == 403
+    assert installed.json() == {"error": "market_untrusted"}
+    _assert_nothing_installed(tmp_path)
+    assert not [item for item in sink.recent() if item.action == "market.install"]
+
+
+def test_console_market_revocation_malformed_fails_closed(tmp_path):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    catalog = _catalog(tmp_path, catalog_key, publisher_key)
+    (catalog / "revocations.json").write_text('{"schema_version": "bad"}', encoding="utf-8")
+    app = _app(tmp_path, catalog=str(catalog), trust=_trust(catalog_key, publisher_key))
+
+    with TestClient(app) as client:
+        listed = client.get("/api/market/catalog", headers=AUTH)
+        installed = client.post(
+            "/api/market/install", json={"id": "connector.sap.material"}, headers=AUTH
+        )
+
+    assert listed.status_code == 400
+    assert listed.json() == {"error": "market_invalid"}
+    assert installed.status_code == 400
+    assert installed.json() == {"error": "market_invalid"}
+    _assert_nothing_installed(tmp_path)
+
+
+def test_console_market_install_rejects_a_revoked_version(tmp_path):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    catalog = _catalog(tmp_path, catalog_key, publisher_key)
+    _revoke(catalog, catalog_key, "1.0.0")
+    sink = ListAuditSink()
+    app = _app(
+        tmp_path,
+        catalog=str(catalog),
+        trust=_trust(catalog_key, publisher_key),
+        audit=sink,
+    )
+
+    with TestClient(app) as client:
+        installed = client.post(
+            "/api/market/install", json={"id": "connector.sap.material"}, headers=AUTH
+        )
+
+    assert installed.status_code == 409
+    assert installed.json() == {"error": "market_revoked"}
+    _assert_nothing_installed(tmp_path)
+    assert not [item for item in sink.recent() if item.action == "market.install"]
+
+
+def test_console_market_install_refuses_revoked_highest_version(tmp_path):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    catalog = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        [{"version": "1.0.0"}, {"version": "2.0.0"}],
+    )
+    _revoke(catalog, catalog_key, "2.0.0")
+    app = _app(tmp_path, catalog=str(catalog), trust=_trust(catalog_key, publisher_key))
+
+    with TestClient(app) as client:
+        installed = client.post(
+            "/api/market/install", json={"id": "connector.sap.material"}, headers=AUTH
+        )
+
+    assert installed.status_code == 409
+    assert installed.json() == {"error": "market_revoked"}
+    _assert_nothing_installed(tmp_path)
+
+
+def test_console_market_install_keeps_existing_state_when_revoked(tmp_path):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    catalog = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        [{"version": "1.0.0"}, {"version": "2.0.0"}],
+    )
+    app = _app(tmp_path, catalog=str(catalog), trust=_trust(catalog_key, publisher_key))
+    root = _store_root(tmp_path)
+    connector_path = root / "connector.sap.material.json"
+    state_path = root / ".market/installed.json"
+
+    with TestClient(app) as client:
+        first = client.post(
+            "/api/market/install",
+            json={"id": "connector.sap.material", "version": "2.0.0"},
+            headers=AUTH,
+        )
+        before = connector_path.read_bytes()
+        state_before = state_path.read_bytes()
+
+        _revoke(catalog, catalog_key, "2.0.0")
+        forced = client.post(
+            "/api/market/install",
+            json={"id": "connector.sap.material", "version": "2.0.0", "force": True},
+            headers=AUTH,
+        )
+
+        _revoke(catalog, catalog_key, "1.0.0", "2.0.0")
+        downgraded = client.post(
+            "/api/market/install",
+            json={
+                "id": "connector.sap.material",
+                "version": "1.0.0",
+                "force": True,
+                "allow_downgrade": True,
+            },
+            headers=AUTH,
+        )
+
+    assert first.status_code == 201
+    assert forced.status_code == 409
+    assert forced.json() == {"error": "market_revoked"}
+    assert downgraded.status_code == 409
+    assert downgraded.json() == {"error": "market_revoked"}
+    assert connector_path.read_bytes() == before
+    assert state_path.read_bytes() == state_before
+    assert json.loads(state_path.read_text())["connector.sap.material"] == "2.0.0"
+
+
+def test_console_market_install_allows_unrevoked_with_revocations(tmp_path):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    catalog = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        [{"version": "1.0.0"}, {"version": "2.0.0"}],
+    )
+    _revoke(catalog, catalog_key, "1.0.0")
+    app = _app(tmp_path, catalog=str(catalog), trust=_trust(catalog_key, publisher_key))
+
+    with TestClient(app) as client:
+        installed = client.post(
+            "/api/market/install", json={"id": "connector.sap.material"}, headers=AUTH
+        )
+
+    assert installed.status_code == 201
+    assert installed.json()["version"] == "2.0.0"
+    state = json.loads((_store_root(tmp_path) / ".market/installed.json").read_text())
+    assert state["connector.sap.material"] == "2.0.0"
+
+
+def test_console_market_vue_shows_revoked_error():
+    web = Path(__file__).resolve().parents[1] / "web"
+    source = (web / "src/views/MarketView.vue").read_text(encoding="utf-8")
+    assert 'market_revoked: "该版本已被目录撤销，无法安装/升级。"' in source
+    bundle = "".join(
+        path.read_text(encoding="utf-8") for path in (web / "dist/assets").glob("*.js")
+    )
+    assert "该版本已被目录撤销" in bundle
