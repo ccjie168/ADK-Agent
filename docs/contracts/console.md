@@ -10,7 +10,8 @@ OIDC 模式下，会话按 principal 的 `subject` 隔离。非 `admin` 身份�
 
 `console` 命令加 `--ui {legacy,vue}`，默认 `legacy`。
 
-- `legacy`：`GET /` 与 `GET /auth/callback` 返回内联 HTML 壳（既有行为不变）。
+- `legacy`：`GET /` 与 `GET /auth/callback` 返回内联 HTML 壳。内联壳的「Ask AI」
+  标签页与面板按 `chat.run` 显示；`POST /api/ask-ai` 的服务端授权不变。
 - `vue`：当 `web/dist/assets` 存在时，`GET /` 与 `GET /auth/callback` 返回 `web/dist/index.html`，`/assets` 挂载 `web/dist/assets`。`/api/*` 路由两种模式相同。
 - `vue` 壳在 960px 以下把侧栏收成抽屉；在 640px 以下显示底部四项导航（总览、我的
   任务、审批、更多；前三项按能力显示，「更多」打开侧栏抽屉），表格改为卡片（隐藏
@@ -25,8 +26,13 @@ OIDC 模式下，会话按 principal 的 `subject` 隔离。非 `admin` 身份�
 - `/tasks`（`runs.read`）是业务语言的任务列表：合并 `GET /api/runs` 与
   `GET /api/approvals`，状态只用「等待审批 / 进行中 / 已完成 / 失败」四词，未知状态
   归入「进行中」；run id、trace id 等技术字段放在折叠区，默认不展开。不新增后端接口。
-- 右上角常驻「问 AI」胶囊按钮，只在 `chat.run` 能力下显示，点击进入 `/ask-ai`；
-  侧栏顶部的「快速搜索… Ctrl K」触发器与全局 Ctrl/Cmd+K 打开同一个命令面板。
+- Vue 与 legacy 两种壳的 Ask AI/问 AI 入口统一按 `chat.run` 显示；
+  `POST /api/ask-ai` 的服务端授权不变。
+- `vue` 壳右上角常驻「问 AI」胶囊按钮，只在 `chat.run` 能力下显示，点击进入
+  `/ask-ai`；侧栏 Ask AI 入口、命令面板与首页共用的 `/ask-ai` 导航数据、以及
+  `/ask-ai` 页面的拒绝态同样以 `chat.run` 为准；侧栏「运行」分组在具备
+  `chat.run` 时也渲染。侧栏顶部的「快速搜索… Ctrl K」触发器与全局 Ctrl/Cmd+K
+  打开同一个命令面板。
 - 命令面板与侧栏共用 `web/src/nav.ts` 的页面数据，只列当前角色有能力的入口。
   输入匹配页面时 Enter 跳转；输入非空自由文本时结果末尾追加「问 AI：<query>」，
   无页面匹配时它是唯一结果，Enter 跳 `/ask-ai?q=<query>`（查询串按 URL 编码）。

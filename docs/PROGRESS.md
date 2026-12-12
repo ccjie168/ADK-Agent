@@ -1477,6 +1477,17 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
         `docs/contracts/console.md` 前端壳一节更新；7 个新测试。门禁数字与
         `--full` 结果见证据 `docs/evidence/SLICE-383-console-ai-home.txt`。下一刀：
         回到 382（安装、目录 CI 与示例资产）。
+      - SLICE-384 控制台 Ask AI 能力一致性与浅色主题对比度修复（standard，无新 ADR）：
+        Vue 侧 Ask AI 四个入口统一为 `chat.run`：右上角胶囊（原有）、侧栏 Ask AI、
+        命令面板/首页共享的 `/ask-ai` 导航数据、`/ask-ai` 页面拒绝态；侧栏「运行」
+        分组在 `chat.run` 时也渲染。legacy 内联壳的 `tab-ask-ai` 与 `#ask-ai`
+        面板同样改为 `chat.run`，`/api/ask-ai` 服务端授权不变。浅色主题
+        `--coral-strong` 由 `#cc4426` 改为 `#c33f22`，`.ai-eyebrow` 对比度
+        4.31:1 -> 4.70:1（WCAG AA）；深色主题不变。契约与使用手册写明 Vue 与
+        legacy 一致。3 个新测试；同步 2 个旧用例的 Ask AI 能力判据（协调者转达
+        用户已确认，见 spec）。扩展后 `--full` 9 步 ALL PASS，3168 passed /
+        126 skipped，覆盖率 80.65%；证据
+        `docs/evidence/SLICE-384-console-ai-fixes.txt`。PR #490，未合并。
 
 17. ADR-0054（插件隔离）2026-12-01 已确认 Accepted：宿主子进程与帧协议由 SLICE-344
     交付，`serve-tool-gateway` 接线、`--plugin-allow` 与 `plugin.load_failed` 审计由

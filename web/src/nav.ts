@@ -89,7 +89,7 @@ export const NAV_GROUPS: NavGroup[] = [
           { to: "/runs", label: "运行", icon: "runs", capabilities: ["runs.read"] },
           { to: "/plans", label: "计划", icon: "plans", capabilities: ["runs.read"] },
           { to: "/sessions", label: "会话", icon: "sessions", capabilities: ["sessions.read"] },
-          { to: "/ask-ai", label: "Ask AI", icon: "sparkles", capabilities: ["runs.read"] },
+          { to: "/ask-ai", label: "Ask AI", icon: "sparkles", capabilities: ["chat.run"] },
         ],
       },
     ],

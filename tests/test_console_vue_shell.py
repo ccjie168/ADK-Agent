@@ -168,3 +168,17 @@ def test_tokens_meet_text_contrast():
     )
     for foreground, background in pairs:
         assert _contrast(_token(tokens, foreground), _token(tokens, background)) >= 4.5
+
+
+def test_ai_eyebrow_meets_light_theme_contrast():
+    tokens = _read("src", "styles", "tokens.css")
+    shell = _read("src", "style.css")
+
+    eyebrow = re.search(r"\.ai-eyebrow\s*\{([^}]*)\}", shell)
+    assert eyebrow is not None
+    body = eyebrow.group(1)
+    assert "var(--coral-strong)" in body
+    assert "var(--coral-soft)" in body
+
+    ratio = _contrast(_token(tokens, "--coral-strong"), _token(tokens, "--coral-soft"))
+    assert ratio >= 4.5, ratio

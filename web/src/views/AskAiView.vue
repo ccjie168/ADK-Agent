@@ -10,7 +10,7 @@ const route = useRoute();
 const text = ref("");
 const result = ref("");
 const input = ref<HTMLInputElement | null>(null);
-const denied = computed(() => !auth.hasCapability("runs.read"));
+const denied = computed(() => !auth.hasCapability("chat.run"));
 
 function focusInput() {
   void nextTick(() => input.value?.focus());
@@ -44,7 +44,7 @@ async function runAskAi() {
 <template>
   <div class="panel">
     <PageHeader title="Ask AI" description="用术语表做确定性路由回放" />
-    <p v-if="denied" class="placeholder">无访问权限：需要 runs.read 能力，向管理员申请。</p>
+    <p v-if="denied" class="placeholder">无访问权限：需要 chat.run 能力，向管理员申请。</p>
     <template v-else>
       <div class="row">
         <input

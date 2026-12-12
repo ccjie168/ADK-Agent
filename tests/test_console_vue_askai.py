@@ -15,7 +15,7 @@ def test_ask_ai_view_fetches_ask_ai():
     src = _read("src", "views", "AskAiView.vue")
 
     assert "/api/ask-ai" in src
-    assert "runs.read" in src
+    assert "chat.run" in src
 
 
 def test_ask_ai_route_uses_ask_ai_view():
