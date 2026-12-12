@@ -3577,9 +3577,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p_market_install.add_argument(
         "--target",
         required=True,
-        choices=["connectors", "templates", "policies", "evals"],
+        choices=["connectors", "templates", "policies", "evals", "cli"],
     )
     p_market_install.add_argument("--target-dir", required=True)
+    p_market_install.add_argument(
+        "--cli-path",
+        default=None,
+        help="binary search directories for --target cli (os.pathsep separated)",
+    )
     p_market_install.add_argument("--force", action="store_true")
     p_market_install.add_argument("--allow-downgrade", action="store_true")
     p_market_bundle = market_sub.add_parser("bundle", help="write an offline bundle")
@@ -3592,9 +3597,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p_market_import.add_argument(
         "--target",
         required=True,
-        choices=["connectors", "templates", "policies", "evals"],
+        choices=["connectors", "templates", "policies", "evals", "cli"],
     )
     p_market_import.add_argument("--target-dir", required=True)
+    p_market_import.add_argument(
+        "--cli-path",
+        default=None,
+        help="binary search directories for --target cli (os.pathsep separated)",
+    )
     p_market_import.add_argument("--force", action="store_true")
     p_market_import.add_argument("--allow-downgrade", action="store_true")
 
@@ -5922,6 +5932,7 @@ def _run_cli(argv: list[str] | None = None) -> None:
                         target_dir=args.target_dir,
                         force=args.force,
                         allow_downgrade=args.allow_downgrade,
+                        cli_path=args.cli_path,
                     )
                 )
                 if args.json:
@@ -5961,6 +5972,7 @@ def _run_cli(argv: list[str] | None = None) -> None:
                             target_dir=args.target_dir,
                             force=args.force,
                             allow_downgrade=args.allow_downgrade,
+                            cli_path=args.cli_path,
                         )
                     )
                 if args.json:

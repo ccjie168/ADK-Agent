@@ -533,3 +533,66 @@ def test_package_conformance_rejects_a_utf16le_bom_nul_secret(tmp_path):
         _verify(root, _trust_file(tmp_path, _keypair(), key))
 
     assert exc.value.code == "market_invalid"
+
+
+CLI_SPEC = {
+    "schema_version": 1,
+    "command": "kubectl",
+    "requires": {
+        "binaries": [{"name": "kubectl", "version": ">=1.28,<2"}],
+        "os": ["linux", "darwin", "windows"],
+    },
+    "subcommands": [
+        {
+            "name": "get",
+            "args": {"resource": {"enum": ["pods", "deployments"]}},
+            "flags": [],
+            "read_only": True,
+        }
+    ],
+    "output": "text",
+    "timeout_seconds": 20,
+    "max_output_bytes": 1048576,
+    "env": {},
+}
+
+
+def _cli_package(tmp_path: Path, key, document: dict) -> Path:
+    return _package(
+        tmp_path,
+        key,
+        kind="cli",
+        package_id="cli.acme.kubectl",
+        asset_name="cli.json",
+        asset_type="cli",
+        data=json.dumps(document).encode(),
+        name="cli-package",
+    )
+
+
+def test_market_check_script_verifies_a_cli_package(tmp_path):
+    key = _keypair()
+    root = _cli_package(tmp_path, key, CLI_SPEC)
+    catalog_key = _keypair()
+    catalog = _catalog(tmp_path, catalog_key, root)
+    trust = _trust_file(tmp_path, catalog_key, key)
+
+    result = _run_check(catalog, trust)
+
+    assert result.returncode == 0, result.stderr
+    assert "verified 1 entries" in result.stdout
+
+
+def test_market_check_script_rejects_an_invalid_cli_package(tmp_path):
+    key = _keypair()
+    document = json.loads(json.dumps(CLI_SPEC))
+    document["subcommands"][0]["read_only"] = False
+    root = _cli_package(tmp_path, key, document)
+    catalog_key = _keypair()
+    catalog = _catalog(tmp_path, catalog_key, root)
+    trust = _trust_file(tmp_path, catalog_key, key)
+
+    result = _run_check(catalog, trust)
+
+    assert result.returncode == 1
+    assert "market_invalid" in result.stderr

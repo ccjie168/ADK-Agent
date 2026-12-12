@@ -1,0 +1,43 @@
+SLICE-382 CLI 安装目标、目录 CI 与示例资产（ADR-0060）验证记录
+日期: 2026-12-12
+基线: master c6da979
+
+红态（实现前）
+- `market install --target cli` 被 argparse 拒绝：`invalid choice: 'cli'`，退出 2；
+  6 个安装用例在基线红。`--cli-path` 也不是已知参数。
+- `load_cli_tools` 直接把 `--cli-enable` 的值拼成 `<dir>/<id>.json`，没有 id
+  形态或解析路径检查；`../`、绝对路径或符号链接可越出工具目录。
+- `market/sources` 没有 cli 示例；`test_builtin_market_sources_build_and_verify`
+  写死 `== 12`，新增示例后必然失配。
+- `check_market` 的两个 cli 用例在基线上就是绿的：SLICE-380 的通用包验证与
+  `validate_market_conformance` 已覆盖 cli。它们是锁定回归，不是本切片的新红态；
+  没有为制造红态改动验证器。
+
+绿态（定向）
+- `python -m pytest tests/test_market_catalog.py -q -k install_cli`
+  -> 6 passed。
+- `python -m pytest tests/test_market_build.py tests/test_market_conformance.py
+  -q -k "builtin or check_script"` -> 6 passed。
+- 市场相关 5 个测试文件
+  （`test_market_catalog`、`test_market_build`、`test_market_conformance`、
+  `test_market_cli`、`test_market_package`）-> 110 passed, 2 skipped。
+- `tests/test_cli_tools.py` 在 Windows 本地按模块 `skipif` 跳过；两个新加载
+  侧用例由 Linux CI 执行（POSIX 假命令与符号链接语义）。
+- 文档/spec/契约守护：
+  `pytest tests/test_slice_checklist.py tests/test_check_specs.py
+  tests/core/test_contracts.py tests/test_cli_json_contract.py` -> 45 passed。
+
+门禁
+- `python scripts/check.py --fast` -> ALL PASS（format / lint / types / layering /
+  specs / test / secrets）；3177 passed, 128 skipped；覆盖率 80.64%（阈值 80%）
+- `python scripts/check.py --full` -> ALL PASS（format / lint / types / layering /
+  specs / test / sast / deps / secrets，9 步）；3177 passed, 128 skipped；覆盖率
+  80.64%（阈值 80%）；pip-audit `No known vulnerabilities found, 40 ignored`。
+
+证据路径
+- 本文件
+- 测试：`tests/test_market_catalog.py`、`tests/test_market_conformance.py`、
+  `tests/test_market_build.py`、`tests/test_cli_tools.py`
+- 契约：`docs/contracts/market.md`「安装」、
+  `docs/contracts/cli.md`「声明式 CLI 工具（ADR-0060）」
+- 示例：`market/sources/kubectl/{market.json,cli.json}`

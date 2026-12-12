@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "cli.official.kubectl",
+  "kind": "cli",
+  "version": "1.0.0",
+  "owner": "ADK First Party",
+  "description": "只读 kubectl 查询命令（get/describe）",
+  "license": "Apache-2.0",
+  "platform": {
+    "min": "0.1.0",
+    "max": "0.2.0"
+  },
+  "permissions": {
+    "read_only": true,
+    "network_hosts": [
+      "kubernetes.default.svc"
+    ],
+    "secrets": []
+  },
+  "data_classes": [
+    "internal"
+  ],
+  "risk_level": "L2",
+  "assets": [
+    {
+      "path": "cli.json",
+      "type": "cli"
+    }
+  ]
+}

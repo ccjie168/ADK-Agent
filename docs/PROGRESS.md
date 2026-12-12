@@ -1,8 +1,8 @@
 # 项目进度登记
 
 更新日期: 2026-12-12
-分支: master（2026-12-12；SLICE-384 已合并）
-代码基线: `aa66115` fix: align Ask AI on chat.run and raise light coral contrast (SLICE-384) (#490)
+分支: master（2026-12-12；SLICE-385 已合并）
+代码基线: `c6da979` docs: add maturity assessment and prioritized backlog (SLICE-385) (#491)
 状态: 进行中（生态市场 v1）；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现；ADR-0058（运行时服务的 release 钉）已确认 Accepted（2026-12-04），由 SLICE-369 起的切片实现；ADR-0059（生态市场 v1）已确认 Accepted（2026-12-07），由 SLICE-374 起的切片实现。
 
 ## 本次暂停交接
@@ -341,15 +341,20 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
 
 依据 `docs/review/maturity-2026-12-12.md` 与 `docs/evidence/SLICE-385-maturity-report.txt`。
 这是当前唯一的执行顺序；下面“已核实的开放项”保留历史记录，不因本节而删除或改写。
-所有条目均未开工；状态以开工后的切片记录为准。
+P0 已交付；其余条目未开工，状态以开工后的切片记录为准。
 
-- **P0 SLICE-382（ADR-0060 收口）**：`market install --target cli`、
-  `--cli-tools-dir`/`--cli-enable` 安装侧联动、目录 CI 对 `cli` 资产的静态认证、
-  示例资产。ADR-0060 已由用户确认五点，379–381 已交付，382 是唯一缺口。
-  **可直接切片**；若实现改变对外契约，先改 `docs/contracts/cli.md`。
+- **P0 SLICE-382（ADR-0060 收口）— 已交付**：`market install --target cli`
+  写 `<DIR>/<id>.json`（`InstalledCliTool` 六字段），复用签名、摘要、force/
+  降级/状态与一致性认证；可选 `--cli-path` 只做 OS 与二进制存在性检查，不执行
+  命令。目录 CI `scripts/check_market.py` 覆盖 cli 包；`market/sources/kubectl`
+  新增 L2 只读示例；`--cli-enable` 加载侧校验 id 形态与解析路径不逃逸工具目录。
+  ADR-0060 已标记 Accepted；379–382 全部交付。契约
+  `docs/contracts/market.md`、`docs/contracts/cli.md`；证据
+  `docs/evidence/SLICE-382-cli-install.txt`。PR #（合并时回填）。
 - **P1 市场运维硬化**（按此顺序）：
-  1. `--cli-enable` id/路径包含校验：拒绝路径分隔符与 `..`，或解析后确认仍在
-     `--cli-tools-dir` 下。**可直接切片**（安全收紧；拒绝集合变化时同步契约）。
+  1. `--cli-enable` id/路径包含校验 — **已随 SLICE-382 交付**：拒绝路径分隔符、
+     `..`、盘符与绝对路径，并确认解析后的 `<id>.json` 仍在 `--cli-tools-dir`
+     下（含符号链接逃逸）。
   2. 安装文件加载时复核，或明确记录为残余风险：重算包摘要并与目录签名/安装记录
      比对；不实现则必须在文档写明“安装后文件可被替换”的风险与部署侧补偿。
      **实现重算可直接切片**；**接受残余风险需用户确认**；若引入新签名/记录格式

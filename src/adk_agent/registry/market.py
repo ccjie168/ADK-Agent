@@ -7,6 +7,7 @@ import io
 import json
 import os
 import stat
+import sys
 import tempfile
 import zipfile
 import zlib
@@ -31,6 +32,7 @@ from ..core.market import (
     platform_supports,
     safe_market_path,
 )
+from ..core.market_cli import CliToolSpec
 from .signing import verify_digest
 
 
@@ -202,7 +204,9 @@ TARGET_KINDS = {
     "templates": "template",
     "policies": "policy",
     "evals": "eval",
+    "cli": "cli",
 }
+_HOST_OS = {"linux": "linux", "darwin": "darwin", "win32": "windows"}
 
 
 @dataclass(frozen=True)
@@ -290,6 +294,7 @@ async def install_market_package(
     target_dir: str | Path,
     force: bool = False,
     allow_downgrade: bool = False,
+    cli_path: str | None = None,
 ) -> Path:
     if TARGET_KINDS.get(target) != entry.kind:
         raise MarketError("market_invalid", f"target {target!r} does not accept {entry.kind!r}")
@@ -310,6 +315,8 @@ async def install_market_package(
         )
     if target == "connectors":
         path = await _install_connector(directory, package, loaded.files, force)
+    elif target == "cli":
+        path = _install_cli(directory, package, loaded.files, force, cli_path=cli_path)
     else:
         path = _install_asset(directory, package, loaded.files, force, TARGET_KINDS[target])
     state[package.id] = package.version
@@ -504,6 +511,73 @@ def _install_asset(
         raise MarketError("market_invalid", f"{path.name} exists; --force is required")
     _atomic_write(path, files[asset.path])
     return path
+
+
+def _install_cli(
+    directory: Path,
+    package: MarketPackage,
+    files: Mapping[str, bytes],
+    force: bool,
+    *,
+    cli_path: str | None,
+) -> Path:
+    asset = next(asset for asset in package.assets if asset.type == "cli")
+    try:
+        spec = CliToolSpec.model_validate_json(files[asset.path])
+    except ValidationError:
+        raise MarketError("market_invalid", "cli asset is not a valid cli tool") from None
+    if cli_path is not None:
+        _check_cli_requirements(spec, cli_path)
+    payload = {
+        "id": package.id,
+        "version": package.version,
+        "risk_level": package.risk_level,
+        "data_classes": list(package.data_classes),
+        "network_hosts": list(package.permissions.network_hosts),
+        "spec": spec.model_dump(mode="json", exclude_none=True),
+    }
+    path = directory / f"{package.id}.json"
+    if path.exists() and not force:
+        raise MarketError("market_invalid", f"{path.name} exists; --force is required")
+    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    _atomic_write(path, text.encode("utf-8"))
+    return path
+
+
+def _check_cli_requirements(spec: CliToolSpec, cli_path: str) -> None:
+    host = _HOST_OS.get(sys.platform)
+    if host is None:
+        raise MarketError("market_invalid", f"unsupported host OS {sys.platform!r}")
+    requires = spec.requires
+    if host not in requires.os:
+        raise MarketError(
+            "market_invalid",
+            f"requires.os {requires.os} does not include {host!r}",
+        )
+    directories = [part for part in cli_path.split(os.pathsep) if part]
+    for binary in requires.binaries:
+        if not _binary_resolves(binary.name, directories):
+            raise MarketError(
+                "market_invalid",
+                f"requires.binaries {binary.name!r} is not in --cli-path",
+            )
+
+
+def _binary_resolves(name: str, directories: list[str]) -> bool:
+    candidates = (
+        [Path(name)]
+        if os.path.isabs(name)
+        else [Path(directory) / name for directory in directories]
+    )
+    for candidate in candidates:
+        if os.name == "nt":
+            if candidate.suffix.lower() != ".exe":
+                candidate = candidate.with_name(candidate.name + ".exe")
+            if candidate.is_file():
+                return True
+        elif candidate.is_file() and os.access(candidate, os.X_OK):
+            return True
+    return False
 
 
 def _state_path(directory: Path) -> Path:

@@ -30,6 +30,7 @@ _MAX_ARG_CHARS = 512
 _STDERR_CAP = 64 * 1024
 _VERSION_TIMEOUT = 5
 _WINDOWS = os.name == "nt"
+_PACKAGE_ID = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 
 
 class CliToolError(RuntimeError):
@@ -486,6 +487,17 @@ def _load_file(path: Path) -> InstalledCliTool:
         raise CliToolError("cli_unavailable", f"{path.name} is not a valid cli tool") from None
 
 
+def _check_package_id(package_id: str) -> None:
+    segments = package_id.split(".")
+    if (
+        not _PACKAGE_ID.match(package_id)
+        or len(segments) < 3
+        or any(not segment for segment in segments)
+        or ".." in package_id
+    ):
+        raise CliToolError("cli_unavailable", "invalid cli package id")
+
+
 async def load_cli_tools(
     directory: str | Path,
     *,
@@ -498,12 +510,16 @@ async def load_cli_tools(
     root = Path(directory)
     if not root.is_dir():
         raise CliToolError("cli_unavailable", "--cli-tools-dir is not a directory")
+    root_resolved = root.resolve()
     wanted = set(enabled)
     installed: dict[str, InstalledCliTool] = {}
     for package_id in sorted(wanted):
+        _check_package_id(package_id)
         path = root / f"{package_id}.json"
         if not path.is_file():
             raise CliToolError("cli_unavailable", "enabled cli package is not installed")
+        if not path.resolve().is_relative_to(root_resolved):
+            raise CliToolError("cli_unavailable", f"{path.name} escapes the tools directory")
         package = _load_file(path)
         if package.id != package_id:
             raise CliToolError("cli_unavailable", f"{path.name} does not match its id")
