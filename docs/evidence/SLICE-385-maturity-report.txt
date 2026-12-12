@@ -1,0 +1,69 @@
+SLICE-385 成熟度评估与优先级待办（docs-only 证据）
+日期: 2026-12-12
+档位: docs-only（只改 docs/，不动 src/、tests/、.github/ 与依赖）
+基线: aa66115（SLICE-384 合并后）
+
+一、交付物
+
+- `docs/review/maturity-2026-12-12.md`：架构 / 功能 / 生态三维评分（7.5 / 7 / 5），
+  总体判断“工程成熟度 > 产品成熟度 > 生态成熟度”，并给出生产/生态风险与
+  P0–P3 路线图。
+- `docs/PROGRESS.md`：在“已知缺口与下一刀建议”下新增“优先级待办
+  （2026-12-12 成熟度评估产出）”，顺序 P0 SLICE-382 → P1 市场运维硬化 →
+  P2 生产硬化 → P3 生态冷启动，逐项标注“可直接切片 / 需用户确认 ADR”。
+  历史条目原样保留。
+- 本文件：docs-only 的“文档反例”与门禁记录。
+
+二、文档反例（改动前会被推翻的旧句子或缺失章节）
+
+1. **“可以进入多租户生产”若没有负载/灾备证据，不成立。**
+   改动前仓库只有单机 `prove_it_works` 14/14（`docs/evidence/prove-2026-12-12.txt`）
+   与本地 `3168 passed / 126 skipped / 80.65%`（`docs/evidence/
+   SLICE-384-console-ai-fixes.txt`），没有市场安装、CLI 调用、控制台全链路的
+   容量、故障注入或恢复数据。把“门禁绿 + 14/14”写成“生产就绪”会掩盖这个缺口。
+   改后报告明确区分“工程门禁绿”与“生产可承受”。
+
+2. **“CLI 集成面已收口”不成立。**
+   ADR-0060 第 4 节与切片清单要求 SLICE-382（`market install --target cli`、
+   目录 CI、示例资产）。改动前 `docs/specs/` 没有 SLICE-382，`market install`
+   也没有 `--target cli`。改后把 382 列为 P0，并写明 379–381 只到“能执行”。
+
+3. **“生态市场已形成”不成立。**
+   ADR-0059 明确 v1 不做账号、评分、评论、支付、分成，撤销即删信任键，
+   现有资产为第一方内置。把签名目录等同于“生态”会高估成熟度。改后生态给 5/10，
+   并把第三方发布指南、示例仓库矩阵、兼容矩阵列为 P3。
+
+4. **“安装文件可信”不成立。**
+   `src/adk_agent/tools/cli_tools.py` 的 `load_cli_tools` 直接
+   `root / f"{package_id}.json"`，`package_id` 未拒绝 `..`/路径分隔符；
+   `_load_file` 只做 Pydantic 校验，不重算摘要或复核目录签名。把“已通过目录
+   认证”延伸为“网关加载时仍可信”会漏掉安装后替换窗口。改后把两项都列为 P1。
+
+5. **把风险接受当普通切片做，会违反硬规则。**
+   “接受安装文件残余风险”“新增撤销/兼容行为”“legacy 控制台退役”都涉及
+   新的安全风险接受、对外契约或产品决策，必须先由用户确认 ADR；不能按
+   docs-only 或 micro 直接落地。改后的待办逐项标注“需用户确认 ADR”，
+   不把待办写成已完成。
+
+三、门禁
+
+$ python scripts/check.py --fast
+  [PASS] format
+  [PASS] lint
+  [PASS] types
+  [PASS] layering
+  [PASS] specs
+  [PASS] test
+  [PASS] secrets
+  ALL PASS
+  3168 passed, 126 skipped, 7 warnings in 348.04s
+  Required test coverage of 80% reached. Total coverage: 80.65%
+  [exited with code 0]
+
+四、范围与已知边界
+
+- 纯文档切片：不新增 SLICE spec（docs-only 档位豁免），不运行 382，不改
+  `src/`、`tests/`、`.github/` 与依赖。
+- 报告中的评分是判断，不是门禁产物；可复核的只有第 1 节列出的证据文件与
+  PR #490 的 CI 结论。
+- 126 个跳过项未在本轮执行；跳过不等于通过。
