@@ -326,6 +326,17 @@ def test_index_has_ask_ai_panel():
     assert "tab-ask-ai" in page.text
 
 
+def test_index_ask_ai_gates_on_chat_run():
+    with _client() as client:
+        page = client.get("/")
+
+    assert (
+        '<button id="tab-ask-ai" class="tab" data-tab="ask-ai" '
+        'data-capability="chat.run">Ask AI</button>' in page.text
+    )
+    assert '<section id="ask-ai" class="panel" data-capability="chat.run">' in page.text
+
+
 def test_ask_ai_endpoint_returns_hits(tmp_path):
     app = _semantics_app(tmp_path)
     with TestClient(app) as client:

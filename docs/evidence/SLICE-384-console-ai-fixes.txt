@@ -2,8 +2,8 @@ SLICE-384 控制台 Ask AI 能力一致性与浅色主题对比度修复（证�
 日期: 2026-12-12
 分支: slice/384-console-ai-fixes（基线 131ef05，SLICE-383 合并后）
 
-1. 反例红（实现前，基线 131ef05）
----------------------------------
+1. Vue 反例红（实现前，基线 131ef05）
+-------------------------------------
 python -m pytest tests/test_console_vue_command_palette.py::test_ask_ai_entry_points_share_chat_run \
   tests/test_console_vue_shell.py::test_ai_eyebrow_meets_light_theme_contrast -q
 
@@ -16,24 +16,37 @@ FAILED tests/test_console_vue_shell.py::test_ai_eyebrow_meets_light_theme_contra
   - AssertionError: 4.306649892975436；浅色 --coral-strong #cc4426 配
     --coral-soft #fff1ec 对比度 4.31:1，低于 4.5:1。
 
-2. 修复
+2. legacy 反例红（扩展前，提交 d79a43a）
+----------------------------------------
+python -m pytest tests/test_console.py::test_index_ask_ai_gates_on_chat_run -q
+
+F                                                                        [100%]
+FAILED tests/test_console.py::test_index_ask_ai_gates_on_chat_run
+  - 内联壳仍是 tab-ask-ai / #ask-ai 的 data-capability="runs.read"。
+
+3. 修复
 -------
 - web/src/App.vue：侧栏 Ask AI 入口与「运行」分组条件改为 chat.run。
 - web/src/nav.ts：/ask-ai 导航条目能力改为 chat.run。
 - web/src/views/AskAiView.vue：拒绝态与提示文案改为 chat.run。
+- src/adk_agent/console.py：legacy 内联壳 tab-ask-ai 与 #ask-ai 面板的
+  data-capability 改为 chat.run；/api/ask-ai 的服务端授权未改。
 - web/src/styles/tokens.css：浅色 --coral-strong #cc4426 -> #c33f22；深色不变。
-- docs/contracts/console.md、docs/guides/console-ui.html：同步 Ask AI 前提。
+- docs/contracts/console.md、docs/guides/console-ui.html：写明 Vue 与 legacy
+  两种壳的 Ask AI/问 AI 入口统一为 chat.run，服务端授权不变。
 
-修复后同样两条用例：
+修复后：
   python -m pytest tests/test_console_vue_command_palette.py tests/test_console_vue_shell.py -q
   27 passed in 0.13s
+  python -m pytest tests/test_console.py -q
+  34 passed in 6.30s
 
-3. 对比度复核
+4. 对比度复核
 -------------
 python 独立计算：#c33f22 on #fff1ec -> 4.6973:1（>= 4.5，WCAG AA）。
 
-4. 既有测试判据同步（需确认）
------------------------------
+5. 既有测试判据同步（协调者转达用户已确认）
+-------------------------------------------
 两个旧用例把 Ask AI 的能力写死为 runs.read，与本切片目标冲突，做了最小同步：
 - tests/test_console_vue_askai.py::test_ask_ai_view_fetches_ask_ai：
   assert "runs.read" in src -> assert "chat.run" in src
@@ -41,36 +54,37 @@ python 独立计算：#c33f22 on #fff1ec -> 4.6973:1（>= 4.5，WCAG AA）。
   ("/ask-ai", "runs.read") -> ("/ask-ai", "chat.run")
 其余断言不变；对比度既有用例未改动、未放宽。
 
-首次 --fast 运行时这两条旧用例失败（其余 3165 passed），同步后
-以下四个相关文件全绿：
+legacy 侧没有既有 Python 用例断言 Ask AI 的 data-capability，因此新增
+tests/test_console.py::test_index_ask_ai_gates_on_chat_run（红态见第 2 节），
+不是修改旧判据。
+
+首次 --fast 运行时上述两条旧用例失败（其余 3165 passed），同步后以下四个
+相关文件全绿：
   python -m pytest tests/test_console_vue_askai.py \
     tests/test_console_vue_nav_capabilities.py \
     tests/test_console_vue_command_palette.py tests/test_console_vue_shell.py -q
   36 passed in 0.22s
 
-5. 重建产物
------------
+6. 重建产物（web/src 修复时）
+-----------------------------
 cd web && npm run build
   109 modules transformed.
   dist/index.html                   0.98 kB │ gzip:   0.50 kB
   dist/assets/index-Gk1Wqhcq.css   27.92 kB │ gzip:   5.83 kB
   dist/assets/index-CXlJ8MLB.js   238.33 kB │ gzip:  77.08 kB
 
-产物含 #c33f22 与 chat.run。
+产物含 #c33f22 与 chat.run。legacy 扩展只改 console.py，不改 web/src，
+因此不重复构建。
 
-5. 门禁
+7. 门禁
 -------
-python scripts/check.py --fast
-  [PASS] format
-  [PASS] lint
-  [PASS] types
-  [PASS] layering
-  [PASS] specs
-  [PASS] test
-  [PASS] secrets
-  ALL PASS
-  3167 passed, 126 skipped, 7 warnings in 340.39s
-  Required test coverage of 80% reached. Total coverage: 80.65%
+扩展前（提交 d79a43a，Vue + 对比度修复）：
+  python scripts/check.py --fast -> ALL PASS，3167 passed / 126 skipped，
+    覆盖率 80.65%（340.39s）
+  python scripts/check.py --full -> 9 步 ALL PASS，3167 passed / 126 skipped，
+    覆盖率 80.65%（349.83s）
+
+legacy 扩展后（最新代码，本证据提交）：
 
 python scripts/check.py --full
   [PASS] format
@@ -83,5 +97,5 @@ python scripts/check.py --full
   [PASS] deps
   [PASS] secrets
   ALL PASS
-  3167 passed, 126 skipped, 7 warnings in 349.83s
+  3168 passed, 126 skipped, 7 warnings in 348.92s
   Required test coverage of 80% reached. Total coverage: 80.65%

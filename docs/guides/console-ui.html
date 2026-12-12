@@ -133,7 +133,7 @@
   <li><kbd>↑</kbd> / <kbd>↓</kbd> 选择，<kbd>Enter</kbd> 打开页面，<kbd>Esc</kbd> 或点遮罩关闭；</li>
   <li>输入不出现在页面列表里的自由文本时，末尾会出现「问 AI：&lt;query&gt;」，<kbd>Enter</kbd> 把整段文本送到 Ask AI；</li>
   <li>面板与左侧导航用同一份数据，只列出当前角色有能力的入口；「使用说明」这类外部链接不在面板里；</li>
-  <li>右上角「问 AI」按钮（需要 <code>chat.run</code>）与首页的大号输入框也能直接进入 Ask AI；首页输入页面名直达该页，其他文本带到 Ask AI；</li>
+  <li>右上角「问 AI」按钮（需要 <code>chat.run</code>）与首页的大号输入框也能直接进入 Ask AI；首页输入页面名直达该页，其他文本带到 Ask AI；Vue 与 legacy 内联壳的 Ask AI/问 AI 入口都按 <code>chat.run</code> 显示，<code>/api/ask-ai</code> 的服务端授权不变；</li>
   <li>切换主题按钮仍在右上角；命令面板不改变任何权限判断，服务端授权照旧。</li>
 </ul>
 
@@ -183,7 +183,7 @@
 <section class="page" data-route="/ask-ai">
   <h3>Ask AI <span class="route">/ask-ai</span></h3>
   <p>用术语表做确定性路由回放：输入问题，看命中的概念与建议入口。从首页或命令面板跳转时，问题会预填在输入框里，需要你确认后再发送。</p>
-  <p class="meta">前提：<code>chat.run</code>；术语表为空时先到「语义层」导入。</p>
+  <p class="meta">前提：<code>chat.run</code>（Vue 与 legacy 内联壳一致）；术语表为空时先到「语义层」导入。</p>
 </section>
 
 <h2 id="govern">6. 治理</h2>

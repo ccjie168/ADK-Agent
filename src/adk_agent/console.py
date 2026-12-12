@@ -424,7 +424,7 @@ _INDEX_HTML = r"""<!doctype html>
     <div class="nav-group">
       <div class="nav-title">总览</div>
       <button id="tab-overview" class="tab active" data-tab="overview" data-capability="ops.read">Overview</button>
-      <button id="tab-ask-ai" class="tab" data-tab="ask-ai" data-capability="runs.read">Ask AI</button>
+      <button id="tab-ask-ai" class="tab" data-tab="ask-ai" data-capability="chat.run">Ask AI</button>
     </div>
     <div class="nav-group">
       <div class="nav-title">运营</div>
@@ -463,7 +463,7 @@ _INDEX_HTML = r"""<!doctype html>
   <div id="overview-cards" class="metric-grid"></div>
 </section>
 
-<section id="ask-ai" class="panel" data-capability="runs.read">
+<section id="ask-ai" class="panel" data-capability="chat.run">
   <div class="row">
     <input id="ask-ai-text" placeholder="用自然语言描述需求..." autocomplete="off">
     <button id="ask-ai-run">Ask</button>
