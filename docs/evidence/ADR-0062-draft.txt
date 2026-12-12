@@ -1,0 +1,63 @@
+ADR-0062 市场安装状态草案（P2 生产硬化第 1 项）验证记录
+日期: 2026-12-13
+基线: master f56b0b0（SLICE-390 已合并）
+分支: slice-391-market-state-adr
+档位: docs-only（只新增 ADR 草稿与 PROGRESS 指针，不改 src/tests/.github/
+      依赖/契约/schema，不实现锁、状态端口、Postgres 后端或新错误码）
+
+文档反例
+- 旧 P2 条目只写“共享市场安装状态，或明确单写者约束……共享后端需 ADR；
+  只写约束可先做 docs-only 切片”。它没有指出同机 read-modify-write 会丢
+  状态、降级检查与写入之间存在 TOCTOU，也没有给出 v1 推荐方案；仅靠“只写
+  约束”的文档无法阻止两个控制台请求或 CLI 与控制台并发写同一目标目录。
+- ADR-0061 第 3 节与 `docs/guides/operations.md` 只写“不在多个副本之间共享
+  可写的市场安装目录；多副本状态问题按 P2 单独处理”，没有写单机多写者、
+  锁失败方向、状态损坏/缺失处置、混合版本与多写者检测。本 ADR 把该 P2
+  事项变成可确认的设计，并明确它没有被接受。
+- `docs/contracts/market.md` 当前只定义 `{id: version}` 状态格式与损坏时
+  `market_invalid`，没有锁竞争、锁不可用、状态写失败或多写者审计语义。
+  ADR-0062 提出这些契约变更，但本切片不改契约（待用户确认后才落实现）。
+- 旧叙事把“Postgres 后端”当成唯一答案；ADR-0062 指出 v1 用 stdlib 每目标
+  目录文件锁 + 单写者约束即可修复同机问题，共享后端需用户单独批准。
+
+变更范围
+- 新增 `docs/decisions/ADR-0062-market-install-state.md`（Proposed）。
+- `docs/PROGRESS.md` P2 第 1 项改为指向 Proposed ADR-0062，并写明确认前
+  不实现锁或新错误码。
+- 未修改 `src/`、`tests/`、`.github/`、依赖、契约或 schema；未合并。
+
+关键设计结论（草案，未获接受）
+- v1 推荐：保留 `<target-dir>/.market/installed.json`，加
+  `<target-dir>/.market/install.lock` 的 stdlib 跨进程锁；锁覆盖“读状态 →
+  降级/存在性检查 → 写资产 → 写状态”。
+- POSIX 用 `fcntl.flock`，Windows 用 `msvcrt.locking`；30 秒超时；不支持锁
+  的文件系统 fail-closed。不新增依赖。
+- 多副本仍禁止共享可写目标目录；安装由流水线或单一管理副本执行，网关只读
+  挂载。Postgres 共享后端只在用户批准后另开切片。
+- 新增错误码草案：`market_lock_timeout`、`market_lock_unavailable`；预留
+  `market_state_unavailable`。多写者检测只写审计/日志，不作为安全边界。
+
+门禁（ADR + PROGRESS + 本证据树）
+- `python scripts/check.py --fast` -> ALL PASS（7 步：format / lint / types /
+  layering / specs / test / secrets）；3220 passed, 128 skipped；覆盖率
+  80.98%（阈值 80%）。
+- `python scripts/check.py --full` -> ALL PASS（9 步，追加 sast / deps）；test
+  步与 `--fast` 同源（3220 passed, 128 skipped；覆盖率 80.98%）；bandit 无
+  阻断项；pip-audit `No known vulnerabilities found, 40 ignored`。
+- 本记录文件是 docs-only 追加，不改测试与代码；上述两次门禁都在包含 ADR、
+  PROGRESS 与本证据的树上运行。
+
+证据路径
+- 本文件
+- ADR: `docs/decisions/ADR-0062-market-install-state.md`
+- PROGRESS: `docs/PROGRESS.md` 的 P2 第 1 项
+- 相关契约（本切片未改）: `docs/contracts/market.md`、
+  `docs/contracts/cli.md`、`docs/contracts/console.md`
+- 相关运维约束（本切片未改）: `docs/guides/operations.md`
+
+明确非目标 / 残余风险
+- 本切片不实现行为、不合并、不声称 ADR 已接受。
+- 未验证锁实现、Postgres 后端、混合版本或多副本行为；这些都属于 ADR
+  确认后的切片。
+- 旧版本写者绕过锁、状态缺失允许降级、资产与状态非原子、跨目录 id 共享
+  状态等风险已在 ADR 的“残余风险”中记录。
