@@ -228,6 +228,8 @@ _MARKET_STATUS = {
     "market_revoked": 409,
     "market_limit": 413,
     "market_unavailable": 502,
+    "market_lock_timeout": 409,
+    "market_lock_unavailable": 503,
 }
 
 

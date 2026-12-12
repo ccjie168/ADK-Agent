@@ -361,6 +361,44 @@ adk-agent market install ID --catalog DIR|URL --market-keys FILE \
   不静默放行降级。semver 预发布版本低于同号的正式版本。
 - 安装不启用连接器、不注册工具、不运行评估集。
 
+## 安装状态与并发（ADR-0062）
+
+v1 用**文件状态 + 标准库跨进程排他锁 + 单写者约束**保护一次安装的
+read-modify-write；不新增依赖、不新增 CLI flag。
+
+- **锁文件**：`<target-dir>/.market/install.lock`。放在隐藏状态目录，避免被
+  连接器/模板的 `*.json` 扫描当成资产。锁文件固定写一个字节，不含业务数据；
+  释放时不删除，避免 unlink 与另一个写者 open 的竞争。
+- **实现**：POSIX `fcntl.flock(fd, LOCK_EX | LOCK_NB)`，Windows
+  `msvcrt.locking(fd, LK_NBLCK, 1)`；非阻塞尝试加有界退避，默认获取超时
+  **30 秒**（实现常量，不暴露 flag）。同一进程内另按目标目录加线程锁，等待在
+  worker 线程，不阻塞事件循环。
+- **临界区**：完成参数、target kind 与包身份检查后进入锁，锁内完成
+  `_read_state`、降级比较、目标存在性与 `--force` 判断、资产写入、
+  `state[id]=version` 与状态写入、meta 更新。网络读取、目录验签、包下载与
+  发布者签名校验在锁外完成。
+- **失败方向**：30 秒内拿不到锁返回 `market_lock_timeout`；平台/文件系统不支持
+  advisory lock（如 `ENOLCK`/`ENOTSUP`）或锁文件无法创建返回
+  `market_lock_unavailable`。两者都在资产与状态写入之前失败，**不写任何
+  安装内容**，不允许“拿不到锁就无锁继续”。
+- **单写者约束**：锁只保证**同一目标目录同一时刻一个写者完成
+  read-modify-write**，不保证不同目录之间一致。禁止多副本共享可写
+  `<target-dir>`；文件锁不修复共享/网络文件系统的缓存、原子替换与锁语义。
+  控制台安装只应在一个管理副本或发布流水线执行，网关以只读方式挂载安装目录。
+  独立目录各自维护降级历史，状态键仍只有包 id。
+- **多写者提示**：状态写成功后更新 `<target-dir>/.market/state.meta.json`：
+  `{schema_version, writer:{host,pid,tool}, written_at, state_digest}`。
+  下次安装发现 `writer.host` 与当前主机不同时写日志
+  `market.state_multi_writer`；`state_digest` 与实际状态不一致时写
+  `market.state_meta_mismatch`。二者只做日志/运维提示，**不改变安装结果、
+  不自动修复、不是安全边界**；只能提示共享目录或用新版本写入过的写者。
+- **迁移与混合版本**：`installed.json` 格式不变，现有安装无需迁移；新增文件是
+  加法，旧版本忽略。旧版本/混合版本写者不取锁，升级期间仍可能丢状态；发布说明
+  须写明同一目标目录只保留一个写者。回退到不取锁的版本会重新暴露并发丢更新。
+- **外部后端 deferred**：Postgres/Redis 共享状态后端 v1 不实现；代码只保留
+  文件状态端口的最小接缝。将来若批准，共享后端不可达时必须 fail closed
+  （预留 `market_state_unavailable`）并禁止回退本地文件状态。
+
 ## 离线包
 
 - `market bundle --out FILE --catalog DIR` 生成 zip，成员恰好为 `index.json`、
@@ -375,6 +413,17 @@ adk-agent market install ID --catalog DIR|URL --market-keys FILE \
 - 未引用成员、重复/大小写冲突成员、被篡改的包、未知目录键一律拒绝。旧客户端
   会按“未引用成员”拒绝含 `revocations.json` 的新离线包，这是有意的
   fail-closed；升级两端后再生成/导入新包。
+- `import-bundle` 仍**逐包加锁、非原子**：每个包独立完成 read-modify-write，
+  中途失败不回滚已成功的包。CLI 输出成功/失败汇总，便于运维重试：
+
+  ```json
+  {"imported": 1, "ok": false, "succeeded": [{"id": "...", "version": "...", "path": "..."}],
+   "failed": [{"id": "...", "version": "...", "error": "market_invalid"}]}
+  ```
+
+  人读为逐包 `installed ...` 与 `failed <id>@<version>: <code>: <detail>`，
+  末尾一行 `imported <n>/<total> packages`。任一项失败时仍处理其余包，最终
+  退出 1。
 
 ## 摘要
 
@@ -432,6 +481,8 @@ separators=(",", ":"), ensure_ascii=False)` 的 sha256，返回裸小写十六�
 | `market_limit` | 条目数、大小或压缩比超限（含撤销文件超过 1 MiB 或超过 4096 项） |
 | `market_unavailable` | 路径不可读、zip 损坏、非目录/zip、显式撤销文件不存在或不可读 |
 | `market_revoked` | 目标 `(id, version)` 命中已验签的撤销列表 |
+| `market_lock_timeout` | 30 秒内拿不到 `<target-dir>/.market/install.lock`；不写任何内容 |
+| `market_lock_unavailable` | 平台/文件系统不支持 advisory lock，或锁文件无法创建；不写任何内容 |
 
 撤销文件字段非法、重复 `(id, version)`、`reason` 超限或 `catalog_id` 未配置按
 `market_invalid`；撤销签名无效或 `key_id` 不在该目录组按 `market_untrusted`；
@@ -492,3 +543,8 @@ verified <kind> <id>@<version> package_digest=<hex> key=<key_id>
 - `tests/test_market_compat_boundary.py::test_requires_binary_version_is_advisory_and_never_executed`
 - `tests/test_market_compat_boundary.py::test_market_gateway_enable_resolves_the_command_and_runs_version_check`
 - `tests/test_market_compat_boundary.py::test_market_schema_rejects_new_compatibility_fields`
+- `tests/test_market_install_lock.py::test_concurrent_installs_serialize_without_lost_update`
+- `tests/test_market_install_lock.py::test_lock_timeout_fails_closed_without_writes`
+- `tests/test_market_install_lock.py::test_unsupported_lock_backend_fails_closed`
+- `tests/test_market_install_lock.py::test_state_meta_records_the_writer`
+- `tests/test_market_install_lock.py::test_import_bundle_summary_reports_partial_failure`
