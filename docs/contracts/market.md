@@ -251,8 +251,40 @@ python scripts/build_market.py --source DIR --out DIR \
   前缀（大小写敏感，契约要求发布者用大写）。
 - `extra="forbid"`；`cli` 包的风险等级必须为 L2–L4，L1 拒绝。
 - 认证只做静态检查，**不执行** `command`，也不检查二进制是否存在；网关启用
-  工具时才做路径解析、OS 匹配与 `<command> --version` 检查（SLICE-381）。
+  工具时才在 `--cli-path` 中解析 `command` 并执行一次 `<command> --version`
+  （SLICE-381）。网关不读也不强制执行 `requires.os`/`requires.binaries`。
 - `read_only: true` 是发布者声明，不是平台证明。
+
+## 兼容检查边界（ADR-0061）
+
+v1 只强制平台范围，不新增依赖/工具兼容字段。
+
+- `market.json` 与 `index.json` 保持现有字段；`MarketPackage`、`MarketIndexEntry`
+  与 `MarketPlatform` 仍是 `extra="forbid"`，`MarketPlatform` 只有 `min`/`max`。
+  新增依赖版本、工具矩阵或权限兼容字段需要新 ADR。
+- **唯一强制检查**是 `platform.min`/`platform.max`，闭区间，按
+  `adk_agent.__version__` 用 `platform_supports` 判断。
+- `permissions.read_only`、`network_hosts`、`secrets` 是授权与安装提示，不是
+  兼容性判断；v1 不把它们与平台或工具版本做交叉校验。
+- `requires.binaries[].version` 是发布者声明，属 advisory；验包、目录 CI 与
+  安装都不执行外部命令，也不比较版本。
+
+| 检查点 | 平台 `platform` | `requires.os` | 二进制存在 | 二进制版本 |
+| --- | --- | --- | --- | --- |
+| `market list`/`show` | 不检查，只展示 | 不检查 | 不检查 | 不检查 |
+| `market verify` | 强制检查 | 不检查 | 不检查 | 不检查 |
+| `market install`/`import-bundle` | 强制检查 | 仅 `--cli-path` 时检查 | 仅 `--cli-path` 时检查 | advisory，不检查 |
+| 控制台目录 | 不检查，只展示 | 不检查 | 不检查 | 不检查 |
+| 控制台安装 | 强制检查（复用 `fetch_market_package`） | 不适用（只装连接器） | 不适用 | 不适用 |
+
+- `list`/`show` 不按平台过滤，是为了让用户看到完整目录并自行判断；`install`
+  在真正落盘前以固定 `market_invalid` 拒绝范围外的包。
+- 控制台目录同样只展示；安装复用 `fetch_market_package` 的强制平台检查。
+- “目录可见/已认证”不等于“兼容本机”。安装成功也不等于本机可运行：`cli`
+  包只在给了 `--cli-path` 时检查 OS 与二进制名称，未给时整段跳过；网关启用时
+  自己在 `--cli-path` 中解析 `command` 并执行 `<command> --version`。
+- 撤销过滤与平台展示相互独立：`list` 过滤已撤销条目，`show` 未指定版本时选
+  未撤销的最高版本，两者都不因平台范围隐藏条目。
 
 ## 一致性认证
 
@@ -452,3 +484,11 @@ verified <kind> <id>@<version> package_digest=<hex> key=<key_id>
 - `tests/test_market_revocations.py::test_market_list_filters_revoked_entries`
 - `tests/test_market_revocations.py::test_market_bundle_round_trips_revocations`
 - `tests/test_market_revocations.py::test_market_import_bundle_rejects_a_revoked_package`
+- `tests/test_market_compat_boundary.py::test_market_list_and_show_display_out_of_range_platforms`
+- `tests/test_market_compat_boundary.py::test_market_verify_enforces_platform_bounds_with_market_invalid`
+- `tests/test_market_compat_boundary.py::test_market_install_enforces_platform_bounds_with_market_invalid`
+- `tests/test_market_compat_boundary.py::test_console_market_install_enforces_platform_bounds`
+- `tests/test_market_compat_boundary.py::test_market_install_without_cli_path_skips_os_and_binary_checks`
+- `tests/test_market_compat_boundary.py::test_requires_binary_version_is_advisory_and_never_executed`
+- `tests/test_market_compat_boundary.py::test_market_gateway_enable_resolves_the_command_and_runs_version_check`
+- `tests/test_market_compat_boundary.py::test_market_schema_rejects_new_compatibility_fields`

@@ -224,16 +224,23 @@
 ## `adk-agent market list|show|install|bundle|import-bundle`
 
 - `market list [--catalog DIR|URL] [--market-keys FILE]` 输出已认证条目 JSON 数组；
-  目录同级有已验签 `revocations.json` 时过滤已撤销条目。
+  目录同级有已验签 `revocations.json` 时过滤已撤销条目。**不按平台范围过滤**：
+  范围外的条目仍展示原始 `platform`，由用户判断能否安装。
 - `market show ID [--version V] [--catalog DIR|URL] [--market-keys FILE]` 输出一个
   条目 JSON；缺省取未撤销的最高 semver；指定版本被撤销时退出 1
-  `market_revoked`。
+  `market_revoked`。与 `list` 一样不按平台范围隐藏条目。
 - `market install ID --catalog DIR|URL --market-keys FILE --target
   connectors|templates|policies|evals|cli --target-dir DIR [--cli-path DIRS]
   [--version V] [--force] [--allow-downgrade]`；规则见
-  `docs/contracts/market.md` 的“安装”。`--target cli` 写
+  `docs/contracts/market.md` 的“安装”。安装强制检查 `platform.min/max`，范围外
+  固定 `market_invalid`，不落盘。`--target cli` 写
   `<target-dir>/<id>.json`（`InstalledCliTool` 六个字段），默认不启用、不注册
   网关工具。
+- `--target cli` 的 `requires.os` 与 `requires.binaries` 名称解析**只在给了
+  `--cli-path` 时**检查；未给时整段跳过，安装成功。`requires.binaries[].version`
+  始终是 advisory：安装、验包与目录 CI 都不执行外部命令，也不比较版本。
+  未给 `--cli-path` 时，运行能力由网关启用时的命令路径解析与
+  `<command> --version` 检查决定。
 - `<target-dir>/<id>.json` 与 `.market/installed.json` 是**本地写信任**状态
   （ADR-0061 第 3 节）：安装时的验签、包摘要与一致性认证是信任建立点；网关
   加载不复核目录、不联网，文件也不携带签名或摘要。安装后能写该目录的主体可
@@ -251,9 +258,13 @@
 ## `adk-agent market verify PATH [--market-keys FILE] [--market-revocations FILE]`
 
 校验生态市场包（ADR-0059）：`market.json` 模型、成员集合与 `package_digest`、
-Ed25519 发布者签名、路径与归档限制。信任键来自 `--market-keys FILE` 或
-`$ADK_MARKET_KEYS`，格式见 `docs/contracts/market.md`（`catalogs` 与 `publishers`
-两组）。
+Ed25519 发布者签名、平台范围、路径与归档限制。信任键来自 `--market-keys FILE`
+或 `$ADK_MARKET_KEYS`，格式见 `docs/contracts/market.md`（`catalogs` 与
+`publishers` 两组）。
+
+- `platform.min`/`platform.max` 是唯一强制的兼容检查，按
+  `adk_agent.__version__` 判断；范围外固定 `market_invalid`。schema 没有新增
+  依赖/工具兼容字段；`requires.binaries[].version` 不执行、不比较。
 
 - 给了 `--market-revocations FILE` 时，在包校验之后用撤销列表的 `catalog_id`
   找 `catalogs` 组验签并检查目标 `(id, version)`；命中退出 1 `market_revoked`。
@@ -445,7 +456,9 @@ Ed25519 发布者签名、路径与归档限制。信任键来自 `--market-keys
   `cli_unavailable`。
 - `--cli-path DIRS` 是裸命令的搜索目录（`os.pathsep` 分隔，默认
   `$ADK_CLI_PATH`）。绝对路径直接使用。Windows 只接受 `.exe`；POSIX 要求
-  可执行位。找不到时启动退出 1。
+  可执行位。找不到时启动退出 1。启用只解析 `command` 并做版本检查，不读取
+  也不强制执行已安装文件的 `requires.os`/`requires.binaries`；这些声明只在
+  安装时给了 `--cli-path` 才检查，二进制版本始终是 advisory。
 - 每个子命令注册为工具 `<id>.<subcommand>`，只读、`egress` 在
   `network_hosts` 非空时为 `third_party`。
 - 启用时执行一次 `<command> --version`，5 秒、64 KiB 上限，审计

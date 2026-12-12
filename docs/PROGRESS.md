@@ -377,9 +377,13 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
     runbook 与撤销运行时边界。新增 3 个锁定用例：无目录/网络也加载、schema
     合法但被篡改仍加载（接受的边界）、拒绝内嵌 `signature`/`package_digest`。
     证据 `docs/evidence/SLICE-389-install-file-trust.txt`。
-  - **SLICE-390 兼容边界锁定（待开工）**：契约写清平台/OS/二进制检查边界，
-    锁定 `list` 不过滤平台、`install` 强制平台、`--cli-path` 才检查 OS/二进制、
-    `requires.binaries[].version` 不执行；不改 schema。
+  - **SLICE-390 兼容边界锁定（micro）— 已交付，未合并**：契约写清平台/OS/
+    二进制检查边界与检查点表；新增 8 个锁定用例覆盖 `list`/`show` 不按平台
+    过滤、`verify`/`install`/控制台安装强制平台（固定 `market_invalid`）、
+    `--cli-path` 才检查 OS/二进制、`requires.binaries[].version` advisory 不
+    执行、网关启用自己的命令解析与版本检查、schema 仍拒绝新兼容字段。不改
+    schema 与 `src/`。证据
+    `docs/evidence/SLICE-390-market-compat-boundary.txt`。
   - `--cli-enable` id/路径包含校验已随 SLICE-382 交付。
 - **P2 生产硬化**：
   1. 共享市场安装状态，或明确单写者约束：为多副本提供 Postgres 后端，或在运维
