@@ -298,3 +298,39 @@ def test_cli_enable_runs_the_version_check(tmp_path, monkeypatch):
             audit=ListAuditSink(),
         )
     assert raised.value.error_code == "cli_unavailable"
+
+
+def test_cli_tools_reject_unsafe_package_ids(tmp_path):
+    root = tmp_path / "tools"
+    root.mkdir()
+    for package_id in (
+        "cli.acme",
+        "cli..one",
+        "cli.acme.one/../../escape",
+        "cli.acme.one\\escape",
+        "C:\\cli.acme.one",
+        "/cli.acme.one",
+        "./cli.acme.one",
+        "cli.acme.One",
+        "cli.acme.one\n",
+    ):
+        with pytest.raises(CliToolError) as raised:
+            _load(root, "", [package_id])
+        assert raised.value.error_code == "cli_unavailable"
+        assert "invalid cli package id" in str(raised.value)
+
+
+def test_cli_tools_reject_an_escaped_tool_file(tmp_path):
+    script = _script(tmp_path)
+    root = tmp_path / "tools"
+    root.mkdir()
+    package = _installed("cli.acme.one", _spec(str(script), ["run"]))
+    outside = tmp_path / "outside.json"
+    outside.write_text(package.model_dump_json(), encoding="utf-8")
+    (root / "cli.acme.one.json").symlink_to(outside)
+
+    with pytest.raises(CliToolError) as raised:
+        _load(root, str(script), ["cli.acme.one"])
+
+    assert raised.value.error_code == "cli_unavailable"
+    assert "tools directory" in str(raised.value)

@@ -139,9 +139,28 @@ def test_builtin_market_sources_build_and_verify(tmp_path):
     assert result.returncode == 0, result.stderr
     trust = _trust(tmp_path, catalog_key, publisher_key)
     catalog = verify_market_index(out, trust)
-    assert len(catalog.index.entries) == 12
+    sources = [path for path in (ROOT / "market/sources").iterdir() if path.is_dir()]
+    assert len(catalog.index.entries) == len(sources)
     for entry in catalog.index.entries:
         fetch_market_package(catalog, entry, trust)
+
+
+def test_builtin_market_sources_include_a_cli_package(tmp_path):
+    catalog_key, catalog_pem = _keypair(tmp_path, "catalog")
+    publisher_key, publisher_pem = _keypair(tmp_path, "publisher")
+    out = tmp_path / "dist"
+
+    result = _build(ROOT / "market/sources", out, catalog_pem, publisher_pem)
+
+    assert result.returncode == 0, result.stderr
+    trust = _trust(tmp_path, catalog_key, publisher_key)
+    catalog = verify_market_index(out, trust)
+    cli_entries = [entry for entry in catalog.index.entries if entry.kind == "cli"]
+    assert [entry.id for entry in cli_entries] == ["cli.official.kubectl"]
+    loaded = fetch_market_package(catalog, cli_entries[0], trust)
+    assert loaded.package.risk_level == "L2"
+    assert loaded.package.permissions.read_only is True
+    assert {asset.type for asset in loaded.package.assets} == {"cli"}
 
 
 def test_market_build_script_rejects_an_escaping_asset_path(tmp_path):

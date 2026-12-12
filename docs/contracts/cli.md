@@ -227,11 +227,14 @@
 - `market show ID [--version V] [--catalog DIR|URL] [--market-keys FILE]` 输出一个
   条目 JSON；缺省取最高 semver。
 - `market install ID --catalog DIR|URL --market-keys FILE --target
-  connectors|templates|policies|evals --target-dir DIR [--version V] [--force]
-  [--allow-downgrade]`；规则见 `docs/contracts/market.md` 的“安装”。
+  connectors|templates|policies|evals|cli --target-dir DIR [--cli-path DIRS]
+  [--version V] [--force] [--allow-downgrade]`；规则见
+  `docs/contracts/market.md` 的“安装”。`--target cli` 写
+  `<target-dir>/<id>.json`（`InstalledCliTool` 六个字段），默认不启用、不注册
+  网关工具。
 - `market bundle --out FILE --catalog DIR` 生成离线包。
 - `market import-bundle FILE --market-keys FILE --target ... --target-dir DIR
-  [--force] [--allow-downgrade]` 校验后安装。
+  [--cli-path DIRS] [--force] [--allow-downgrade]` 校验后安装。
 - 失败统一 `market <verb> failed: <code>: <detail>` 退出 1；码与 `market verify`
   相同。
 - 目录 CI 用 `python scripts/check_market.py --catalog DIR|URL --market-keys FILE`
@@ -417,6 +420,10 @@ Ed25519 发布者签名、路径与归档限制。信任键来自 `--market-keys
 - `--cli-tools-dir DIR` 读取 `DIR/<id>.json`。每个文件结构：
   `{"id","version","risk_level","data_classes","network_hosts","spec": CliToolSpec}`，
   其中 `spec` 是 `docs/contracts/market.md` 的 `cli.json`。文件名必须等于 `id`。
+- `--cli-enable ID` 必须是安全 id：小写字母/数字开头，只含 `a-z0-9._-`，至少
+  三个点分段，且不含空段或 `..`；路径分隔符、盘符与绝对路径一律拒绝
+  （`cli_unavailable`）。解析后的 `<id>.json` 必须仍在 `--cli-tools-dir` 内，
+  符号链接指向目录外同样拒绝。
 - 只有 `--cli-enable ID` 列出的包才注册；未列出的包不读命令、不注册工具。
   `--cli-enable` 没有 `--cli-tools-dir`、或列出的 id 未安装时启动退出 1
   `cli_unavailable`。
@@ -845,3 +852,6 @@ M1 的 `signature` 是 `sha256:<digest>` 完整性标记。它不是密钥签名
 
 - `tests/test_new_cli.py::test_new_rejects_unsafe_tenant`
 - `tests/test_cli_connectors.py::test_cli_file_flow`
+- `tests/test_market_catalog.py::test_market_install_cli_writes_the_gateway_file`
+- `tests/test_cli_tools.py::test_cli_tools_reject_unsafe_package_ids`
+- `tests/test_cli_tools.py::test_cli_tools_reject_an_escaped_tool_file`

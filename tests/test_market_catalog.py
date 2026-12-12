@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import stat
+import sys
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -136,7 +139,7 @@ def _signed_index(catalog_key, entries: list[dict], *, catalog_id="official", ge
 
 def _catalog(tmp_path: Path, catalog_key, publisher_key, specs: list[dict]) -> Path:
     root = tmp_path / "catalog"
-    root.mkdir()
+    root.mkdir(parents=True)
     entries = []
     for spec in specs:
         package = _package(tmp_path, publisher_key, **spec)
@@ -1084,3 +1087,282 @@ def test_market_version_key_ignores_build_metadata():
         "1.0.0-rc.1+build.10"
     )
     assert market_module._version_key("1.0.0+b1") == market_module._version_key("1.0.0+b2")
+
+
+HOST_OS = {"linux": "linux", "darwin": "darwin", "win32": "windows"}.get(sys.platform, "linux")
+OTHER_OS = "darwin" if HOST_OS != "darwin" else "linux"
+
+
+def _cli_spec(*, os_list=None, binaries=None) -> dict:
+    return {
+        "schema_version": 1,
+        "command": "kubectl",
+        "requires": {
+            "binaries": [
+                {"name": name, "version": ">=1.28,<2"} for name in (binaries or ["kubectl"])
+            ],
+            "os": os_list or ["linux", "darwin", "windows"],
+        },
+        "subcommands": [
+            {
+                "name": "get",
+                "args": {"resource": {"enum": ["pods", "deployments"]}},
+                "flags": [],
+                "read_only": True,
+            }
+        ],
+        "output": "text",
+        "timeout_seconds": 20,
+        "max_output_bytes": 1048576,
+        "env": {},
+    }
+
+
+def _cli_sources(spec: dict) -> list[dict]:
+    return [
+        {
+            "kind": "cli",
+            "package_id": "cli.acme.kubectl",
+            "asset_name": "cli.json",
+            "asset_type": "cli",
+            "data": json.dumps(spec).encode(),
+        }
+    ]
+
+
+def _install_cli(catalog: Path, keys: Path, target_dir: Path, *extra: str):
+    cli.main(
+        [
+            "market",
+            "install",
+            "cli.acme.kubectl",
+            "--catalog",
+            str(catalog),
+            "--market-keys",
+            str(keys),
+            "--target",
+            "cli",
+            "--target-dir",
+            str(target_dir),
+            *extra,
+        ]
+    )
+
+
+def _fake_binary(directory: Path, name: str) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / (f"{name}.exe" if os.name == "nt" else name)
+    path.write_bytes(b"")
+    if os.name != "nt":
+        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+def test_market_install_cli_writes_the_gateway_file(tmp_path):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    spec = _cli_spec()
+    root = _catalog(tmp_path, catalog_key, publisher_key, _cli_sources(spec))
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+    directory = tmp_path / "cli-tools"
+
+    _install_cli(root, keys, directory)
+
+    payload = json.loads((directory / "cli.acme.kubectl.json").read_text(encoding="utf-8"))
+    assert payload == {
+        "id": "cli.acme.kubectl",
+        "version": "1.0.0",
+        "risk_level": "L2",
+        "data_classes": ["internal"],
+        "network_hosts": [],
+        "spec": spec,
+    }
+    assert sorted(path.name for path in directory.iterdir()) == [
+        ".market",
+        "cli.acme.kubectl.json",
+    ]
+    state = json.loads((directory / ".market/installed.json").read_text(encoding="utf-8"))
+    assert state == {"cli.acme.kubectl": "1.0.0"}
+
+
+def test_market_install_cli_rejects_a_wrong_target(tmp_path, capsys):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    cli_root = _catalog(tmp_path / "cli", catalog_key, publisher_key, _cli_sources(_cli_spec()))
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(
+            [
+                "market",
+                "install",
+                "cli.acme.kubectl",
+                "--catalog",
+                str(cli_root),
+                "--market-keys",
+                str(keys),
+                "--target",
+                "templates",
+                "--target-dir",
+                str(tmp_path / "templates"),
+            ]
+        )
+    assert exc.value.code == 1
+    assert "market_invalid" in capsys.readouterr().err
+
+    template_root = _catalog(
+        tmp_path / "template",
+        catalog_key,
+        publisher_key,
+        [
+            {
+                "kind": "template",
+                "package_id": "template.support.ticket",
+                "asset_name": "scenario.json",
+                "asset_type": "template",
+                "data": TEMPLATE_DATA,
+            }
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        cli.main(
+            [
+                "market",
+                "install",
+                "template.support.ticket",
+                "--catalog",
+                str(template_root),
+                "--market-keys",
+                str(keys),
+                "--target",
+                "cli",
+                "--target-dir",
+                str(tmp_path / "cli-tools"),
+            ]
+        )
+    assert exc.value.code == 1
+    assert "market_invalid" in capsys.readouterr().err
+
+
+def test_market_install_cli_honors_force_and_downgrade(tmp_path, capsys):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    root = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        [{**_cli_sources(_cli_spec())[0], "version": version} for version in ("1.0.0", "2.0.0")],
+    )
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+    directory = tmp_path / "cli-tools"
+
+    _install_cli(root, keys, directory, "--version", "2.0.0")
+    with pytest.raises(SystemExit) as downgrade:
+        _install_cli(root, keys, directory, "--version", "1.0.0")
+    assert downgrade.value.code == 1
+    assert "market_invalid" in capsys.readouterr().err
+
+    _install_cli(root, keys, directory, "--version", "1.0.0", "--allow-downgrade", "--force")
+    state = json.loads((directory / ".market/installed.json").read_text(encoding="utf-8"))
+    assert state == {"cli.acme.kubectl": "1.0.0"}
+
+    with pytest.raises(SystemExit) as exists:
+        _install_cli(root, keys, directory, "--version", "2.0.0")
+    assert exists.value.code == 1
+    assert "market_invalid" in capsys.readouterr().err
+
+    _install_cli(root, keys, directory, "--version", "2.0.0", "--force")
+    payload = json.loads((directory / "cli.acme.kubectl.json").read_text(encoding="utf-8"))
+    assert payload["version"] == "2.0.0"
+    state = json.loads((directory / ".market/installed.json").read_text(encoding="utf-8"))
+    assert state == {"cli.acme.kubectl": "2.0.0"}
+
+
+def test_market_install_cli_checks_os_and_binaries(tmp_path, capsys):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+    bin_dir = tmp_path / "bin"
+
+    wrong_os = _catalog(
+        tmp_path / "wrong-os",
+        catalog_key,
+        publisher_key,
+        _cli_sources(_cli_spec(os_list=[OTHER_OS])),
+    )
+    with pytest.raises(SystemExit) as os_error:
+        _install_cli(wrong_os, keys, tmp_path / "wrong-os-tools", "--cli-path", str(bin_dir))
+    assert os_error.value.code == 1
+    assert "requires.os" in capsys.readouterr().err
+
+    missing_binary = _catalog(
+        tmp_path / "missing-binary",
+        catalog_key,
+        publisher_key,
+        _cli_sources(_cli_spec(os_list=[HOST_OS])),
+    )
+    with pytest.raises(SystemExit) as binary_error:
+        _install_cli(
+            missing_binary,
+            keys,
+            tmp_path / "missing-binary-tools",
+            "--cli-path",
+            str(bin_dir),
+        )
+    assert binary_error.value.code == 1
+    assert "requires.binaries" in capsys.readouterr().err
+
+    present = _catalog(
+        tmp_path / "present",
+        catalog_key,
+        publisher_key,
+        _cli_sources(_cli_spec(os_list=[HOST_OS])),
+    )
+    _fake_binary(bin_dir, "kubectl")
+    _install_cli(present, keys, tmp_path / "present-tools", "--cli-path", str(bin_dir))
+    assert (tmp_path / "present-tools/cli.acme.kubectl.json").is_file()
+
+
+def test_market_install_cli_rejects_a_non_executable_binary(tmp_path, capsys):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    root = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        _cli_sources(_cli_spec(os_list=[HOST_OS])),
+    )
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "kubectl").write_bytes(b"")
+
+    with pytest.raises(SystemExit) as exc:
+        _install_cli(root, keys, tmp_path / "cli-tools", "--cli-path", str(bin_dir))
+
+    assert exc.value.code == 1
+    assert "requires.binaries" in capsys.readouterr().err
+
+
+def test_market_install_cli_skips_the_binary_check_without_cli_path(tmp_path):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    root = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        _cli_sources(_cli_spec(os_list=[OTHER_OS])),
+    )
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+
+    _install_cli(root, keys, tmp_path / "cli-tools")
+
+    assert (tmp_path / "cli-tools/cli.acme.kubectl.json").is_file()
+
+
+def test_market_install_cli_rejects_a_non_conforming_package(tmp_path, capsys):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    spec = _cli_spec()
+    spec["subcommands"][0]["read_only"] = False
+    root = _catalog(tmp_path, catalog_key, publisher_key, _cli_sources(spec))
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+
+    with pytest.raises(SystemExit) as exc:
+        _install_cli(root, keys, tmp_path / "cli-tools")
+
+    assert exc.value.code == 1
+    assert "market_invalid" in capsys.readouterr().err

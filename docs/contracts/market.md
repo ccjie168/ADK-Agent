@@ -219,13 +219,15 @@ python scripts/check_market.py --catalog DIR|URL --market-keys FILE
 
 校验索引签名、条目身份与每个包的摘要/签名/一致性，成功输出
 `verified <N> entries`；失败输出 `market check failed: <code>: <detail>` 并退出 1。
+`cli` 包走与 `market verify` 相同的命令/子命令/环境静态认证；目录 CI 不执行
+任何命令，也不检查二进制是否存在。
 
 ## 安装
 
 ```
 adk-agent market install ID --catalog DIR|URL --market-keys FILE \
-  --target connectors|templates|policies|evals --target-dir DIR \
-  [--version V] [--force] [--allow-downgrade]
+  --target connectors|templates|policies|evals|cli --target-dir DIR \
+  [--cli-path DIRS] [--version V] [--force] [--allow-downgrade]
 ```
 
 - 从目录找到 `(id, version)`；未给 `--version` 时取最高 semver。
@@ -234,7 +236,18 @@ adk-agent market install ID --catalog DIR|URL --market-keys FILE \
 - 目标写入：
   - `connectors`：OpenAPI 资产导入 `FileConnectorStore`，默认 disabled；
   - `templates`/`policies`/`evals`：把资产文件写到
-    `<target-dir>/<id>-<version><原扩展名>`。
+    `<target-dir>/<id>-<version><原扩展名>`；
+  - `cli`：固定写到 `<target-dir>/<id>.json`，形状为
+    `{"id","version","risk_level","data_classes","network_hosts","spec"}`，
+    `spec` 是包内 `cli.json` 的内容（`InstalledCliTool`，见
+    `docs/contracts/cli.md`）。默认不启用，不注册网关工具；`<id>.json` 已
+    存在时同样要求 `--force`。
+- `--cli-path DIRS` 只对 `--target cli` 生效：给了就检查 `requires.os`
+  包含宿主 OS（`linux`/`darwin`/`windows`），且每个 `requires.binaries`
+  名称能在 `DIRS`（`os.pathsep` 分隔）中解析为文件（Windows 只认 `.exe`，
+  POSIX 要求可执行位）。检查不执行命令、不读版本。未给
+  `--cli-path` 时整段 OS/二进制检查跳过，安装只做签名、摘要与静态一致性
+  认证。`import-bundle` 接受同一组目标与 `--cli-path`。
 - 安装写入与目标 kind 匹配的资产（不是 `assets[0]`）；校验过的类型与落盘的
   类型必须一致。
 - 所有写入先写同目录临时文件再原子替换；目标已存在且未给 `--force` 时拒绝。
@@ -332,3 +345,14 @@ verified <kind> <id>@<version> package_digest=<hex> key=<key_id>
 - `tests/test_market_package.py::test_market_loader_rejects_a_corrupt_deflate_stream`
 - `tests/test_market_package.py::test_market_trust_requires_role_groups`
 - `tests/test_market_package.py::test_market_verify_cli_reports_codes`
+- `tests/test_market_catalog.py::test_market_install_cli_writes_the_gateway_file`
+- `tests/test_market_catalog.py::test_market_install_cli_rejects_a_wrong_target`
+- `tests/test_market_catalog.py::test_market_install_cli_honors_force_and_downgrade`
+- `tests/test_market_catalog.py::test_market_install_cli_checks_os_and_binaries`
+- `tests/test_market_catalog.py::test_market_install_cli_rejects_a_non_executable_binary`
+- `tests/test_market_catalog.py::test_market_install_cli_skips_the_binary_check_without_cli_path`
+- `tests/test_market_catalog.py::test_market_install_cli_rejects_a_non_conforming_package`
+- `tests/test_market_conformance.py::test_market_check_script_verifies_a_cli_package`
+- `tests/test_market_conformance.py::test_market_check_script_rejects_an_invalid_cli_package`
+- `tests/test_market_build.py::test_builtin_market_sources_build_and_verify`
+- `tests/test_market_build.py::test_builtin_market_sources_include_a_cli_package`
