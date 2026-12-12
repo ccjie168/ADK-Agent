@@ -234,6 +234,11 @@
   `docs/contracts/market.md` 的“安装”。`--target cli` 写
   `<target-dir>/<id>.json`（`InstalledCliTool` 六个字段），默认不启用、不注册
   网关工具。
+- `<target-dir>/<id>.json` 与 `.market/installed.json` 是**本地写信任**状态
+  （ADR-0061 第 3 节）：安装时的验签、包摘要与一致性认证是信任建立点；网关
+  加载不复核目录、不联网，文件也不携带签名或摘要。安装后能写该目录的主体可
+  替换工具定义，部署必须按 `docs/guides/operations.md` 的「市场安装与 CLI
+  工具信任」收紧权限或只读挂载。
 - `market bundle --out FILE --catalog DIR` 生成离线包。
 - `market import-bundle FILE --market-keys FILE --target ... --target-dir DIR
   [--cli-path DIRS] [--force] [--allow-downgrade]` 校验后安装。
@@ -430,6 +435,11 @@ Ed25519 发布者签名、路径与归档限制。信任键来自 `--market-keys
   三个点分段，且不含空段或 `..`；路径分隔符、盘符与绝对路径一律拒绝
   （`cli_unavailable`）。解析后的 `<id>.json` 必须仍在 `--cli-tools-dir` 内，
   符号链接指向目录外同样拒绝。
+- `<id>.json` 是本地可信状态。`--cli-enable` 加载只做结构、id/路径与命令
+  存在性校验，不读取目录、不访问网络、不重算摘要，也不接受 `signature`/
+  `package_digest` 字段（`extra="forbid"`）。这是 ADR-0061 第 3 节接受的安全
+  边界：信任来自安装时的校验与安装目录写权限，不来自加载时复核。部署补偿与
+  残余风险见 `docs/guides/operations.md` 的「市场安装与 CLI 工具信任」。
 - 只有 `--cli-enable ID` 列出的包才注册；未列出的包不读命令、不注册工具。
   `--cli-enable` 没有 `--cli-tools-dir`、或列出的 id 未安装时启动退出 1
   `cli_unavailable`。
