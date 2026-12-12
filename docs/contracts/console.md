@@ -743,11 +743,19 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 ```
 
 - 条目不回传 `package_path`、`package_digest`、签名或信任键。
+- 服务端按 ADR-0061 自动发现同级撤销列表：本地目录取
+  `<catalog>/revocations.json`（目录参数指向 `index.json` 时取同目录），URL 目录取
+  索引 URL 同级的 `revocations.json`；用 `catalogs[catalog_id]` 组内的目录键验签。
+  已撤销的 `(id, version)` 条目不返回；撤销条目的 `package_digest` 与目录条目不一致
+  时整体失败，不静默放行。
+- 撤销文件不存在（本地 `FileNotFoundError`、HTTP 404）视为“没有撤销数据”，目录
+  照常返回。文件存在但读取、解析或验签失败时 fail-closed，不返回任何条目，按上表
+  映射 `market_*` 码。
 - 未配置目录或信任键返回 404 `market_not_configured`。
 - 目录读取或验签失败返回 `{"error": "<market_* 码>"}`，状态按下表：
   `market_invalid`/`market_unsafe` 400、`market_untrusted` 403、
-  `market_mismatch` 409、`market_limit` 413、`market_unavailable` 502。
-  错误不回显资产内容。
+  `market_mismatch` 409、`market_revoked` 409、`market_limit` 413、
+  `market_unavailable` 502。错误不回显资产内容。
 
 ### `POST /api/market/install` -> `{id, version, connector_id}`
 
@@ -762,6 +770,15 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
   请求体不能指定包路径或来源。
 - 只接受 `kind=connector`，装到 `--connectors-dir`；写入的 `connector_id` 等于
   包 id，默认 disabled，不注册工具、不启用连接器。
+- 选择条目、读取包并完成摘要/发布者签名/一致性与平台校验之后、写入之前，服务端用
+  同一份同级撤销列表检查目标 `(id, version)` 与包摘要。命中返回 409
+  `market_revoked`，错误体为 `{"error": "market_revoked"}`；`force` 与
+  `allow_downgrade` 都不能绕过。失败不写连接器文件，也不更新
+  `.market/installed.json`，已安装的版本与状态保持不变。
+- 省略 `version` 时先选最高 semver 再做撤销检查；最高版本被撤销时返回 409
+  `market_revoked`，不静默安装较旧的未撤销版本。
+- 撤销文件缺失按“没有撤销数据”处理；文件存在但无效、签名不受信任、`catalog_id`
+  或摘要不匹配、超限或不可读时按上表 fail-closed，且不写入任何内容。
 - 成功返回 201 与 `{id, version, connector_id}`，并写审计事件
   `action=market.install`、`target=<catalog_id>/<id>@<version>`、
   `status=ok`。失败不写成功事件。
@@ -1209,3 +1226,6 @@ MCP 登记也用这个端点，请求体是 `ConnectorSpec` 加一个可选信�
 - `tests/test_console_vue_command_palette.py::test_ask_ai_view_prefills_from_query`
 - `tests/test_console_vue_command_palette.py::test_ai_entry_points_use_the_shared_nav_source`
 - `tests/test_console_vue_command_palette.py::test_console_ai_entries_are_built`
+- `tests/test_console_market.py::test_console_market_catalog_hides_revoked_entries`
+- `tests/test_console_market.py::test_console_market_install_rejects_a_revoked_version`
+- `tests/test_console_market.py::test_console_market_revocation_tamper_fails_closed`

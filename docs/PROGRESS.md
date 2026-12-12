@@ -361,9 +361,15 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
     与 `--allow-downgrade` 不能绕过。契约 `docs/contracts/market.md`、
     `docs/contracts/cli.md` 与 `market_revocations.schema.json`；证据
     `docs/evidence/SLICE-387-market-revocation.txt`。控制台接入在 388。
-  - **SLICE-388 撤销接入控制台与目录 CI（待开工）**：`GET /api/market/catalog`
-    过滤撤销条目，`POST /api/market/install` 返回 409 `market_revoked`，补
-    `docs/contracts/console.md` 映射；评估 `scripts/check_market.py` 的撤销校验。
+  - **SLICE-388 撤销接入控制台（full，安全面）— 已交付，未合并**：
+    `GET /api/market/catalog` 按 ADR-0061 自动发现并验签同级撤销列表，过滤已撤销
+    条目；`POST /api/market/install` 在取包验签后、落盘前检查目标 `(id, version)`
+    与包摘要，命中返回 409 `market_revoked`，`force`/`allow_downgrade` 不能绕过，
+    失败不写连接器文件与 `.market/installed.json`；无效撤销文件按 `market_*` 码
+    fail-closed。Vue 市场页新增固定撤销文案并重建 `web/dist`。契约
+    `docs/contracts/console.md`；证据
+    `docs/evidence/SLICE-388-console-revocation.txt`。目录 CI 的撤销校验评估留待
+    后续（本切片未改 `scripts/check_market.py`）。
   - **SLICE-389 安装文件信任落地（待开工）**：把本地写信任威胁模型、部署补偿与
     已安装包处置 runbook 写进 `docs/contracts/cli.md` 与
     `docs/guides/operations.md`，补锁定用例。
