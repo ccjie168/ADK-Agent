@@ -1,0 +1,83 @@
+ADR-0061 市场运维硬化（docs-only 草案证据）
+日期: 2026-12-12
+档位: docs-only（只改 docs/，不动 src/、tests/、.github/ 与依赖）
+基线: master 634bc59
+分支: slice/386-market-ops-adr
+
+一、交付物
+
+- `docs/decisions/ADR-0061-market-operations.md`：状态 **Proposed**。覆盖 P1 的三项
+  设计：按包/版本的签名撤销列表、兼容元数据的 v1 取舍、安装文件本地写信任；
+  含契约变更、错误码、迁移、切片顺序、待用户确认与残余风险。
+- `docs/PROGRESS.md`：P1“市场运维硬化”标题与第 2、3 项指向 ADR-0061（Proposed），
+  写明用户确认前不进入实现，建议切片 386–389。
+- 本文件：docs-only 的“文档反例”与门禁记录。
+
+二、文档反例（改动前会被推翻的旧句子或缺失章节）
+
+1. **“删除是唯一的撤销手段”不再足够。**
+   改动前 `docs/decisions/ADR-0059-marketplace-v1.md` 写“撤销即从对应组删除…
+   删除是唯一的撤销手段”，`docs/contracts/market.md` 也没有按包/版本的撤销。
+   这无法只撤销某个坏版本，也无法在离线环境公告。改后 ADR-0061 保留“键泄露靠
+   删键”，但新增目录键签名的 `revocations.json`，按 `(id, version)` 精确撤销，
+   并给出检查点、错误码与离线包行为。
+
+2. **“离线包成员恰好是 `index.json` 加包”需要例外。**
+   改动前 `docs/contracts/market.md` 规定离线包成员恰好为 `index.json` 与每个
+   条目的 `package_path`，未引用成员一律拒绝。把撤销列表放进包会违反这条旧
+   句子。改后 ADR-0061 明确可选根成员 `revocations.json`，并明确旧客户端会
+   fail-closed 拒绝含该成员的新包；不静默丢弃撤销数据。
+
+3. **“安装文件已通过目录认证”不等于“加载时仍可信”。**
+   改动前 `docs/contracts/cli.md` 只描述 `<target-dir>/<id>.json` 的字段，
+   `src/adk_agent/tools/cli_tools.py` 的 `_load_file` 只做 Pydantic 校验。把
+   “安装时验签”延伸为“加载时仍验签”是错误推断。改后 ADR-0061 明确选择本地
+   写信任，写清威胁模型、部署补偿（权限、只读挂载、安装/运行分离）与残余风险，
+   并声明这是一项需用户确认的安全风险接受。
+
+4. **兼容检查边界此前没有写清。**
+   改动前 `docs/contracts/market.md` 只有 `platform.min/max` 的模型说明，没有
+   统一说明 `list`/`show`/`verify`/`install`/控制台各自检查什么。把“已认证”
+   读成“兼容本机”会误导用户。改后 ADR-0061 给出检查点表：平台范围在
+   `verify`/`install`/控制台安装强制，`list`/`show`/目录只展示；
+   `requires.binaries[].version` 仍是 advisory；v1 不新增依赖/工具兼容字段。
+
+5. **不能把本 ADR 写成已接受。**
+   改动前没有 ADR-0061。ADR-0061 是 **Proposed**；撤销权威、离线包兼容、
+   已安装包处置、兼容取舍、安装文件风险接受、错误码与切片顺序都列在
+   “待用户确认”。把它写成 Accepted、或据此直接实现，会违反 ADR 待确认的硬规则。
+
+6. **“运行时已按撤销列表拦截”不成立。**
+   v1 的撤销检查在安装/导入/列表/验包与控制台安装；已安装的 CLI 包在运行时
+   继续执行，直到运维处置。ADR-0061 把这点列为残余风险，没有把它写成已解决。
+
+三、门禁
+
+$ python scripts/check.py --fast
+  [PASS] format
+  [PASS] lint
+  [PASS] types
+  [PASS] layering
+  [PASS] specs
+  [PASS] test
+  [PASS] secrets
+  ALL PASS
+  3178 passed, 128 skipped, 7 warnings in 360.92s (0:06:00)
+  Required test coverage of 80% reached. Total coverage: 80.64%
+  [exited with code 0]
+
+四、范围与已知边界
+
+- 纯文档切片：不新增 SLICE spec（docs-only 档位豁免），不实现撤销、兼容字段或
+  安装文件复核，不改 `src/`、`tests/`、`.github/` 与依赖。
+- ADR 中的代码事实来自当前工作树：`src/adk_agent/registry/market.py`
+  （`MarketTrust`、`verify_market_package`、`install_market_package`、
+  `STATE_DIR`/`STATE_FILE`）、`src/adk_agent/core/market.py`
+  （`MarketPackage`、`MarketPlatform`、`platform_supports`）、
+  `src/adk_agent/tools/cli_tools.py`（`InstalledCliTool`、`_load_file`、
+  `load_cli_tools`）、`src/adk_agent/registry/market_conformance.py`。
+- 契约引用：`docs/contracts/market.md`、`docs/contracts/market.schema.json`、
+  `docs/contracts/market_index.schema.json`、`docs/contracts/cli.md`、
+  `docs/contracts/console.md`、`docs/guides/operations.md`。
+- 本切片不合并、不开始 P1 实现；用户确认 ADR-0061 后，才按建议顺序把
+  386–389 写入 `docs/PROGRESS.md` 并分配 spec。
