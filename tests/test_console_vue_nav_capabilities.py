@@ -21,7 +21,7 @@ ENTRIES = (
     ("/sessions", "sessions.read"),
     ("/approvals", "approvals.read"),
     ("/chat", "chat.run"),
-    ("/ask-ai", "runs.read"),
+    ("/ask-ai", "chat.run"),
     ("/audit", "audit.read"),
     ("/security", "ops.read"),
     ("/policy", "policy.read"),

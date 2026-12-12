@@ -187,6 +187,31 @@ def test_ai_entry_points_use_the_shared_nav_source():
     assert 'label: "场景"' not in home
 
 
+def test_ask_ai_entry_points_share_chat_run():
+    app = _read("src", "App.vue")
+    view = _read("src", "views", "AskAiView.vue")
+    nav = _read("src", "nav.ts")
+
+    pill = app.index('class="ask-ai-pill"')
+    assert "auth.hasCapability('chat.run')" in app[max(0, pill - 240) : pill + 180]
+
+    sidebar = app.index('to="/ask-ai"')
+    sidebar_window = app[max(0, sidebar - 160) : sidebar + 80]
+    assert "auth.hasCapability('chat.run')" in sidebar_window
+    assert "runs.read" not in sidebar_window
+
+    run_group = app[app.index('<div class="nav-group-label">运行</div>') - 220 : sidebar]
+    assert "auth.hasCapability('chat.run')" in run_group
+
+    assert '!auth.hasCapability("chat.run")' in view
+    assert "runs.read" not in view
+
+    entry = re.search(r'\{\s*to:\s*"/ask-ai"[^}]*\}', nav)
+    assert entry is not None
+    assert '"chat.run"' in entry.group(0)
+    assert '"runs.read"' not in entry.group(0)
+
+
 def test_console_ai_entries_are_built():
     assets = "\n".join(
         path.read_text(encoding="utf-8", errors="ignore")

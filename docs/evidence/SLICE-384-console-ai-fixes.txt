@@ -1,0 +1,87 @@
+SLICE-384 控制台 Ask AI 能力一致性与浅色主题对比度修复（证据）
+日期: 2026-12-12
+分支: slice/384-console-ai-fixes（基线 131ef05，SLICE-383 合并后）
+
+1. 反例红（实现前，基线 131ef05）
+---------------------------------
+python -m pytest tests/test_console_vue_command_palette.py::test_ask_ai_entry_points_share_chat_run \
+  tests/test_console_vue_shell.py::test_ai_eyebrow_meets_light_theme_contrast -q
+
+FF                                                                       [100%]
+
+FAILED tests/test_console_vue_command_palette.py::test_ask_ai_entry_points_share_chat_run
+  - 侧栏 Ask AI router-link 仍是 auth.hasCapability('runs.read')；
+    AskAiView 拒绝态与 nav.ts 的 /ask-ai 条目同样仍用 runs.read。
+FAILED tests/test_console_vue_shell.py::test_ai_eyebrow_meets_light_theme_contrast
+  - AssertionError: 4.306649892975436；浅色 --coral-strong #cc4426 配
+    --coral-soft #fff1ec 对比度 4.31:1，低于 4.5:1。
+
+2. 修复
+-------
+- web/src/App.vue：侧栏 Ask AI 入口与「运行」分组条件改为 chat.run。
+- web/src/nav.ts：/ask-ai 导航条目能力改为 chat.run。
+- web/src/views/AskAiView.vue：拒绝态与提示文案改为 chat.run。
+- web/src/styles/tokens.css：浅色 --coral-strong #cc4426 -> #c33f22；深色不变。
+- docs/contracts/console.md、docs/guides/console-ui.html：同步 Ask AI 前提。
+
+修复后同样两条用例：
+  python -m pytest tests/test_console_vue_command_palette.py tests/test_console_vue_shell.py -q
+  27 passed in 0.13s
+
+3. 对比度复核
+-------------
+python 独立计算：#c33f22 on #fff1ec -> 4.6973:1（>= 4.5，WCAG AA）。
+
+4. 既有测试判据同步（需确认）
+-----------------------------
+两个旧用例把 Ask AI 的能力写死为 runs.read，与本切片目标冲突，做了最小同步：
+- tests/test_console_vue_askai.py::test_ask_ai_view_fetches_ask_ai：
+  assert "runs.read" in src -> assert "chat.run" in src
+- tests/test_console_vue_nav_capabilities.py ENTRIES：
+  ("/ask-ai", "runs.read") -> ("/ask-ai", "chat.run")
+其余断言不变；对比度既有用例未改动、未放宽。
+
+首次 --fast 运行时这两条旧用例失败（其余 3165 passed），同步后
+以下四个相关文件全绿：
+  python -m pytest tests/test_console_vue_askai.py \
+    tests/test_console_vue_nav_capabilities.py \
+    tests/test_console_vue_command_palette.py tests/test_console_vue_shell.py -q
+  36 passed in 0.22s
+
+5. 重建产物
+-----------
+cd web && npm run build
+  109 modules transformed.
+  dist/index.html                   0.98 kB │ gzip:   0.50 kB
+  dist/assets/index-Gk1Wqhcq.css   27.92 kB │ gzip:   5.83 kB
+  dist/assets/index-CXlJ8MLB.js   238.33 kB │ gzip:  77.08 kB
+
+产物含 #c33f22 与 chat.run。
+
+5. 门禁
+-------
+python scripts/check.py --fast
+  [PASS] format
+  [PASS] lint
+  [PASS] types
+  [PASS] layering
+  [PASS] specs
+  [PASS] test
+  [PASS] secrets
+  ALL PASS
+  3167 passed, 126 skipped, 7 warnings in 340.39s
+  Required test coverage of 80% reached. Total coverage: 80.65%
+
+python scripts/check.py --full
+  [PASS] format
+  [PASS] lint
+  [PASS] types
+  [PASS] layering
+  [PASS] specs
+  [PASS] test
+  [PASS] sast
+  [PASS] deps
+  [PASS] secrets
+  ALL PASS
+  3167 passed, 126 skipped, 7 warnings in 349.83s
+  Required test coverage of 80% reached. Total coverage: 80.65%
