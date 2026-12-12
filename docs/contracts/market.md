@@ -349,6 +349,7 @@ verified <kind> <id>@<version> package_digest=<hex> key=<key_id>
 - `tests/test_market_catalog.py::test_market_install_cli_rejects_a_wrong_target`
 - `tests/test_market_catalog.py::test_market_install_cli_honors_force_and_downgrade`
 - `tests/test_market_catalog.py::test_market_install_cli_checks_os_and_binaries`
+- `tests/test_market_catalog.py::test_market_install_cli_rejects_a_non_executable_binary`
 - `tests/test_market_catalog.py::test_market_install_cli_skips_the_binary_check_without_cli_path`
 - `tests/test_market_catalog.py::test_market_install_cli_rejects_a_non_conforming_package`
 - `tests/test_market_conformance.py::test_market_check_script_verifies_a_cli_package`

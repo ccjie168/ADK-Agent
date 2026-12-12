@@ -490,7 +490,7 @@ def _load_file(path: Path) -> InstalledCliTool:
 def _check_package_id(package_id: str) -> None:
     segments = package_id.split(".")
     if (
-        not _PACKAGE_ID.match(package_id)
+        not _PACKAGE_ID.fullmatch(package_id)
         or len(segments) < 3
         or any(not segment for segment in segments)
         or ".." in package_id

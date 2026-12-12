@@ -1319,6 +1319,26 @@ def test_market_install_cli_checks_os_and_binaries(tmp_path, capsys):
     assert (tmp_path / "present-tools/cli.acme.kubectl.json").is_file()
 
 
+def test_market_install_cli_rejects_a_non_executable_binary(tmp_path, capsys):
+    catalog_key, publisher_key = _keypair(), _keypair()
+    root = _catalog(
+        tmp_path,
+        catalog_key,
+        publisher_key,
+        _cli_sources(_cli_spec(os_list=[HOST_OS])),
+    )
+    keys = _keys_file(tmp_path, catalog_key, publisher_key)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "kubectl").write_bytes(b"")
+
+    with pytest.raises(SystemExit) as exc:
+        _install_cli(root, keys, tmp_path / "cli-tools", "--cli-path", str(bin_dir))
+
+    assert exc.value.code == 1
+    assert "requires.binaries" in capsys.readouterr().err
+
+
 def test_market_install_cli_skips_the_binary_check_without_cli_path(tmp_path):
     catalog_key, publisher_key = _keypair(), _keypair()
     root = _catalog(

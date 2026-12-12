@@ -31,6 +31,9 @@
   `requires.binaries` 在目录中可解析（Windows 只认 `.exe`，POSIX 要求可执行
   位），不执行命令；任一不符 `market_invalid` ->
   `test_market_install_cli_checks_os_and_binaries`
+- [x] 同名文件存在但不是可执行文件（POSIX 缺执行位；Windows 文件名无
+  `.exe`）时拒绝 ->
+  `test_market_install_cli_rejects_a_non_executable_binary`
 - [x] 不给 `--cli-path` 时整段 OS/二进制检查跳过，安装成功（残余风险写进
   契约） ->
   `test_market_install_cli_skips_the_binary_check_without_cli_path`
@@ -46,8 +49,8 @@
   索引与包都能验证；内置资产计数改为按源目录数动态计算 ->
   `test_builtin_market_sources_build_and_verify`、
   `test_builtin_market_sources_include_a_cli_package`
-- [x] `load_cli_tools` 拒绝不安全 id：低于三段、含 `..`、路径分隔符、盘符或
-  绝对路径时 `cli_unavailable`，错误文案指明 id 非法 ->
+- [x] `load_cli_tools` 拒绝不安全 id：低于三段、含 `..`、路径分隔符、盘符、
+  绝对路径或尾随换行时 `cli_unavailable`，错误文案指明 id 非法 ->
   `test_cli_tools_reject_unsafe_package_ids`
 - [x] `<id>.json` 解析后必须仍在 `--cli-tools-dir` 内；符号链接指向目录外时
   拒绝 ->
@@ -72,6 +75,8 @@
   切片只做存在性与 OS 检查，版本检查仍留给网关启用。
 - [x] 若 `--cli-enable` 接受 `../` 或绝对路径：可读取工具目录外的
   `<id>.json` 并注册工具；加载前按 id 正则与解析路径双重拒绝。
+- [x] 若 id 正则用 `$` 而不是 `fullmatch`：尾随换行可通过并进入工具 id；
+  用 `fullmatch` 拒绝。
 - [x] 若 `check_market` 只验证非 cli 包：非法 cli 资产会随目录发布；用例让
   目录 CI 覆盖 cli 一致性认证。
 - [x] 若内置资产计数写死：新增示例后测试反而失败；改为按源目录数动态断言。

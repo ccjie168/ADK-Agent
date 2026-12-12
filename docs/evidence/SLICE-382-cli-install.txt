@@ -15,7 +15,7 @@ SLICE-382 CLI 安装目标、目录 CI 与示例资产（ADR-0060）验证记录
 
 绿态（定向）
 - `python -m pytest tests/test_market_catalog.py -q -k install_cli`
-  -> 6 passed。
+  -> 7 passed（含不可执行二进制的负向用例）。
 - `python -m pytest tests/test_market_build.py tests/test_market_conformance.py
   -q -k "builtin or check_script"` -> 6 passed。
 - 市场相关 5 个测试文件
@@ -27,11 +27,19 @@ SLICE-382 CLI 安装目标、目录 CI 与示例资产（ADR-0060）验证记录
   `pytest tests/test_slice_checklist.py tests/test_check_specs.py
   tests/core/test_contracts.py tests/test_cli_json_contract.py` -> 45 passed。
 
+验证代理（只读）
+- PR #492 的独立只读验证代理逐条核对 10 项声明后给出 PASS。
+- 据此再收口两处：id 正则由 `match` 改为 `fullmatch`，拒绝尾随换行（新增
+  `"cli.acme.one\n"` 用例）；新增“同名文件存在但不可执行”负向用例
+  （POSIX 缺执行位、Windows 无 `.exe`）；`docs/contracts/cli.md` 的
+  `import-bundle` 概要补上 `--cli-path`。
+- 修复后重新跑 `--fast` 与 `--full`，数字见下。
+
 门禁
 - `python scripts/check.py --fast` -> ALL PASS（format / lint / types / layering /
-  specs / test / secrets）；3177 passed, 128 skipped；覆盖率 80.64%（阈值 80%）
+  specs / test / secrets）；3178 passed, 128 skipped；覆盖率 80.64%（阈值 80%）
 - `python scripts/check.py --full` -> ALL PASS（format / lint / types / layering /
-  specs / test / sast / deps / secrets，9 步）；3177 passed, 128 skipped；覆盖率
+  specs / test / sast / deps / secrets，9 步）；3178 passed, 128 skipped；覆盖率
   80.64%（阈值 80%）；pip-audit `No known vulnerabilities found, 40 ignored`。
 
 证据路径

@@ -312,6 +312,7 @@ def test_cli_tools_reject_unsafe_package_ids(tmp_path):
         "/cli.acme.one",
         "./cli.acme.one",
         "cli.acme.One",
+        "cli.acme.one\n",
     ):
         with pytest.raises(CliToolError) as raised:
             _load(root, "", [package_id])

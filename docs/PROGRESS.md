@@ -350,7 +350,7 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
   新增 L2 只读示例；`--cli-enable` 加载侧校验 id 形态与解析路径不逃逸工具目录。
   ADR-0060 已标记 Accepted；379–382 全部交付。契约
   `docs/contracts/market.md`、`docs/contracts/cli.md`；证据
-  `docs/evidence/SLICE-382-cli-install.txt`。PR #（合并时回填）。
+  `docs/evidence/SLICE-382-cli-install.txt`。PR #492（未合并）。
 - **P1 市场运维硬化**（按此顺序）：
   1. `--cli-enable` id/路径包含校验 — **已随 SLICE-382 交付**：拒绝路径分隔符、
      `..`、盘符与绝对路径，并确认解析后的 `<id>.json` 仍在 `--cli-tools-dir`

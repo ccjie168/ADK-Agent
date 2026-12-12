@@ -234,7 +234,7 @@
   网关工具。
 - `market bundle --out FILE --catalog DIR` 生成离线包。
 - `market import-bundle FILE --market-keys FILE --target ... --target-dir DIR
-  [--force] [--allow-downgrade]` 校验后安装。
+  [--cli-path DIRS] [--force] [--allow-downgrade]` 校验后安装。
 - 失败统一 `market <verb> failed: <code>: <detail>` 退出 1；码与 `market verify`
   相同。
 - 目录 CI 用 `python scripts/check_market.py --catalog DIR|URL --market-keys FILE`
