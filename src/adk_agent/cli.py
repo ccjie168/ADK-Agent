@@ -5992,22 +5992,61 @@ def _run_cli(argv: list[str] | None = None) -> None:
                         "market_invalid",
                         f"bundle entries do not match --target {args.target!r}",
                     )
+                succeeded: list[dict[str, str]] = []
+                failed: list[dict[str, str]] = []
                 for entry, market_loaded in packages:
-                    asyncio.run(
-                        install_market_package(
-                            entry,
-                            market_loaded,
-                            target=args.target,
-                            target_dir=args.target_dir,
-                            force=args.force,
-                            allow_downgrade=args.allow_downgrade,
-                            cli_path=args.cli_path,
+                    try:
+                        path = asyncio.run(
+                            install_market_package(
+                                entry,
+                                market_loaded,
+                                target=args.target,
+                                target_dir=args.target_dir,
+                                force=args.force,
+                                allow_downgrade=args.allow_downgrade,
+                                cli_path=args.cli_path,
+                            )
+                        )
+                    except MarketError as exc:
+                        failed.append({"id": entry.id, "version": entry.version, "error": exc.code})
+                        if not args.json:
+                            print(
+                                f"failed {entry.id}@{entry.version}: {exc.code}: {exc}",
+                                file=sys.stderr,
+                            )
+                        continue
+                    except OSError as exc:
+                        failed.append(
+                            {
+                                "id": entry.id,
+                                "version": entry.version,
+                                "error": "market_unavailable",
+                            }
+                        )
+                        if not args.json:
+                            print(
+                                f"failed {entry.id}@{entry.version}: market_unavailable: {exc}",
+                                file=sys.stderr,
+                            )
+                        continue
+                    succeeded.append({"id": entry.id, "version": entry.version, "path": str(path)})
+                    if not args.json:
+                        print(f"installed {entry.id}@{entry.version} -> {path}")
+                if args.json:
+                    print(
+                        json.dumps(
+                            {
+                                "imported": len(succeeded),
+                                "ok": not failed,
+                                "succeeded": succeeded,
+                                "failed": failed,
+                            }
                         )
                     )
-                if args.json:
-                    print(json.dumps({"imported": len(packages)}))
                 else:
-                    print(f"imported {len(packages)} packages")
+                    print(f"imported {len(succeeded)}/{len(packages)} packages")
+                if failed:
+                    raise SystemExit(1)
         except MarketError as exc:
             print(f"market {verb} failed: {exc.code}: {exc}", file=sys.stderr)
             raise SystemExit(1) from None

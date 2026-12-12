@@ -756,6 +756,11 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
   `market_invalid`/`market_unsafe` 400、`market_untrusted` 403、
   `market_mismatch` 409、`market_revoked` 409、`market_limit` 413、
   `market_unavailable` 502。错误不回显资产内容。
+- 安装锁错误（ADR-0062）按同一张表映射：`market_lock_timeout` 409（可稍后
+  重试）、`market_lock_unavailable` 503（平台/文件系统不支持）。
+- 多写者检测只写服务端日志：`market.state_multi_writer`（不同 host）与
+  `market.state_meta_mismatch`（状态摘要不一致）。它们不改变安装结果、不写审计
+  成功事件、不是安全边界；控制台不因它们返回错误。
 
 ### `POST /api/market/install` -> `{id, version, connector_id}`
 
@@ -785,6 +790,11 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
 - 未配置市场返回 404 `market_not_configured`；没有本地连接器目录返回 400
   `market_install_requires_file_store`；请求体非法返回 400 `invalid_request`；
   市场类错误按上表映射；目标已存在且未给 `force` 返回 400 `market_invalid`。
+- 安装与 CLI 共用 `install_market_package` 的同一把目标目录锁（ADR-0062）：
+  拿不到锁返回 409 `market_lock_timeout`，平台/文件系统不支持锁返回 503
+  `market_lock_unavailable`，都不写连接器文件或 `.market/installed.json`，也不写
+  `market.install` 成功事件。多副本部署约束见 `docs/contracts/market.md`：
+  只在一个管理副本开放安装，网关只读挂载安装目录。
 - 能力检查先于请求体解析与配置检查。
 
 ## `GET /api/connector-examples` -> `[ConnectorExample]`
@@ -1229,3 +1239,5 @@ MCP 登记也用这个端点，请求体是 `ConnectorSpec` 加一个可选信�
 - `tests/test_console_market.py::test_console_market_catalog_hides_revoked_entries`
 - `tests/test_console_market.py::test_console_market_install_rejects_a_revoked_version`
 - `tests/test_console_market.py::test_console_market_revocation_tamper_fails_closed`
+- `tests/test_market_install_lock.py::test_console_market_lock_timeout_maps_to_409`
+- `tests/test_market_install_lock.py::test_console_market_lock_unavailable_maps_to_503`

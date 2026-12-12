@@ -386,11 +386,20 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
     `docs/evidence/SLICE-390-market-compat-boundary.txt`。
   - `--cli-enable` id/路径包含校验已随 SLICE-382 交付。
 - **P2 生产硬化**：
-  1. 共享市场安装状态，或明确单写者约束：设计见
-     `docs/decisions/ADR-0062-market-install-state.md`（**Proposed**，
-     2026-12-13；待用户确认）。草案推荐 v1 用 stdlib 每目标目录文件锁 +
-     单写者/单副本约束，不新增依赖，仅预留状态端口；Postgres 共享后端需用户
-     单独批准。确认前仍按现有单写者/单副本边界部署，不实现锁或新错误码。
+  1. 共享市场安装状态与单写者约束：ADR-0062 已于 2026-12-13 用户逐条确认，
+     **Accepted**。**SLICE-392 文件锁与多写者提示（full，高）— 已交付，未合并**：
+     `<target-dir>/.market/install.lock` 用 stdlib POSIX `fcntl.flock` /
+     Windows `msvcrt.locking` 实现每目标目录跨进程排他锁，30 秒默认超时，覆盖
+     `install_market_package` 的读状态→降级/存在性检查→写资产→写状态；超时
+     `market_lock_timeout`、不支持锁 `market_lock_unavailable` 均 fail closed
+     且不写任何内容。CLI `install`/`import-bundle`（逐包）与控制台安装共用同一
+     临界区；控制台映射 409/503。`state.meta.json` 记录 writer/timestamp/
+     state_digest，多写者与摘要不一致只写日志 `market.state_multi_writer`/
+     `market.state_meta_mismatch`，不阻断、不作为安全边界。`import-bundle`
+     仍非原子，新增 succeeded/failed 汇总供重试。Postgres/Redis 状态后端
+     deferred，仅保留文件状态后端接缝。证据
+     `docs/evidence/SLICE-392-market-install-lock.txt`。
+     下一步：等用户批准多副本共享状态后再评估 Postgres 后端。
   2. Windows Job 回退/限制文档：写清 Job Object 失败、无法分配、无资源配额时的
      行为与部署建议。**文档可直接切片**；**新增回退路径需切片 + 契约更新**。
   3. legacy 控制台退役计划：迁移判据、保留期限与删除顺序。**需用户确认 ADR**

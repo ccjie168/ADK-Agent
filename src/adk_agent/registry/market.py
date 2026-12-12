@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
+import errno
 import hashlib
 import io
 import json
+import logging
 import os
+import socket
 import stat
 import sys
 import tempfile
+import threading
+import time
 import zipfile
 import zlib
-from collections.abc import Iterable, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
@@ -38,6 +46,8 @@ from ..core.market import (
 )
 from ..core.market_cli import CliToolSpec
 from .signing import verify_digest
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -203,6 +213,14 @@ def verify_market_package_bytes(
 MAX_INDEX_BYTES = 1024 * 1024
 STATE_DIR = ".market"
 STATE_FILE = "installed.json"
+LOCK_FILE = "install.lock"
+META_FILE = "state.meta.json"
+META_SCHEMA_VERSION = 1
+WRITER_TOOL = "adk-agent"
+# ADR-0062: fixed timeout, intentionally not a CLI flag.
+LOCK_TIMEOUT_SECONDS = 30.0
+_PROCESS_LOCKS: dict[str, threading.Lock] = {}
+_PROCESS_LOCKS_GUARD = threading.Lock()
 TARGET_KINDS = {
     "connectors": "connector",
     "templates": "template",
@@ -458,25 +476,28 @@ async def install_market_package(
     _check_identity(entry, loaded)
     directory = Path(target_dir)
     directory.mkdir(parents=True, exist_ok=True)
-    state = _read_state(directory)
-    current = state.get(package.id)
-    if (
-        current is not None
-        and _version_key(current) > _version_key(package.version)
-        and not allow_downgrade
-    ):
-        raise MarketError(
-            "market_invalid",
-            f"{package.id} {current} is installed; --allow-downgrade is required",
-        )
-    if target == "connectors":
-        path = await _install_connector(directory, package, loaded.files, force)
-    elif target == "cli":
-        path = _install_cli(directory, package, loaded.files, force, cli_path=cli_path)
-    else:
-        path = _install_asset(directory, package, loaded.files, force, TARGET_KINDS[target])
-    state[package.id] = package.version
-    _write_state(directory, state)
+    async with _install_lock(directory, LOCK_TIMEOUT_SECONDS):
+        state = _read_state(directory)
+        _warn_about_meta(directory, state)
+        current = state.get(package.id)
+        if (
+            current is not None
+            and _version_key(current) > _version_key(package.version)
+            and not allow_downgrade
+        ):
+            raise MarketError(
+                "market_invalid",
+                f"{package.id} {current} is installed; --allow-downgrade is required",
+            )
+        if target == "connectors":
+            path = await _install_connector(directory, package, loaded.files, force)
+        elif target == "cli":
+            path = _install_cli(directory, package, loaded.files, force, cli_path=cli_path)
+        else:
+            path = _install_asset(directory, package, loaded.files, force, TARGET_KINDS[target])
+        state[package.id] = package.version
+        _write_state(directory, state)
+        _write_meta(directory, state)
     return path
 
 
@@ -783,6 +804,182 @@ def _binary_resolves(name: str, directories: list[str]) -> bool:
     return False
 
 
+def _process_lock_for(target_dir: str | Path) -> threading.Lock:
+    """In-process lock keyed by the resolved target directory (ADR-0062)."""
+    key = str(Path(target_dir).resolve())
+    with _PROCESS_LOCKS_GUARD:
+        return _PROCESS_LOCKS.setdefault(key, threading.Lock())
+
+
+@asynccontextmanager
+async def _install_lock(target_dir: Path, timeout: float) -> AsyncIterator[None]:
+    """Serialize read-check-write for one target directory across threads/processes."""
+    process_lock = _process_lock_for(target_dir)
+    acquired = await asyncio.to_thread(process_lock.acquire, True, timeout)
+    if not acquired:
+        raise MarketError(
+            "market_lock_timeout",
+            f"install lock for {target_dir} is busy after {timeout:g}s",
+        )
+    handle: int | None = None
+    try:
+        handle = await asyncio.to_thread(_open_and_lock, target_dir, timeout)
+        yield
+    finally:
+        if handle is not None:
+            try:
+                await asyncio.to_thread(_release_and_close, handle)
+            except OSError:
+                logger.warning("market.state_lock_release_failed path=%s", target_dir)
+        process_lock.release()
+
+
+def _open_and_lock(target_dir: Path, timeout: float) -> int:
+    lock_path = target_dir / STATE_DIR / LOCK_FILE
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
+    except OSError as exc:
+        raise MarketError("market_lock_unavailable", f"cannot create install lock: {exc}") from None
+    try:
+        if os.name == "nt" and os.fstat(fd).st_size == 0:
+            try:
+                os.write(fd, b"\0")
+            except OSError as exc:
+                if _lock_is_busy(exc):
+                    raise MarketError(
+                        "market_lock_timeout", f"install lock is busy after {timeout:g}s"
+                    ) from None
+                raise
+        _acquire_os_lock(fd, timeout)
+    except MarketError:
+        os.close(fd)
+        raise
+    except OSError as exc:
+        os.close(fd)
+        raise MarketError("market_lock_unavailable", f"cannot take install lock: {exc}") from None
+    return fd
+
+
+def _acquire_os_lock(fd: int, timeout: float) -> None:
+    deadline = time.monotonic() + max(timeout, 0.0)
+    delay = 0.01
+    while True:
+        try:
+            _try_os_lock(fd)
+            return
+        except OSError as exc:
+            if not _lock_is_busy(exc):
+                raise MarketError(
+                    "market_lock_unavailable", f"cannot take install lock: {exc}"
+                ) from None
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise MarketError(
+                    "market_lock_timeout", f"install lock is busy after {timeout:g}s"
+                ) from None
+            time.sleep(min(delay, remaining))
+            delay = min(delay * 2, 0.2)
+
+
+def _try_os_lock(fd: int) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
+    else:
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # type: ignore[attr-defined]
+
+
+def _release_and_close(fd: int) -> None:
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_UN)  # type: ignore[attr-defined]
+    finally:
+        os.close(fd)
+
+
+def _lock_is_busy(exc: OSError) -> bool:
+    if os.name == "nt":
+        return exc.errno in (None, errno.EACCES, getattr(errno, "EDEADLK", -1))
+    busy = {errno.EACCES, errno.EAGAIN, getattr(errno, "EWOULDBLOCK", errno.EAGAIN)}
+    return exc.errno in busy
+
+
+def _state_bytes(state: Mapping[str, str]) -> bytes:
+    payload = json.dumps(dict(sorted(state.items())), indent=2, sort_keys=True) + "\n"
+    return payload.encode("utf-8")
+
+
+def _state_digest(state: Mapping[str, str]) -> str:
+    return hashlib.sha256(_state_bytes(state)).hexdigest()
+
+
+def _read_meta(directory: Path) -> dict[str, object] | None:
+    path = directory / STATE_DIR / META_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _warn_about_meta(directory: Path, state: Mapping[str, str]) -> None:
+    """Multi-writer hints only: log, never block or repair (ADR-0062)."""
+    meta = _read_meta(directory)
+    if meta is None:
+        return
+    writer = meta.get("writer")
+    if isinstance(writer, dict):
+        previous_host = writer.get("host")
+        current_host = socket.gethostname()
+        if isinstance(previous_host, str) and previous_host and previous_host != current_host:
+            logger.warning(
+                "market.state_multi_writer previous_host=%s current_host=%s path=%s",
+                previous_host,
+                current_host,
+                directory,
+            )
+    stored_digest = meta.get("state_digest")
+    actual_digest = _state_digest(state)
+    if isinstance(stored_digest, str) and stored_digest != actual_digest:
+        logger.warning(
+            "market.state_meta_mismatch path=%s stored=%s actual=%s",
+            directory,
+            stored_digest,
+            actual_digest,
+        )
+
+
+def _write_meta(directory: Path, state: Mapping[str, str]) -> None:
+    meta = {
+        "schema_version": META_SCHEMA_VERSION,
+        "writer": {
+            "host": socket.gethostname(),
+            "pid": os.getpid(),
+            "tool": WRITER_TOOL,
+        },
+        "written_at": datetime.now(timezone.utc).isoformat(),
+        "state_digest": _state_digest(state),
+    }
+    payload = json.dumps(meta, indent=2, sort_keys=True) + "\n"
+    try:
+        _atomic_write(directory / STATE_DIR / META_FILE, payload.encode("utf-8"))
+    except OSError as exc:
+        # Meta is an advisory hint, so a failed hint write must not fail the install.
+        logger.warning("market.state_meta_unavailable path=%s error=%s", directory, exc)
+
+
 def _state_path(directory: Path) -> Path:
     return directory / STATE_DIR / STATE_FILE
 
@@ -811,8 +1008,7 @@ def _read_state(directory: Path) -> dict[str, str]:
 
 
 def _write_state(directory: Path, state: Mapping[str, str]) -> None:
-    payload = json.dumps(dict(sorted(state.items())), indent=2, sort_keys=True) + "\n"
-    _atomic_write(_state_path(directory), payload.encode("utf-8"))
+    _atomic_write(_state_path(directory), _state_bytes(state))
 
 
 def _atomic_write(path: Path, data: bytes) -> None:

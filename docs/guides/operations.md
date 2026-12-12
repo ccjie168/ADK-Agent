@@ -147,10 +147,30 @@
   以只读方式挂载同一目录，运行容器不挂可写卷。例如
   `docker run -v /srv/adk/cli-tools:/etc/adk/cli-tools:ro ...`；Kubernetes 用
   `volumeMounts[].readOnly: true`。
-- 不在多个副本之间共享可写的市场安装目录。多副本共享状态属于 P2，需单独 ADR。
+- **禁止**在多个副本之间共享可写的市场安装目录。单写者约束见下方
+  「并发安装与单写者约束（ADR-0062）」。
 - 控制台安装继续要求 `connectors.manage` 并写审计；CLI 安装由部署流水线执行，
   安装命令与包摘要进入发布证据。
 - 可选的文件完整性监控只用于检测，不是平台承诺的运行时保护。
+
+### 并发安装与单写者约束（ADR-0062）
+
+- 同一 `<target-dir>` 上的安装由 `<target-dir>/.market/install.lock` 保护
+  （stdlib advisory lock，默认 30 秒超时），覆盖读状态、降级/存在性检查、
+  写资产与写状态。CLI、离线包导入与控制台安装共用同一把锁。
+- 拿不到锁时 fail closed：`market_lock_timeout`（稍后重试）或
+  `market_lock_unavailable`（平台/文件系统不支持）；两者都不写任何内容。
+- 锁只保证同一目录同一时刻一个写者完成 read-modify-write，**不修复共享目录**。
+  禁止多副本共享可写 `<target-dir>`；文件锁不承诺网络文件系统的缓存、
+  原子替换或锁语义。
+- 多副本部署：安装作为发布流水线或**单一管理副本**的动作；网关只读挂载安装
+  目录。控制台若开放安装，只在一个管理副本上启用或在反向代理层限制到该副本。
+  独立目录各自维护降级历史，状态键只有包 id。
+- `.market/state.meta.json` 记录 writer（host/pid/tool）、时间与状态摘要；检测到
+  不同主机写者或摘要不一致时只写日志 `market.state_multi_writer` /
+  `market.state_meta_mismatch`，不阻断安装。它是运维提示，不是安全边界。
+- 升级/回滚：旧版本写者不取锁，升级期间同一目标目录只保留一个写者；回退到
+  不取锁的版本会重新暴露并发丢更新。`installed.json` 格式不变，无迁移。
 
 ### Runbook：轮换或替换已安装 CLI 工具
 

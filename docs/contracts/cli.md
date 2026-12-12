@@ -248,7 +248,20 @@
   工具信任」收紧权限或只读挂载。
 - `market bundle --out FILE --catalog DIR` 生成离线包。
 - `market import-bundle FILE --market-keys FILE --target ... --target-dir DIR
-  [--cli-path DIRS] [--force] [--allow-downgrade]` 校验后安装。
+  [--cli-path DIRS] [--force] [--allow-downgrade]` 校验后逐包安装。仍是非原子：
+  一个包失败继续处理其余包，最后输出汇总。
+  - `--json` 输出 `{imported, ok, succeeded:[{id,version,path}],
+    failed:[{id,version,error}]}`。
+  - 人读逐包输出 `installed <id>@<version> -> <path>` 或
+    `failed <id>@<version>: <code>: <detail>`，末尾汇总
+    `imported <n>/<total> packages`。
+  - 任一项失败时最终退出 1；成功的包不回滚。
+- 安装临界区由 `<target-dir>/.market/install.lock` 保护（ADR-0062，见
+  `docs/contracts/market.md` 的“安装状态与并发”），默认超时 30 秒：
+  - `market_lock_timeout`：30 秒内拿不到锁，退出 1，文本
+    `market <verb> failed: market_lock_timeout: ...`，不写任何内容。
+  - `market_lock_unavailable`：平台/文件系统不支持 advisory lock 或锁文件
+    无法创建，退出 1，不写任何内容。
 - 失败统一 `market <verb> failed: <code>: <detail>` 退出 1；码与 `market verify`
   相同。撤销命中额外有 `market_revoked`；`--force` 与 `--allow-downgrade`
   不能覆盖撤销，已安装文件不会自动停用或删除。
