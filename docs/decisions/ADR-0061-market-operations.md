@@ -1,7 +1,9 @@
 # ADR-0061 市场运维硬化：撤销列表、兼容元数据与安装文件信任
 
-状态: Proposed
+状态: Accepted
 日期: 2026-12-12
+确认: 2026-12-12 用户逐条确认以下 8 项；原文保留作为记录。实际切片编号见
+      `docs/PROGRESS.md`（387–390）。
 依赖: ADR-0059（生态市场 v1）、ADR-0060（CLI 集成面）、ADR-0057（配置版本与
       关联发布）；ADR-0010（生命周期）只作概念参照，不改变其语义
 
@@ -352,31 +354,32 @@ v1 保持最小：
    也没有跨副本原子性；改为运维 runbook 显式处置。
 8. **托管撤销服务/公网 registry**：超出范围，ADR-0059 已明确不做。
 
-## 切片（待用户确认后分配）
+## 切片（已确认）
 
-建议顺序如下；编号以确认后的 `docs/PROGRESS.md` 为准，当前下一号为 386。
+建议顺序如下；实际编号以 `docs/PROGRESS.md` 为准（387 核心、388 接入、
+389 安装文件信任、390 兼容边界）。
 
-1. **SLICE-386（full，安全面）撤销列表核心**：`MarketRevocations` 模型、
+1. **SLICE-387（full，安全面）撤销列表核心**：`MarketRevocations` 模型、
    `revocation_digest`、Ed25519 验签、大小/条目/reason 校验、
    `market verify --market-revocations FILE`、`market_revoked` 错误码、契约
    `docs/contracts/market.md` 与 `market_revocations.schema.json`；先红后绿。
-2. **SLICE-387（full，安全面）撤销检查接入目录与安装**：目录/URL 自动发现、
+2. **SLICE-388（full，安全面）撤销检查接入目录与安装**：目录/URL 自动发现、
    `list`/`show`/`install`/`import-bundle`/`bundle`、控制台目录过滤与 409
    `market_revoked`、离线包成员、`docs/contracts/console.md` 更新；覆盖撤销
    文件缺失、无效、签名错误、摘要不匹配与 `--force`/`--allow-downgrade` 不能
    绕过。
-3. **SLICE-388（micro 或 docs-only）安装文件信任落地**：把第 3 节的威胁模型、
+3. **SLICE-389（micro 或 docs-only）安装文件信任落地**：把第 3 节的威胁模型、
    部署控制与 runbook 写进 `docs/contracts/cli.md` 与
    `docs/guides/operations.md`；补锁定用例，确认加载只做结构/路径校验、不回源
    目录；若发现代码与文档不一致，按 micro 修正。
-4. **SLICE-389（micro）兼容边界锁定**：契约写清第 2 节检查点表，补用例锁定
+4. **SLICE-390（micro）兼容边界锁定**：契约写清第 2 节检查点表，补用例锁定
    `list` 不过滤平台、`install` 强制平台、`--cli-path` 才检查 OS/二进制、
    `requires.binaries[].version` 不执行；不改 schema。
 5. **后续（另开 ADR/切片）**：运行时撤销检查、P3 兼容矩阵、多副本市场状态。
 
-## 待用户确认
+## 待用户确认（已确认）
 
-本 ADR 保持 **Proposed**，以下各项在用户逐条确认前不进入实现：
+以下 8 项已于 2026-12-12 由用户逐条确认，保留原文作为记录：
 
 1. **撤销权威**：包/版本撤销列表由目录键签，发布者不自签；目录键/发布者键
    泄露仍靠从信任文件删除。接受“一个目录一份撤销列表、按 `(id, version)`

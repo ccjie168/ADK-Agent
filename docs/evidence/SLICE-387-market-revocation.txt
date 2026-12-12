@@ -1,0 +1,36 @@
+SLICE-387 市场撤销列表核心（ADR-0061）验证记录
+日期: 2026-12-12
+基线: master e0be2fd
+
+红态（实现前）
+- 新增 `tests/test_market_revocations.py` 后，基线在收集阶段失败：
+  `ImportError: cannot import name 'MarketRevocations' from 'adk_agent.core.market'`。
+  测试覆盖签名有效/被篡改、目录作用域不匹配、id/版本/重复/reason 校验、
+  缺失文件、verify/install 拒绝、最高版本被撤销时不静默降级、force/降级不能
+  绕过、list 过滤、show 跳过、离线包往返、import-bundle 拒绝、摘要不匹配与
+  1 MiB/4096 项上限。
+
+绿态（定向）
+- `python -m pytest tests/test_market_revocations.py -q` -> 23 passed。
+- 市场、控制台市场与契约同步相关：
+  `tests/test_market_catalog.py`、`tests/test_market_package.py`、
+  `tests/test_market_build.py`、`tests/test_market_conformance.py`、
+  `tests/test_market_cli.py`、`tests/test_console_market.py`、
+  `tests/test_console_marketplace.py`、`tests/core/test_contracts.py`
+  -> 全部通过（1 个既有重复成员警告）。
+- `python scripts/check_specs.py` -> 契约与 spec 引用用例全部存在。
+
+门禁
+- `python scripts/check.py --fast` -> ALL PASS（format / lint / types / layering /
+  specs / test / secrets）；3201 passed, 128 skipped；覆盖率 80.67%（阈值 80%）
+- `python scripts/check.py --full` -> ALL PASS（format / lint / types / layering /
+  specs / test / sast / deps / secrets，9 步）；test 步与上面同一提交，3201 passed,
+  128 skipped，覆盖率 80.67%；pip-audit `No known vulnerabilities found, 40 ignored`
+
+证据路径
+- 本文件
+- 测试：`tests/test_market_revocations.py`
+- 契约：`docs/contracts/market.md`「revocations.json」、
+  `docs/contracts/cli.md`「market verify」、
+  `docs/contracts/market_revocations.schema.json`
+- 决策：`docs/decisions/ADR-0061-market-operations.md`（Accepted）

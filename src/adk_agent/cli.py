@@ -3559,6 +3559,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="JSON market keys (catalogs + publishers); defaults to $ADK_MARKET_KEYS",
     )
+    p_market_verify.add_argument(
+        "--market-revocations",
+        default=None,
+        help="optional signed revocation list to check the package against",
+    )
     for name, help_text in (
         ("list", "list verified catalog entries"),
         ("show", "show one verified catalog entry"),
@@ -5863,8 +5868,11 @@ def _run_cli(argv: list[str] | None = None) -> None:
             TARGET_KINDS,
             MarketError,
             MarketTrust,
+            enforce_not_revoked,
             fetch_market_package,
+            filter_revoked_entries,
             install_market_package,
+            load_market_revocations_file,
             read_market_bundle,
             select_market_entry,
             verify_market_index,
@@ -5894,6 +5902,16 @@ def _run_cli(argv: list[str] | None = None) -> None:
             if verb == "verify":
                 verified = verify_market_package(args.path, market_trust)
                 package = verified.package
+                if args.market_revocations:
+                    revocations = load_market_revocations_file(
+                        args.market_revocations, market_trust
+                    )
+                    enforce_not_revoked(
+                        revocations,
+                        package.id,
+                        package.version,
+                        verified.package_digest,
+                    )
                 if args.json:
                     print(
                         json.dumps(
@@ -5912,18 +5930,29 @@ def _run_cli(argv: list[str] | None = None) -> None:
                         f"package_digest={verified.package_digest} key={package.key_id}"
                     )
             elif verb == "list":
-                catalog = verify_market_index(args.catalog, market_trust)
-                print(
-                    json.dumps([entry.model_dump(mode="json") for entry in catalog.index.entries])
-                )
+                catalog = verify_market_index(args.catalog, market_trust, with_revocations=True)
+                entries = filter_revoked_entries(catalog.index.entries, catalog.revocations)
+                print(json.dumps([entry.model_dump(mode="json") for entry in entries]))
             elif verb == "show":
-                catalog = verify_market_index(args.catalog, market_trust)
+                catalog = verify_market_index(args.catalog, market_trust, with_revocations=True)
                 entry = select_market_entry(catalog, args.id, args.version)
                 print(json.dumps(entry.model_dump(mode="json")))
             elif verb == "install":
-                catalog = verify_market_index(args.catalog, market_trust)
-                entry = select_market_entry(catalog, args.id, args.version)
+                catalog = verify_market_index(args.catalog, market_trust, with_revocations=True)
+                entry = select_market_entry(
+                    catalog,
+                    args.id,
+                    args.version,
+                    skip_revoked=False,
+                    enforce_revocations=False,
+                )
                 market_loaded = fetch_market_package(catalog, entry, market_trust)
+                enforce_not_revoked(
+                    catalog.revocations,
+                    entry.id,
+                    entry.version,
+                    market_loaded.package_digest,
+                )
                 path = asyncio.run(
                     install_market_package(
                         entry,
@@ -5956,7 +5985,7 @@ def _run_cli(argv: list[str] | None = None) -> None:
                 else:
                     print(f"bundled {path}")
             elif verb == "import-bundle":
-                _, packages = read_market_bundle(args.path, market_trust)
+                _, _, packages = read_market_bundle(args.path, market_trust)
                 expected_kind = TARGET_KINDS[args.target]
                 if any(entry.kind != expected_kind for entry, _ in packages):
                     raise MarketError(
