@@ -1,0 +1,52 @@
+SLICE-390 兼容边界锁定（ADR-0061 切片 4）验证记录
+日期: 2026-12-13
+基线: master 0ba96ff（SLICE-389 已合并）
+分支: slice-390-market-compat-boundary
+档位: micro（锁定用例 + 契约文字，无 src 行为变化）
+
+红态与锁定说明
+- 本切片锁定 SLICE-374/380/381/382 已实现的兼容行为，8 个用例在基线即绿，
+  无法先写红态；按 docs/guides/slice-checklist.md 在 spec 的「红态说明」记录。
+- 文档反例：
+  * 旧契约没有把“目录可见”与“本机可安装”分开，也没有逐检查点写明
+    list/show 不过滤平台、--cli-path 才检查 OS/二进制、二进制版本 advisory。
+  * market.md 旧句“网关启用工具时才做路径解析、OS 匹配与
+    <command> --version 检查”暗示网关会执行 requires.os 匹配，与实际实现不符；
+    网关只解析 command 并做版本检查。
+- 新增 tests/test_market_compat_boundary.py -> 8 passed（基线即绿）。
+
+锁定用例
+1. test_market_list_and_show_display_out_of_range_platforms
+2. test_market_verify_enforces_platform_bounds_with_market_invalid
+3. test_market_install_enforces_platform_bounds_with_market_invalid
+4. test_console_market_install_enforces_platform_bounds
+5. test_market_install_without_cli_path_skips_os_and_binary_checks
+6. test_requires_binary_version_is_advisory_and_never_executed
+7. test_market_gateway_enable_resolves_the_command_and_runs_version_check
+8. test_market_schema_rejects_new_compatibility_fields
+
+契约与进度
+- docs/contracts/market.md 新增“兼容检查边界（ADR-0061）”与检查点表，并在
+  守护用例追加 8 个引用；明确平台范围是唯一强制检查、list/show 不过滤、
+  控制台安装复用 fetch_market_package、requires.binaries[].version 为 advisory、
+  schema 不新增字段。
+- docs/contracts/cli.md 的 market list/show/verify/install 与声明式 CLI 工具
+  两节写明同一边界，并修正网关“OS 匹配”的模糊表述。
+- docs/PROGRESS.md P1 的 SLICE-390 记为已交付、未合并并引用本证据。
+
+门禁（最终树）
+- python scripts/check.py --fast -> ALL PASS（format / lint / types / layering /
+  specs / test / secrets）；3220 passed, 128 skipped；覆盖率 80.98%（阈值 80%）。
+- python scripts/check.py --full -> ALL PASS（9 步，追加 sast / deps）；test 步
+  与上面同源；pip-audit 输出 No known vulnerabilities found, 40 ignored。
+
+证据路径
+- 本文件
+- 锁定用例：tests/test_market_compat_boundary.py（8 个用例）
+- 契约：docs/contracts/market.md、docs/contracts/cli.md
+- spec：docs/specs/SLICE-390-market-compat-boundary.md
+
+残余风险 / 明确非目标
+- v1 兼容性仍是单轴：除平台范围外没有依赖/工具版本验证，用户需自行判断。
+- 兼容矩阵自动化与新元数据语义留到 P3，新增语义需要新 ADR。
+- 本切片不改 schema、不执行外部命令、不改变安装或网关行为。
