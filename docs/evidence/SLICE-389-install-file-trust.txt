@@ -1,0 +1,43 @@
+SLICE-389 安装文件信任落地（ADR-0061 切片 3）验证记录
+日期: 2026-12-13
+基线: master 5e4510b（SLICE-388 已合并）
+分支: slice-389-install-file-trust
+档位: micro（文档 + 锁定用例，无行为变化）
+
+红态与锁定说明
+- 本切片锁定的是 SLICE-382 已交付的加载行为，无法先写红态；按
+  `docs/guides/slice-checklist.md` 在 spec 的「红态说明」记录原因。
+- 旧的 `docs/contracts/cli.md`、`docs/contracts/market.md` 与
+  `docs/guides/operations.md` 没有写明“加载不复核目录、文件不嵌签名”的信任
+  边界，也没有部署补偿与已安装包处置 runbook；这是本切片的文档反例。
+- 新增 3 个锁定用例在基线即绿，用来防止后续把“目录复核”误加回加载路径：
+  `tests/test_cli_tool_trust.py` -> 3 passed。
+
+绿态（实现后）
+- `python -m pytest tests/test_cli_tool_trust.py -q` -> 3 passed。
+- `python -m pytest tests/test_cli_tool_trust.py tests/test_deploy_manifests.py -q`
+  -> 8 passed。
+- `python scripts/check_specs.py` -> active slices 与契约守护用例引用全部存在。
+
+门禁
+- `python scripts/check.py --fast` -> ALL PASS（format / lint / types / layering /
+  specs / test / secrets）；3212 passed, 128 skipped；覆盖率 80.88%（阈值 80%）。
+- `python scripts/check.py --full` -> ALL PASS（format / lint / types / layering /
+  specs / test / sast / deps / secrets，9 步）；test 步与上面同源；pip-audit
+  `No known vulnerabilities found, 40 ignored`。
+
+证据路径
+- 本文件
+- 锁定用例：`tests/test_cli_tool_trust.py`（3 个用例）
+- 契约：`docs/contracts/cli.md`（market install 与声明式 CLI 工具两处）、
+  `docs/contracts/market.md`（安装节）
+- 运维手册：`docs/guides/operations.md`「市场安装与 CLI 工具信任（ADR-0061）」
+- 进度：`docs/PROGRESS.md` P1「SLICE-389」
+
+残余风险
+- `<target-dir>` 是本地写信任：安装后能写目录的主体可替换工具定义、改低
+  `risk_level` 或改写 `.market/installed.json`，平台不提供加载时密码学证明。
+  补偿是专用账号、`0700`/ACL、只读挂载与安装/运行分离。
+- 运行时 v1 不检查撤销：已安装的 CLI 包在撤销后继续执行，需按 runbook 停网关、
+  移除或删除 `<id>.json`、必要时轮换信任键后再重启。
+- 多副本共享可写市场安装状态不在本切片范围（P2，需单独 ADR）。

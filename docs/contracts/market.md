@@ -315,6 +315,11 @@ adk-agent market install ID --catalog DIR|URL --market-keys FILE \
   POSIX 要求可执行位）。检查不执行命令、不读版本。未给
   `--cli-path` 时整段 OS/二进制检查跳过，安装只做签名、摘要与静态一致性
   认证。`import-bundle` 接受同一组目标与 `--cli-path`。
+- `<target-dir>/<id>.json` 与 `.market/installed.json` 都是本地写信任（ADR-0061
+  第 3 节）：安装时的签名、摘要与一致性认证是信任建立点；网关加载只做结构、
+  id/路径与命令存在性校验，不向目录复核、不联网，文件也不嵌签名或摘要。文件
+  权限、只读挂载与安装/运行分离见 `docs/guides/operations.md` 的「市场安装与
+  CLI 工具信任」。
 - 安装写入与目标 kind 匹配的资产（不是 `assets[0]`）；校验过的类型与落盘的
   类型必须一致。
 - 所有写入先写同目录临时文件再原子替换；目标已存在且未给 `--force` 时拒绝。

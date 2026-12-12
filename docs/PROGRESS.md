@@ -370,9 +370,13 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
     `docs/contracts/console.md`；证据
     `docs/evidence/SLICE-388-console-revocation.txt`。目录 CI 的撤销校验评估留待
     后续（本切片未改 `scripts/check_market.py`）。
-  - **SLICE-389 安装文件信任落地（待开工）**：把本地写信任威胁模型、部署补偿与
-    已安装包处置 runbook 写进 `docs/contracts/cli.md` 与
-    `docs/guides/operations.md`，补锁定用例。
+  - **SLICE-389 安装文件信任落地（micro，安全面）— 已交付，未合并**：
+    把 `<target-dir>` 本地写信任模型写进 `docs/contracts/cli.md` 与
+    `docs/contracts/market.md`，并在 `docs/guides/operations.md` 新增威胁模型、
+    部署补偿（专用账号、`0700`/ACL、只读挂载、安装/运行分离）、轮换/替换
+    runbook 与撤销运行时边界。新增 3 个锁定用例：无目录/网络也加载、schema
+    合法但被篡改仍加载（接受的边界）、拒绝内嵌 `signature`/`package_digest`。
+    证据 `docs/evidence/SLICE-389-install-file-trust.txt`。
   - **SLICE-390 兼容边界锁定（待开工）**：契约写清平台/OS/二进制检查边界，
     锁定 `list` 不过滤平台、`install` 强制平台、`--cli-path` 才检查 OS/二进制、
     `requires.binaries[].version` 不执行；不改 schema。

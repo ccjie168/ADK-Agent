@@ -116,6 +116,82 @@
 - 回滚用上一个 digest 重新 apply，不重建镜像。数据库 schema 只做加法，旧镜像可以在新表结构上运行；破坏性变更必须单独评审。
 - `gemini` 不在默认镜像里。需要时另建带该 extra 的镜像和锁，不要在生产镜像里临时 `pip install`。
 
+## 市场安装与 CLI 工具信任（ADR-0061）
+
+`market install --target cli` 把验签后的包写成 `<target-dir>/<id>.json`，
+`serve-tool-gateway` 启动时按 `--cli-enable` 读取它。这里明确采用的安全模型是：
+**安装目录是本地可信状态，信任边界是安装后的写权限，不是加载时的密码学复核。**
+平台不在加载时重算包摘要、不验签、不访问目录或网络，文件里也不嵌签名或摘要。
+
+### 威胁模型
+
+- 资产：`<target-dir>/<id>.json`（工具定义）与 `<target-dir>/.market/installed.json`
+  （抗降级状态）。
+- 对手：安装完成后能写 `<target-dir>` 或其父目录的本地主体。该主体同样能改
+  `--cli-path` 指向的二进制、网关启动参数、审计与密钥配置，甚至替换整个目录。
+- 后果：可替换 `command`、`subcommands`、`env` 引用或改低 `risk_level`；网关会
+  按被改后的声明注册并执行工具。`.market/installed.json` 也可被改写，从而绕过
+  降级保护。
+- 为什么不在加载时向目录复核：网关没有目录、网络与信任键，离线部署不可达；
+  能写安装目录的主体也能改目录缓存与信任配置，复核不建立新边界。
+- 为什么不在文件里嵌签名/摘要：安装端没有发布者私钥；平台签名需要新的密钥
+  托管，且同一主机写者可以同时替换文件与签名。把摘要放进可写文件不构成防篡改
+  证明。
+
+### 部署补偿
+
+- 安装目录归专用服务账号所有，仅该账号可写：POSIX `chmod 0700 DIR`；Windows
+  用等价 ACL，例如
+  `icacls DIR /inheritance:r /grant:r "<service>:(OI)(CI)F"`。
+- 运行与安装分离：安装由发布流水线或运维在可写挂载里执行；`serve-tool-gateway`
+  以只读方式挂载同一目录，运行容器不挂可写卷。例如
+  `docker run -v /srv/adk/cli-tools:/etc/adk/cli-tools:ro ...`；Kubernetes 用
+  `volumeMounts[].readOnly: true`。
+- 不在多个副本之间共享可写的市场安装目录。多副本共享状态属于 P2，需单独 ADR。
+- 控制台安装继续要求 `connectors.manage` 并写审计；CLI 安装由部署流水线执行，
+  安装命令与包摘要进入发布证据。
+- 可选的文件完整性监控只用于检测，不是平台承诺的运行时保护。
+
+### Runbook：轮换或替换已安装 CLI 工具
+
+1. 在暂存目录安装新版本，不直接改运行目录：
+
+   ```bash
+   adk-agent market install <id> --catalog <DIR|URL> --market-keys <FILE> \
+     --target cli --target-dir /srv/adk/cli-tools.new --version <version>
+   ```
+
+   目标版本低于已记录版本时再显式加 `--allow-downgrade`；暂存目录已有同名文件
+   时用 `--force`。撤销命中时安装直接失败，`--force` 与 `--allow-downgrade`
+   都不能绕过。
+2. 检查暂存目录里的 `<id>.json`：`id`、`version`、`command`、`subcommands` 与
+   `risk_level` 符合预期，`version` 与发布记录和包摘要一致。
+3. 停掉使用该工具的 `serve-tool-gateway`（或先从 `--cli-enable` 移除该 id 再
+   滚动重启），把旧目录改名保留，将新目录换入运行位置：
+
+   ```bash
+   mv /srv/adk/cli-tools /srv/adk/cli-tools.old
+   mv /srv/adk/cli-tools.new /srv/adk/cli-tools
+   chmod 0700 /srv/adk/cli-tools
+   ```
+
+4. 按只读方式重新挂载并启动网关，确认 `cli.version_check` 审计成功。
+5. 回滚：停网关，把 `cli-tools.old` 换回原位，重新挂载并重启。旧目录要保留到
+   新版本验证完成；只读挂载下运行进程不会写安装目录。
+6. 删除旧目录前确认没有进程仍持有旧路径。
+
+### 撤销在运行时的边界
+
+- `market` 的撤销列表是**安装侧**控制：阻止新的安装、升级与重装（含
+  `--force`/`--allow-downgrade`），并让 `list`/`show`/控制台隐藏已撤销条目。
+- 运行时 v1 **不检查撤销**。已安装的 `<id>.json` 不会因为目录发布撤销而自动
+  停用、删除或回滚；`serve-tool-gateway` 没有目录、网络与信任键。
+- 发生撤销时的处置：停网关，从 `--cli-enable` 移除该 id，或删除/移走
+  `<id>.json`，必要时轮换信任键或删除发布者键，再重启。平台不提供运行时杀
+  开关，子进程按超时与进程树终止规则收束。
+- `.market/installed.json` 与安装文件同属本地写信任；能改写它就能绕过降级保护，
+  撤销不会重置或推进该记录。
+
 ## 会话存储的租户隔离（ADR-0019、ADR-0020）
 
 `--session-rls` 把会话表的租户隔离交给 Postgres RLS。默认关闭，只在 `SESSION_URL` 是 Postgres 且 `--session-tenant-scope` 打开时可用。范围是 `sessions`、`events`、`user_states`、`app_states` 四张表。
