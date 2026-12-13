@@ -353,7 +353,7 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
   `docs/evidence/SLICE-382-cli-install.txt`。PR #492（未合并）。
 - **P1 市场运维硬化**（设计见 `docs/decisions/ADR-0061-market-operations.md`，
   **2026-12-12 用户逐条确认，Accepted**）：
-  - **SLICE-387 撤销列表核心（full，安全面）— 已交付，未合并**：
+  - **SLICE-387 撤销列表核心（full，安全面）— 已合并 `49f46f4`（#494，squash）**：
     `MarketRevocations`/`MarketRevocationEntry` 与 `revocation_digest`；
     目录/URL 自动发现与目录键验签；`market verify --market-revocations FILE`、
     `list` 过滤、`show` 跳过、`install`/`import-bundle` 拒绝，`market_revoked`
@@ -361,7 +361,7 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
     与 `--allow-downgrade` 不能绕过。契约 `docs/contracts/market.md`、
     `docs/contracts/cli.md` 与 `market_revocations.schema.json`；证据
     `docs/evidence/SLICE-387-market-revocation.txt`。控制台接入在 388。
-  - **SLICE-388 撤销接入控制台（full，安全面）— 已交付，未合并**：
+  - **SLICE-388 撤销接入控制台（full，安全面）— 已合并 `5e4510b`（#495，squash）**：
     `GET /api/market/catalog` 按 ADR-0061 自动发现并验签同级撤销列表，过滤已撤销
     条目；`POST /api/market/install` 在取包验签后、落盘前检查目标 `(id, version)`
     与包摘要，命中返回 409 `market_revoked`，`force`/`allow_downgrade` 不能绕过，
@@ -370,14 +370,14 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
     `docs/contracts/console.md`；证据
     `docs/evidence/SLICE-388-console-revocation.txt`。目录 CI 的撤销校验评估留待
     后续（本切片未改 `scripts/check_market.py`）。
-  - **SLICE-389 安装文件信任落地（micro，安全面）— 已交付，未合并**：
+  - **SLICE-389 安装文件信任落地（micro，安全面）— 已合并 `0ba96ff`（#496，squash）**：
     把 `<target-dir>` 本地写信任模型写进 `docs/contracts/cli.md` 与
     `docs/contracts/market.md`，并在 `docs/guides/operations.md` 新增威胁模型、
     部署补偿（专用账号、`0700`/ACL、只读挂载、安装/运行分离）、轮换/替换
     runbook 与撤销运行时边界。新增 3 个锁定用例：无目录/网络也加载、schema
     合法但被篡改仍加载（接受的边界）、拒绝内嵌 `signature`/`package_digest`。
     证据 `docs/evidence/SLICE-389-install-file-trust.txt`。
-  - **SLICE-390 兼容边界锁定（micro）— 已交付，未合并**：契约写清平台/OS/
+  - **SLICE-390 兼容边界锁定（micro）— 已合并 `f56b0b0`（#497，squash）**：契约写清平台/OS/
     二进制检查边界与检查点表；新增 8 个锁定用例覆盖 `list`/`show` 不按平台
     过滤、`verify`/`install`/控制台安装强制平台（固定 `market_invalid`）、
     `--cli-path` 才检查 OS/二进制、`requires.binaries[].version` advisory 不
@@ -387,7 +387,7 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
   - `--cli-enable` id/路径包含校验已随 SLICE-382 交付。
 - **P2 生产硬化**：
   1. 共享市场安装状态与单写者约束：ADR-0062 已于 2026-12-13 用户逐条确认，
-     **Accepted**。**SLICE-392 文件锁与多写者提示（full，高）— 已交付，未合并**：
+     **Accepted**。**SLICE-392 文件锁与多写者提示（full，高）— 已合并 `167be35`（#499，squash）**：
      `<target-dir>/.market/install.lock` 用 stdlib POSIX `fcntl.flock` /
      Windows `msvcrt.locking` 实现每目标目录跨进程排他锁，30 秒默认超时，覆盖
      `install_market_package` 的读状态→降级/存在性检查→写资产→写状态；超时
@@ -411,7 +411,7 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      Windows 1 字节锁改在持锁后补写。契约纠正锁文件字节：POSIX 0 字节、
      Windows 1 字节。错误码与控制台 409/503 映射不变。证据
      `docs/evidence/SLICE-397-market-lock-hardening.txt`。
-  2. Windows Job 限制文档与锁定：**SLICE-393（micro，中）— 已交付，未合并**。
+  2. Windows Job 限制文档与锁定：**SLICE-393（micro，中）— 已合并 `2ddc48d`（#500，squash）**。
      契约与运维手册写清 Windows 上 Job Object 是 CLI 执行与进程树终止的强制
      要求；网关自身在禁止 breakaway 的 Job 中时分配失败，先终止并等待已启动
      子进程再固定 `cli_unavailable`（fail-closed，不崩溃、不留孤儿）；支持
@@ -427,7 +427,7 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      契约更新。
   3. legacy 控制台退役（ADR-0063）：ADR 已于 2026-12-13 用户逐条确认全部
      11 项，**Accepted**。**SLICE-395 S1 默认切 Vue 与弃用警告（full，中）
-     — 已交付，未合并**：`console --ui` 默认改为 `vue`；`--ui legacy` 仍可用，
+     — 已合并 `dd3a1ee`（#502，squash）**：`console --ui` 默认改为 `vue`；`--ui legacy` 仍可用，
      启动时向 stderr 打一次固定弃用警告（移除触发为包含 S1 的已发布版本至少
      0.2.0 或确认后 90 天，先到者；迁移为去掉 `--ui` 或 `--ui vue`）；`--ui vue`
      与默认路径不告警。库内 `build_console_app` 的 Python 默认仍为 `legacy`，
@@ -436,8 +436,8 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      `/api/live` SSE 自动刷新并产出功能对齐清单；S3 删除内联壳与 `legacy`
      选项。契约 `docs/contracts/console.md`/`cli.md`、手册与运维说明已更新。
      证据 `docs/evidence/SLICE-395-console-vue-default.txt`。
-     **SLICE-396 S2 Vue 对齐 `/api/live` 与 P13 迁默认壳（full，中）— 已交付，
-     未合并**：新增共享 `web/src/composables/useLiveRefresh.ts`，订阅 `/api/live`
+     **SLICE-396 S2 Vue 对齐 `/api/live` 与 P13 迁默认壳（full，中）— 已合并
+     `7f7ff0e`（#503，squash）**：新增共享 `web/src/composables/useLiveRefresh.ts`，订阅 `/api/live`
      并按 3 秒起步、30 秒上限退避重连，视图卸载即中止；总览、配额、检索、语义层
      （`ops.read`）与模型/默认模型（`model.read`）五视图接入，无能力不建连，不新增
      轮询。`/api/live` 受 Bearer 鉴权，`EventSource` 不能带该头，沿用 legacy 的
