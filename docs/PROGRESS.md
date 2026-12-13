@@ -1,8 +1,8 @@
 # 项目进度登记
 
 更新日期: 2026-12-13
-分支: slice-401-aiops-pilot-kit（master `c3970db`；SLICE-400 兼容矩阵已合并，本切片为两周试点交付包，已交付未合并）
-代码基线: `c3970db` feat: 新增只读市场兼容矩阵工具（SLICE-400） (#507)
+分支: slice-402-release-prep（master `3455c48`；SLICE-401 试点包已合并，本切片为 0.2.0 发布预演，已交付未合并）
+代码基线: `3455c48` docs: AIOps 告警分诊两周试点交付包（SLICE-401） (#508)
 状态: 进行中（生态市场 v1）；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现；ADR-0058（运行时服务的 release 钉）已确认 Accepted（2026-12-04），由 SLICE-369 起的切片实现；ADR-0059（生态市场 v1）已确认 Accepted（2026-12-07），由 SLICE-374 起的切片实现。
 
 ## 本次暂停交接
@@ -350,10 +350,10 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
   新增 L2 只读示例；`--cli-enable` 加载侧校验 id 形态与解析路径不逃逸工具目录。
   ADR-0060 已标记 Accepted；379–382 全部交付。契约
   `docs/contracts/market.md`、`docs/contracts/cli.md`；证据
-  `docs/evidence/SLICE-382-cli-install.txt`。PR #492（未合并）。
+  `docs/evidence/SLICE-382-cli-install.txt`。PR #492 已合并 `634bc59`（squash）。
 - **P1 市场运维硬化**（设计见 `docs/decisions/ADR-0061-market-operations.md`，
   **2026-12-12 用户逐条确认，Accepted**）：
-  - **SLICE-387 撤销列表核心（full，安全面）— 已交付，未合并**：
+  - **SLICE-387 撤销列表核心（full，安全面）— 已合并 `49f46f4`（#494，squash）**：
     `MarketRevocations`/`MarketRevocationEntry` 与 `revocation_digest`；
     目录/URL 自动发现与目录键验签；`market verify --market-revocations FILE`、
     `list` 过滤、`show` 跳过、`install`/`import-bundle` 拒绝，`market_revoked`
@@ -361,7 +361,7 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
     与 `--allow-downgrade` 不能绕过。契约 `docs/contracts/market.md`、
     `docs/contracts/cli.md` 与 `market_revocations.schema.json`；证据
     `docs/evidence/SLICE-387-market-revocation.txt`。控制台接入在 388。
-  - **SLICE-388 撤销接入控制台（full，安全面）— 已交付，未合并**：
+  - **SLICE-388 撤销接入控制台（full，安全面）— 已合并 `5e4510b`（#495，squash）**：
     `GET /api/market/catalog` 按 ADR-0061 自动发现并验签同级撤销列表，过滤已撤销
     条目；`POST /api/market/install` 在取包验签后、落盘前检查目标 `(id, version)`
     与包摘要，命中返回 409 `market_revoked`，`force`/`allow_downgrade` 不能绕过，
@@ -370,14 +370,14 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
     `docs/contracts/console.md`；证据
     `docs/evidence/SLICE-388-console-revocation.txt`。目录 CI 的撤销校验评估留待
     后续（本切片未改 `scripts/check_market.py`）。
-  - **SLICE-389 安装文件信任落地（micro，安全面）— 已交付，未合并**：
+  - **SLICE-389 安装文件信任落地（micro，安全面）— 已合并 `0ba96ff`（#496，squash）**：
     把 `<target-dir>` 本地写信任模型写进 `docs/contracts/cli.md` 与
     `docs/contracts/market.md`，并在 `docs/guides/operations.md` 新增威胁模型、
     部署补偿（专用账号、`0700`/ACL、只读挂载、安装/运行分离）、轮换/替换
     runbook 与撤销运行时边界。新增 3 个锁定用例：无目录/网络也加载、schema
     合法但被篡改仍加载（接受的边界）、拒绝内嵌 `signature`/`package_digest`。
     证据 `docs/evidence/SLICE-389-install-file-trust.txt`。
-  - **SLICE-390 兼容边界锁定（micro）— 已交付，未合并**：契约写清平台/OS/
+  - **SLICE-390 兼容边界锁定（micro）— 已合并 `f56b0b0`（#497，squash）**：契约写清平台/OS/
     二进制检查边界与检查点表；新增 8 个锁定用例覆盖 `list`/`show` 不按平台
     过滤、`verify`/`install`/控制台安装强制平台（固定 `market_invalid`）、
     `--cli-path` 才检查 OS/二进制、`requires.binaries[].version` advisory 不
@@ -387,7 +387,7 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
   - `--cli-enable` id/路径包含校验已随 SLICE-382 交付。
 - **P2 生产硬化**：
   1. 共享市场安装状态与单写者约束：ADR-0062 已于 2026-12-13 用户逐条确认，
-     **Accepted**。**SLICE-392 文件锁与多写者提示（full，高）— 已交付，未合并**：
+     **Accepted**。**SLICE-392 文件锁与多写者提示（full，高）— 已合并 `167be35`（#499，squash）**：
      `<target-dir>/.market/install.lock` 用 stdlib POSIX `fcntl.flock` /
      Windows `msvcrt.locking` 实现每目标目录跨进程排他锁，30 秒默认超时，覆盖
      `install_market_package` 的读状态→降级/存在性检查→写资产→写状态；超时
@@ -411,7 +411,7 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      Windows 1 字节锁改在持锁后补写。契约纠正锁文件字节：POSIX 0 字节、
      Windows 1 字节。错误码与控制台 409/503 映射不变。证据
      `docs/evidence/SLICE-397-market-lock-hardening.txt`。
-  2. Windows Job 限制文档与锁定：**SLICE-393（micro，中）— 已交付，未合并**。
+  2. Windows Job 限制文档与锁定：**SLICE-393（micro，中）— 已合并 `2ddc48d`（#500，squash）**。
      契约与运维手册写清 Windows 上 Job Object 是 CLI 执行与进程树终止的强制
      要求；网关自身在禁止 breakaway 的 Job 中时分配失败，先终止并等待已启动
      子进程再固定 `cli_unavailable`（fail-closed，不崩溃、不留孤儿）；支持
@@ -427,7 +427,7 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      契约更新。
   3. legacy 控制台退役（ADR-0063）：ADR 已于 2026-12-13 用户逐条确认全部
      11 项，**Accepted**。**SLICE-395 S1 默认切 Vue 与弃用警告（full，中）
-     — 已交付，未合并**：`console --ui` 默认改为 `vue`；`--ui legacy` 仍可用，
+     — 已合并 `dd3a1ee`（#502，squash）**：`console --ui` 默认改为 `vue`；`--ui legacy` 仍可用，
      启动时向 stderr 打一次固定弃用警告（移除触发为包含 S1 的已发布版本至少
      0.2.0 或确认后 90 天，先到者；迁移为去掉 `--ui` 或 `--ui vue`）；`--ui vue`
      与默认路径不告警。库内 `build_console_app` 的 Python 默认仍为 `legacy`，
@@ -436,8 +436,8 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      `/api/live` SSE 自动刷新并产出功能对齐清单；S3 删除内联壳与 `legacy`
      选项。契约 `docs/contracts/console.md`/`cli.md`、手册与运维说明已更新。
      证据 `docs/evidence/SLICE-395-console-vue-default.txt`。
-     **SLICE-396 S2 Vue 对齐 `/api/live` 与 P13 迁默认壳（full，中）— 已交付，
-     未合并**：新增共享 `web/src/composables/useLiveRefresh.ts`，订阅 `/api/live`
+     **SLICE-396 S2 Vue 对齐 `/api/live` 与 P13 迁默认壳（full，中）— 已合并
+     `7f7ff0e`（#503，squash）**：新增共享 `web/src/composables/useLiveRefresh.ts`，订阅 `/api/live`
      并按 3 秒起步、30 秒上限退避重连，视图卸载即中止；总览、配额、检索、语义层
      （`ops.read`）与模型/默认模型（`model.read`）五视图接入，无能力不建连，不新增
      轮询。`/api/live` 受 Bearer 鉴权，`EventSource` 不能带该头，沿用 legacy 的
@@ -481,7 +481,9 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      ADR。
   4. 评分、评论、交易继续后置；ADR-0059 已明确不做，重新引入**需用户确认 ADR**。
 - **P4 试点交付（2026-12-13 用户拍板：先跑通一个闭环，再扩生态）**：
-  1. AIOps 告警分诊两周试点交付包。**SLICE-401（docs-only）— 已交付，未合并**：
+  1. AIOps 告警分诊两周试点交付包。**SLICE-401（docs-only）— 已合并
+     `3455c48`（#508，squash）**：第二轮独立验证 PASS（修正 L4 出网、审批
+     能力与测量窗口）。
      新增 `docs/guides/pilot-aiops-triage.md`，把 `docs/plans/2026-benchmark-plan.md`
      7.1 的指标落成可执行清单：角色与前置条件、数据分级与出网边界、两周日程
      （基线 → 连接器 → 代理与工具 → 影子运行 → 验收）、交付物清单、每日检查
@@ -489,6 +491,12 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      只生成处置建议，不自动执行。
   2. 试点包就绪后发 0.2.0（`git tag`/发布需用户单独授权），再评估 S3 legacy
      退役；真实试点结果决定兼容元数据、行业资产包等后续投入。
+     **SLICE-402（docs-only）— 已交付，未合并**：新增
+     `docs/releases/v0.2.0-draft.md`（草稿，未打 tag，`pyproject.toml` 仍为
+     0.1.0），汇总 v0.1.0 之后的 433 个提交、升级说明、已知缺口与发布验证；
+     在 master `3455c48` 上跑完整 `prove_it_works` 为 14/14，证据
+     `docs/evidence/prove-2026-12-13.txt`。Tag 与 release workflow 仍待用户
+     授权，并与试点启动绑定；S3 推迟到一个试点周期之后。
 
 已核实的开放项：
 
