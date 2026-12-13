@@ -26,6 +26,7 @@ def test_locks_use_filelock_without_accepted_cves():
         assert _version(_pinned(lock, "filelock")) >= (4, 0, 0), lock.name
 
     accepted = yaml.safe_load((ROOT / ".trivyignore.yaml").read_text(encoding="utf-8"))
+    assert [entry["id"] for entry in accepted["vulnerabilities"]] == ["CVE-2025-47273"]
     statements = [entry.get("statement", "") for entry in accepted["vulnerabilities"]]
     assert not any("filelock" in statement.lower() for statement in statements)
 
@@ -33,6 +34,7 @@ def test_locks_use_filelock_without_accepted_cves():
 def test_litellm_security_floor_is_pinned():
     project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert re.search(r'litellm = \["litellm>=1\.109\.2,<1\.111\.1"\]', project)
+    assert re.search(r'requires-python = ">=3\.11"', project)
 
     for lock in LOCKS:
         version = _version(_pinned(lock, "litellm"))

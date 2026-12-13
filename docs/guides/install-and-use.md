@@ -5,7 +5,7 @@
 
 ## 前提
 
-- Python 3.10 及以上（CI 与 Docker 用 3.13；本仓库开发环境是 3.14）。
+- Python 3.11 及以上（3.10 已 EOL，且 filelock 4.x 要求 3.11+；CI 与 Docker 用 3.13，本仓库开发环境是 3.14）。
 - 一个模型后端：DeepSeek（Anthropic 兼容端点或 LiteLLM）、Gemini，或任意 LiteLLM 支持的通道。
 - 可选：Postgres 15（多副本、共享注册表、审计、配额、凭据）；Docker（构建镜像）。
 

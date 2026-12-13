@@ -105,7 +105,8 @@
   改 `pyproject.toml` 后必须重编两个锁，diff 和代码一起评审。不要在镜像或 CI 里用范围安装。
   只升单个依赖时，先从当前锁生成约束文件（去掉要升的包），再用 `--constraint`
   编译，避免把未计划升级的传递依赖一起带上；SLICE-403 用这个方法只升了
-  `litellm` 与 `filelock`。
+  `litellm` 与 `filelock`。锁必须在 Linux 的 `python:3.13-slim` 里编译：在
+  Windows 上编译会把 MCP 的 `pywin32` 写成无平台标记的行，Linux 安装会失败。
 - dev 锁用 `--allow-unsafe`，把 `pip` 与 `setuptools` 固定下来。`pip-tools` 依赖未固定的 `setuptools`，CI 用 `--require-hashes` 安装时必须有这个 pin。
 - 默认镜像包含 `litellm`，因为未设置 `ADK_AGENT_MODEL` 时模型默认回退到 LiteLLM 的 `deepseek/deepseek-v4-pro`。国内模型用 `litellm:deepseek/<model>`，凭据放在 Secret 的 `DEEPSEEK_API_KEY`（或 LiteLLM 对应的 provider 变量）。也可以继续用清单里的 Anthropic 兼容端点。
 - CI 按 `dev.lock` 安装后跑门禁，构建镜像，Trivy 扫描 `HIGH,CRITICAL` 可修复项，并上传 SBOM。扫描失败不得合入。
