@@ -483,7 +483,7 @@ Ed25519 发布者签名、平台范围、路径与归档限制。信任键来自
 - 环境不继承父进程。Windows 只保留 `SYSTEMROOT`/`TEMP`/`TMP`；所有平台设
   `PATH=--cli-path`，再加 manifest 的 `secret://` 变量（v1 只从
   `ADK_SECRET_*` 环境变量解析）。密钥不进 argv、错误与审计。
-- 超时 `timeout_seconds`（1–120 秒），终止整棵进程树：POSIX `killpg`，
+- 超时 `timeout_seconds`（1–120 秒），终止整棵进程树：POSIX `os.killpg`，
   Windows Job Object。stdout 上限 `max_output_bytes`，stderr 上限 64 KiB；
   边读边截断，超限终止并返回 `cli_output_limit`。Windows 上 Job Object 分配
   失败时终止已启动的子进程并以 `cli_unavailable` 拒绝，不留孤儿进程；细节见
