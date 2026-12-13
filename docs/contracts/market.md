@@ -77,7 +77,8 @@
 ```
 
 - `catalog_id`：1–64 安全字符，必须已配置在 `catalogs` 组中。
-- `entries`：1–1000 项，`(id, version)` 唯一。
+- `entries`：1–1000 项，`(id, version)` 唯一；超过 1000 项按 `market_invalid`
+  拒绝（模型层上限，不是 `market_limit`）。
 - 条目字段与 `market.json` 同名语义一致；`permissions` 只含 `read_only` 且必须
   为 `true`；`package_digest` 是包树的 `package_digest`；`package_path` 必须
   通过路径规则且指向目录内相对路径。
@@ -486,7 +487,7 @@ separators=(",", ":"), ensure_ascii=False)` 的 sha256，返回裸小写十六�
 | `market_untrusted` | key_id 未知、签名无效 |
 | `market_mismatch` | 包摘要、资产摘要或成员集合与声明不符 |
 | `market_unsafe` | 路径逃逸、符号链接、Windows 危险文件名 |
-| `market_limit` | 条目数、大小或压缩比超限（含撤销文件超过 1 MiB 或超过 4096 项） |
+| `market_limit` | 包成员数、文件/包大小或压缩比超限；撤销文件超过 1 MiB 或超过 4096 项 |
 | `market_unavailable` | 路径不可读、zip 损坏、非目录/zip、显式撤销文件不存在或不可读 |
 | `market_revoked` | 目标 `(id, version)` 命中已验签的撤销列表 |
 | `market_lock_timeout` | 同一 30 秒预算内拿不到 `<target-dir>/.market/install.lock`；不写任何内容 |

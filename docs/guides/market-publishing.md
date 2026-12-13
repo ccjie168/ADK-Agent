@@ -14,8 +14,9 @@ v1 的市场是**签名目录 + 静态一致性认证 + 可选离线包**，不�
   `index.json` 与包文件，消费方通过 `--catalog DIR|URL` 读取。
 - 目录索引由目录键签名；包由发布键签名。两者都是 Ed25519，公钥由消费方通过
   `--market-keys` 或 `ADK_MARKET_KEYS` 带外配置。
-- `cli` 包只发布命令模板（argv 白名单），真实二进制由部署方自行安装，网关用
-  `--cli-path` 解析并执行一次 `<command> --version`。
+- `cli` 包只发布命令模板（argv 白名单），真实二进制由部署方自行安装。网关用
+  `--cli-tools-dir` 读取安装文件，用 `--cli-enable` 选择工具，用 `--cli-path`
+  解析命令并执行一次 `<command> --version`。
 
 ## 发布者要交付的三样东西
 
@@ -29,7 +30,7 @@ v1 没有独立的发布者 Python 包；构建脚本随本仓库提供，发布
 
 ## 1. 包源目录
 
-源目录布局（一个子目录一个包，源树里不能有未声明的文件）：
+源目录布局（一个子目录一个包；未声明的文件不会进入包，构建也不报错）：
 
 ```
 market-src/
@@ -72,8 +73,8 @@ market-src/
   空数组；密钥只能写 `secret://` 引用，不能写值。
 - `platform.min`/`platform.max` 是闭区间，安装与 `market verify` 按
   `adk_agent.__version__` 强制检查；`list`/`show` 只展示不过滤。
-- 未列入 `assets` 的文件不得出现在包里；符号链接、路径逃逸与 Windows 危险
-  文件名直接拒绝。
+- 只有列入 `assets` 的文件才会进入包；未声明文件被忽略。符号链接、路径逃逸与
+  Windows 危险文件名直接拒绝。
 - 资产文本会扫描常见真实密钥形态（AWS access key、PEM 私钥、`sk-`/`ghp_`
   前缀 token），命中即拒绝。
 
@@ -81,11 +82,11 @@ market-src/
 
 | `kind` | 资产 | 一致性规则 |
 | --- | --- | --- |
-| `connector` | 至少一个 `openapi` | OpenAPI 3.x，`servers` 非空且为 https 或回环 http，路径项只允许 `get`/`head`，拒绝 `$ref` 路径项与顶层 `webhooks` |
+| `connector` | 至少一个 `openapi` | OpenAPI 3.x，`servers` 非空且为 https 或回环 http；路径项只允许 `get`/`head`/`summary`/`description`/`servers`/`parameters` 与 `x-*` 扩展；拒绝 `$ref` 路径项与顶层 `webhooks` |
 | `template` | 场景模板 JSON | 可解析为 `ScenarioTemplate`；`openapi_spec` 必须是包内资产；`auth_ref` 只允许 `secret://` |
 | `policy` | `AccessPolicy` JSON | 可解析；不允许 `role="admin"` 且 `allow` 含 `*` 的绑定 |
 | `eval` | 评估集 JSON | 可解析为 `EvalSuiteSpec`；只做静态校验，不在验证或安装时运行 |
-| `cli` | 恰好一个 `cli.json` | 可解析为 `CliToolSpec`；风险等级 L2–L4；命令、子命令、值规格与环境变量规则见下节 |
+| `cli` | 恰好一个 `type: cli` 资产且没有其他资产（文件名通常为 `cli.json`） | 可解析为 `CliToolSpec`；风险等级 L2–L4；命令、子命令、值规格与环境变量规则见下节 |
 
 ## 2. 生成密钥与信任文件
 
@@ -94,7 +95,8 @@ market-src/
 - **目录键**：签 `index.json` 与 `revocations.json`，由目录运营方持有。
 - **发布键**：签每个包的 `package_digest`，由发布者持有。
 
-`key_id` 是公开名字，不是秘密。生成 PEM 私钥和只含公钥的信任文件：
+`key_id` 是公开名字，不是秘密。在仓库之外的临时目录运行下面的块：PEM 会写进
+当前目录，而本仓库不忽略 `*.pem`。
 
 ```bash
 .venv/Scripts/python.exe - <<'PY'
@@ -189,7 +191,9 @@ PY
 - 验证与安装都不执行包内容，所以 CI 可以安全运行。
 - `market verify` 强制平台检查；`install` 在落盘前以 `market_invalid` 拒绝平台
   范围外的包。
-- 连接器安装后默认 disabled，启用仍需 `connectors enable --auth-ref secret://...`。
+- 连接器安装后默认 disabled，启用仍需
+  `connectors enable --id <id> --auth-ref secret://...`；文件存储模式再加
+  `--connectors-dir <DIR>`。
 - 安装写 `<target-dir>/.market/installed.json` 防降级；没有
   `--allow-downgrade` 时拒绝更低 semver。
 
@@ -200,8 +204,10 @@ v1 没有上传 API，也没有目录服务端。三条路径：
 ### 提交到本仓库的官方目录
 
 在 `market/sources/<包名>/` 下提交 `market.json` 与资产，PR 里附上
-`check_market.py` 的本地输出。合并后由官方构建流程统一用官方发布键重签，因此
-包内 `key_id` 是官方值，不是提交者的。这是当前官方目录唯一支持的发布方式。
+`check_market.py` 的本地输出。合并后由维护者在仓库检出上用
+`scripts/build_market.py` 以官方发布键手工重签；仓库当前没有自动发布流水线
+（`.github/workflows` 里没有 `build_market`），也没有跟踪的官方 `index.json`。
+因此包内 `key_id` 是官方值，不是提交者的。这是当前官方目录唯一支持的发布方式。
 
 ### 自建目录
 
@@ -215,10 +221,15 @@ v1 没有上传 API，也没有目录服务端。三条路径：
 
 ### 进入他方目录
 
-目录运营方需要把你的发布公钥加入其 `publishers` 组，并保证构建流程能签你的
-`key_id`。由于当前 `build_market.py` 一次构建只用一把发布键，运营方要么扩展
-流水线，要么用官方发布键重签你的包。双方需带外确认 `key_id` 与
-`package_digest`，并把包摘要记入发布证据。v1 不提供自助上传。
+只有公钥还不够：签名需要私钥，运营方拿到你的公钥也无法用你的 `key_id` 签包。
+当前 `build_market.py` 一次构建只用调用方提供的一把发布键，且没有“接收已签名
+包”的入口，所以实际可行的做法是：
+
+- 运营方扩展流水线以接收并验证你已签名的包（当前脚本不支持，需要改造）；
+- 或运营方用自己的发布键重签你的包，此时包内 `key_id` 变成运营方的值。
+
+双方需带外确认采用哪种方式、最终的 `key_id` 与 `package_digest`，并把包摘要
+记入发布证据。v1 不提供自助上传。
 
 不得使用已有目录的 `catalog_id` 发布，除非持有该目录的签名键；索引验签只认
 `catalogs.<catalog_id>` 组内的键。
@@ -237,19 +248,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,publish]"
       - name: Build signed catalog
         env:
           CATALOG_KEY: ${{ secrets.ADK_CATALOG_KEY }}
           PUBLISHER_KEY: ${{ secrets.ADK_PUBLISHER_KEY }}
         run: |
+          trap 'rm -f catalog.pem publisher.pem' EXIT
           printf '%s' "$CATALOG_KEY" > catalog.pem
           printf '%s' "$PUBLISHER_KEY" > publisher.pem
           python scripts/build_market.py \
             --source market-src --out catalog \
             --catalog-id acme --catalog-key catalog.pem --catalog-key-id acme-catalog-1 \
             --publisher-key publisher.pem --key-id acme-market-1
-          rm -f catalog.pem publisher.pem
       - name: Verify catalog
         run: python scripts/check_market.py --catalog catalog --market-keys market-trust.json
       - uses: actions/upload-artifact@v4
@@ -258,9 +269,11 @@ jobs:
           path: catalog/
 ```
 
-- `market-trust.json` 里只有公钥，随仓库提交；私钥只从 secrets 注入，构建后立即
-  删除。
-- 只读校验也可以用 `ADK_MARKET_KEYS` 环境变量代替 `--market-keys` 文件。
+- `market-trust.json` 里只有公钥，随仓库提交；私钥只从 secrets 注入，用
+  `trap ... EXIT` 保证构建失败时也删除，不让私钥留在 runner 工作区。
+- `ADK_MARKET_KEYS` 只适用于 `adk-agent market list/show/install` 等子命令；
+  `scripts/check_market.py` 的 `--market-keys` 是必填文件参数，没有环境变量
+  回退。
 - 不要为了“跑通验证”在 CI 里放宽一致性规则或跳过签名；失败时脚本输出
   `market check failed: <code>: <detail>` 并退出 1。
 - 下载别人的目录做校验时，URL 只接受 `https://` 或回环 http，不跟随重定向，
@@ -269,8 +282,8 @@ jobs:
 ## 7. 撤销与密钥轮换
 
 - 撤销列表 `revocations.json` 与 `index.json` 同级，**只能用目录键签名**；发布
-  键不能签撤销。消费方 `list`/`show`/`install`/`import-bundle` 会自动发现同级
-  撤销文件。
+  键不能签撤销。`list`/`show`/`install`/`bundle` 自动发现同级撤销文件；
+  `import-bundle` 读取离线包内的 `revocations.json` 成员，不查同级目录。
 - 撤销是安装侧控制：已安装的包不会自动停用、删除或回滚；只拒绝新的安装、升级
   与重装。`--force` 与 `--allow-downgrade` 不能覆盖撤销。
 - 撤销全部版本需要逐版本列出，或让目录运营方删除发布者键（删除后该键签的所有
@@ -313,9 +326,10 @@ jobs:
 - `env` 值只能是 `secret://` 引用，拒绝 `PATH`、`LD_*`、`PYTHON*`、`NODE_*`
   等敏感名。
 - 风险等级必须 L2–L4；L1 拒绝。`read_only` 是发布者声明，不是平台证明。
-- 平台不分发二进制。部署方安装后还要在网关给 `--cli-path` 并用
-  `--cli-enable` 启用；安装时的 OS/二进制检查只在给了 `--cli-path` 时执行，
-  版本范围是 advisory，不执行。
+- 平台不分发二进制。部署方安装后在网关同时给 `--cli-tools-dir`（安装目录）和
+  `--cli-enable <id>`（启用工具），通常再给 `--cli-path` 解析命令；只给
+  `--cli-enable` 没有 `--cli-tools-dir` 会以 `cli_unavailable` 退出 1。安装时的
+  OS/二进制检查只在给了 `--cli-path` 时执行，版本范围是 advisory，不执行。
 - 执行审计记录 `tool_kind`、`exit_code`、`truncated`。
 
 ## 9. 常见拒绝与排查
@@ -326,7 +340,7 @@ jobs:
 | `market_untrusted` | `key_id` 不在对应信任组，或签名无效 |
 | `market_mismatch` | 资产摘要、包摘要、成员集合或撤销条目与声明不符 |
 | `market_unsafe` | 路径逃逸、符号链接、Windows 保留名/ADS/尾随点 |
-| `market_limit` | 条目数、单文件/整包大小或压缩比超限；撤销文件超过 1 MiB 或 4096 项 |
+| `market_limit` | 包成员数超过 256、单文件/整包大小或压缩比超限；撤销文件超过 1 MiB 或 4096 项（索引条目超过 1000 按 `market_invalid` 拒绝） |
 | `market_unavailable` | 路径不可读、zip 损坏、显式撤销文件不存在、签名键不可用 |
 | `market_revoked` | 目标 `(id, version)` 命中已验签的撤销列表 |
 | `market_lock_timeout` / `market_lock_unavailable` | 安装目录锁在 30 秒预算内不可得，或平台/权限不支持锁；不会写任何内容 |
