@@ -1,0 +1,80 @@
+ADR-0063 legacy 控制台退役草案（P2 生产硬化第 3 项）验证记录
+日期: 2026-12-13
+基线: master 2ddc48d（SLICE-393 已合并）
+分支: slice-394-legacy-console-adr
+档位: docs-only（只新增 ADR 草稿、PROGRESS 指针与本证据；不改 src/、
+      tests/、.github/、依赖、契约或 schema；不实现退役、不合并）
+
+文档反例
+- 旧 P2 第 3 项只写“legacy 控制台退役计划：迁移判据、保留期限与删除顺序。
+  需用户确认 ADR（产品决策与兼容承诺）。”没有双壳清单、退役理由、选项、
+  触发条件、兼容取舍或切片顺序，无法据此执行，也无法判断何时删除。本 ADR
+  把它变成可确认的设计，并明确它没有被接受。
+- `docs/contracts/console.md` 写“`console` 命令加 `--ui {legacy,vue}`，默认
+  `legacy`”，并多处写“Vue 与 legacy 一致”；没有弃用、移除触发、`--ui legacy`
+  的最终行为或 Vue 产物缺失时的退役语义。ADR-0063 提出这些契约变更，但本
+  切片不改契约（待用户确认后才落实现）。
+- 旧叙事没有指出 legacy 独有行为。当前 legacy 内联 JS 用 `GET /api/live` 的
+  SSE `tick` 自动刷新总览、配额、检索、语义层与模型；Vue 对应的总览/配额/
+  检索/语义/模型视图只在挂载时读取一次，没有 `EventSource` 或 `setInterval`
+  自动刷新循环。若直接删除 legacy，这部分刷新行为会静默消失。本 ADR 把它列为
+  S2 必须先补齐或明确接受的行为差异。
+- 旧叙事没有量化双壳成本。`src/adk_agent/console.py` 共 7,298 行，其中
+  `_INDEX_HTML` 第 261–2736 行约 2,476 行（约 34%）是内联 HTML/CSS/JS；
+  legacy 有 20 个 tab，Vue 有 31 个视图/导航条目；79 个 `/api/*` 路由由两壳
+  共用；`tests/` 有 111 个 `test_console*` 文件、124 处 `build_console_app`
+  调用分布在 74 个文件，其中只有 4 处显式传 `ui="vue"`，其余走 legacy 默认。
+- 旧叙事没有说明移除后 `--ui legacy` 是报错还是回落。本 ADR 建议弃用窗口内
+  接受并告警、移除后启动失败（argparse 退出 2），且 Vue 产物缺失在移除后
+  启动失败（不再回落 legacy）；不采用“静默服务 Vue”的伪兼容。
+- 不能把本 ADR 写成已接受。ADR-0063 是 **Proposed**，末节列出 11 项待用户
+  确认；本切片不实现、不合并、不声称确认。
+
+变更范围
+- 新增 `docs/decisions/ADR-0063-legacy-console-retirement.md`（Proposed）。
+- `docs/PROGRESS.md` P2 第 3 项改为指向 Proposed ADR-0063，并写清确认前
+  不实现、不合并。
+- 新增本证据文件。
+- 未修改 `src/`、`tests/`、`.github/`、依赖、契约或 schema；未合并。
+
+关键设计结论（草案，未获接受）
+- 目标：Vue 成为唯一前端壳；删除 `console.py` 的内联 HTML/CSS/JS 与
+  `--ui legacy` 的可用选项；`/api/*`、鉴权、能力判定与 `/guide` 不变。
+- 推荐路径：ADR 确认即冻结 legacy（只修安全/阻断缺陷）；弃用窗口把默认切到
+  Vue 并对 `--ui legacy` 告警；随后移除。
+- 显式触发：包含弃用切片的已发布版本（至少 `0.2.0`）或 ADR 确认后 90 天，
+  二者先到；仓库没有发布列车，90 天是日期兜底。
+- 兼容取舍：窗口内 `--ui legacy` 告警可用；移除后启动失败（退出 2）。
+  Vue 产物缺失在窗口内仍回落 legacy，移除后启动失败（退出 1）。
+- 功能对齐：legacy 20 个 tab 均有 Vue 对应页面；未发现 legacy-only 页面；
+  已识别 legacy-only 的 `/api/live` SSE 自动刷新，S2 必须补到 Vue 或由用户
+  明确接受行为变化。
+- 回滚：窗口内用 `--ui legacy`；移除后回退 S3 提交或上一版本。无数据迁移。
+
+门禁（ADR + PROGRESS + 本证据树）
+- `python scripts/check.py --fast` -> ALL PASS（7 步：format / lint / types /
+  layering / specs / test / secrets）；3232 passed, 130 skipped, 7 warnings；
+  覆盖率 81.15%（阈值 80%）。
+- `python scripts/check.py --full` -> ALL PASS（9 步：fast 7 步 + sast / deps）；
+  test 步与 `--fast` 同源（同一代码树，3232 passed / 130 skipped，覆盖率
+  81.15%，阈值 80%）；bandit 无阻断项；pip-audit `No known vulnerabilities
+  found, 40 ignored`。
+- 本记录文件是 docs-only 追加，不改测试与代码；门禁在包含 ADR、PROGRESS 与
+  本证据的树上运行。
+
+证据路径
+- 本文件
+- ADR: `docs/decisions/ADR-0063-legacy-console-retirement.md`
+- PROGRESS: `docs/PROGRESS.md` 的 P2 第 3 项
+- 相关契约（本切片未改）: `docs/contracts/console.md`、
+  `docs/contracts/cli.md`
+- 相关手册（本切片未改）: `docs/guides/console-ui.html`、
+  `docs/guides/compose-signing.md`、`docs/guides/scenarios.md`
+
+明确非目标 / 残余风险
+- 本切片不实现行为、不合并、不声称 ADR 已接受。
+- 未验证弃用警告、默认切换、移除、产物缺失 fail-closed 或 SSE 刷新补齐；
+  这些都属于 ADR 确认后的切片。
+- 90 天兜底可能早于任何发布；legacy 功能清单可能不完整；无遥测无法量化
+  legacy 使用率；移除后没有运行时回滚开关。上述风险已在 ADR 的“残余风险”
+  中记录。
