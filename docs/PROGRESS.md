@@ -414,8 +414,15 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      覆盖 Job 失败映射与子进程清理。证据
      `docs/evidence/SLICE-393-windows-job-limit.txt`。新增回退路径仍需切片 +
      契约更新。
-  3. legacy 控制台退役计划：迁移判据、保留期限与删除顺序。**需用户确认 ADR**
-     （产品决策与兼容承诺）。
+  3. legacy 控制台退役计划：已提出 **ADR-0063（Proposed，未确认）**
+     `docs/decisions/ADR-0063-legacy-console-retirement.md`。建议冻结内联
+     legacy 壳、默认切 Vue 并告警一个发布/90 天，然后删除；S3 触发为包含
+     弃用切片的已发布版本（至少 0.2.0）或 ADR 确认后 90 天，二者先到。
+     兼容取舍：`--ui legacy` 在窗口内告警可用、移除后启动失败；Vue 产物
+     缺失在移除后启动失败；`/api/*` 与 `/guide` 不变；已识别 legacy 独有的
+     `/api/live` SSE 自动刷新，需在 S2 补到 Vue 或由用户明确接受行为变化。
+     确认前不实现、不合并；待确认项见 ADR 末节。证据
+     `docs/evidence/ADR-0063-draft.txt`。
 - **P3 生态冷启动**：
   1. 第三方发布指南（`market.json`/`cli.json` 到签名、目录提交、CI 认证）。
      **可直接做 docs-only 切片**。
