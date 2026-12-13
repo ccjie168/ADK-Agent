@@ -97,8 +97,8 @@ market-src/
 
 `key_id` 是公开名字，不是秘密。先设好仓库位置与解释器，再在一个**仓库之外的
 工作目录**运行后面的块：PEM 会写进当前目录，而本仓库不忽略 `*.pem`。解释器可用
-仓库自带 `.venv`（需先 `pip install -e ".[publish]"`），也可用装好本包的任意
-Python。
+检出里的本地 `.venv`（仓库不提交该目录；没有就自行创建并
+`pip install -e ".[publish]"`），也可用装好本包的任意 Python。
 
 ```bash
 ADK_REPO=/path/to/ADK-Agent
@@ -172,7 +172,7 @@ KEYGEN
 ```bash
 "$PY" "$ADK_REPO/scripts/check_market.py" \
   --catalog ./catalog --market-keys ./market-trust.json
-# verified 1 entries
+# verified <N> entries（N 为目录条目数）
 ```
 
 也可以单独验证一个包：
@@ -202,8 +202,8 @@ KEYGEN
 - 连接器安装还要求 OpenAPI 至少有一个带 `operationId` 的 `get`/`head` 操作，
   否则 `market_invalid`（`openapi: no_operations`）；静态认证不检查这一点。
 - 连接器安装后默认 disabled，启用仍需
-  `connectors enable --connectors-dir <DIR> --id <id> --auth-ref secret://...`；
-  控制面模式改用 `--registry-url`。
+  `connectors enable --connectors-dir <DIR> --id <id> --auth-ref secret://...`。
+  控制面（`--registry-url`）存储没有 enable 接口，启用只支持文件存储模式。
 - 安装写 `<target-dir>/.market/installed.json` 防降级；没有
   `--allow-downgrade` 时拒绝更低 semver。
 
