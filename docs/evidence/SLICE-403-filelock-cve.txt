@@ -49,6 +49,15 @@ $ NO_PROXY=127.0.0.1,localhost PYTHONIOENCODING=utf-8 \
   且没有新增忽略条目。
 - CI gate 通过后，release 镜像的 Trivy 结果作为合并前最终确认。
 
+CI 第一次运行（PR #514，2026-12-13）与修复
+- Linux gate 在 `pip install --require-hashes -r requirements/dev.lock` 失败：
+  `Could not find a version that satisfies the requirement pywin32==312`。
+  根因：锁在 Windows 3.13 上重编，pip-compile 把 MCP 的 Windows 依赖
+  pywin32 写成了无平台标记的行；Linux 尝试安装没有 Linux wheel 的包。
+- 修复：两个锁的 pywin32 行加 `; sys_platform == "win32"` 标记，版本与哈希不变；
+  Windows `pip install --dry-run --require-hashes -r requirements/runtime.lock`
+  退出 0，依赖卫生用例仍 2 passed。CI 重跑作为最终确认。
+
 回退
 - 兼容性失败时 revert 本切片，锁回到 litellm 1.106.2 / filelock 3.32.7，保留
   filelock 接受风险到 2027-05-01；不把新忽略条目当作修复。
