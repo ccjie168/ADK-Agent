@@ -1,0 +1,101 @@
+SLICE-397 market install lock hardening (SLICE-392 verifier findings)
+=====================================================================
+
+Scope
+-----
+Non-blocking verifier findings on SLICE-392 (PR #499), fixed without changing
+ADR-0062 semantics, error codes, or the console 409/503 mapping:
+- One monotonic deadline shared by the in-process lock wait and the OS lock
+  wait (was 30s + 30s, worst case ~60s); timeout still market_lock_timeout.
+- Cancellation safety: the acquisition worker runs under asyncio.shield; if the
+  coroutine is cancelled mid-acquisition the worker finishes and every lock it
+  acquired is released, so a cancelled install cannot leak a held lock.
+- Windows/permission classification: only EACCES (errno 13) / EDEADLK from
+  msvcrt.locking(LK_NBLCK) is contention; EACCES/EPERM from open/write and
+  EPERM/ENOLCK/ENOTSUP are market_lock_unavailable. POSIX flock contention is
+  EAGAIN/EWOULDBLOCK; EACCES is no longer treated as busy.
+- The Windows one-byte lock range is written only after the lock is held, so it
+  cannot collide with another process's mandatory byte lock.
+- Contract doc fix: POSIX lock file is 0 bytes; Windows is 1 byte (the old text
+  claimed one byte for every platform).
+
+Red run (before implementation)
+-------------------------------
+Command:
+  python -m pytest -q tests/test_market_install_lock.py \
+    -k "share_one_deadline or cancelled_acquisition or classification_is_platform \
+        or permission_and_unsupported or posix_flock_permission or lock_file_byte" \
+    -p no:cacheprovider
+
+Result:
+  3 failed, 4 passed, 1 skipped, 11 deselected
+
+Key red evidence:
+- test_process_and_os_lock_wait_share_one_deadline: got elapsed 1.8s
+  (0.8s process wait + a fresh 1.0s OS deadline) vs the shared budget
+  expectation <= 1.35s.
+- test_cancelled_acquisition_releases_locks_and_allows_reinstall: after the
+  cancelled acquisition, `process_lock.locked()` was True -> the worker acquired
+  the in-process lock and never released it.
+- test_lock_error_classification_is_platform_specific:
+  AttributeError: module 'adk_agent.registry.market' has no attribute
+  '_is_lock_busy_error' (baseline helper was `_lock_is_busy` with no platform
+  contract).
+- test_posix_flock_permission_error_maps_to_unavailable: skipped on this
+  Windows host; on POSIX the baseline classifies flock EACCES as busy and would
+  report market_lock_timeout after the budget.
+- The other two (`...permission_and_unsupported...` and `...lock_file_byte...`)
+  are guard tests that are green on baseline; they pin existing behavior after
+  the refactor instead of acting as counterexamples.
+
+Green run (targeted)
+--------------------
+Command:
+  python -m pytest -q tests/test_market_install_lock.py tests/test_market_catalog.py \
+    tests/test_console_market.py tests/test_market_package.py -p no:cacheprovider
+
+Result:
+  100 passed, 3 skipped, 2 warnings in 5.80s
+
+- tests/test_market_install_lock.py alone: 16 passed, 3 skipped.
+- The 3 skips are POSIX-only on this Windows host:
+  test_posix_lock_timeout_across_processes,
+  test_posix_concurrent_cli_installs_keep_every_entry,
+  test_posix_flock_permission_error_maps_to_unavailable.
+- All SLICE-392 assertions were kept (tests appended, not rewritten).
+
+Gate
+----
+Command:
+  python scripts/check.py --fast
+  python scripts/check.py --full
+
+Fast result:
+  ALL PASS (7 steps: format, lint, types, layering, specs, test, secrets)
+  3252 passed, 131 skipped, 7 warnings in 314.57s
+  Required test coverage of 80% reached. Total coverage: 81.21%
+
+Full result:
+  ALL PASS (9 steps: fast steps + sast, deps)
+  3252 passed, 131 skipped, 7 warnings in 312.99s
+  Required test coverage of 80% reached. Total coverage: 81.21%
+  pip-audit: no known vulnerabilities found, 40 ignored
+
+Test inventory (tests/test_market_install_lock.py, new in SLICE-397)
+-------------------------------------------------------------------
+- test_process_and_os_lock_wait_share_one_deadline
+- test_cancelled_acquisition_releases_locks_and_allows_reinstall
+- test_lock_error_classification_is_platform_specific
+- test_permission_and_unsupported_lock_errors_map_to_unavailable
+- test_posix_flock_permission_error_maps_to_unavailable (POSIX only)
+- test_lock_file_byte_matches_documented_platform_behavior
+
+Contracts
+---------
+- docs/contracts/market.md: corrected lock-file byte behavior (POSIX 0 /
+  Windows 1), added single shared budget, cancellation compensation, and the
+  per-operation busy/unavailable classification.
+- docs/contracts/cli.md: timeout wording now says one shared 30s budget;
+  unavailable covers lock-file create/write permission failures.
+- docs/contracts/console.md: same 409/503 mapping, clarified that permission /
+  unsupported lock errors map to 503 market_lock_unavailable.

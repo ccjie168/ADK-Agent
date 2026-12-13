@@ -807,8 +807,9 @@ SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 
   `market_install_requires_file_store`；请求体非法返回 400 `invalid_request`；
   市场类错误按上表映射；目标已存在且未给 `force` 返回 400 `market_invalid`。
 - 安装与 CLI 共用 `install_market_package` 的同一把目标目录锁（ADR-0062）：
-  拿不到锁返回 409 `market_lock_timeout`，平台/文件系统不支持锁返回 503
-  `market_lock_unavailable`，都不写连接器文件或 `.market/installed.json`，也不写
+  同一 30 秒预算内拿不到锁返回 409 `market_lock_timeout`；平台/文件系统不支持
+  advisory lock 或锁文件创建/写入因权限失败（`EACCES`/`EPERM`）返回 503
+  `market_lock_unavailable`。都不写连接器文件或 `.market/installed.json`，也不写
   `market.install` 成功事件。多副本部署约束见 `docs/contracts/market.md`：
   只在一个管理副本开放安装，网关只读挂载安装目录。
 - 能力检查先于请求体解析与配置检查。

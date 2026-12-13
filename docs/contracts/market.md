@@ -367,19 +367,27 @@ v1 用**文件状态 + 标准库跨进程排他锁 + 单写者约束**保护一�
 read-modify-write；不新增依赖、不新增 CLI flag。
 
 - **锁文件**：`<target-dir>/.market/install.lock`。放在隐藏状态目录，避免被
-  连接器/模板的 `*.json` 扫描当成资产。锁文件固定写一个字节，不含业务数据；
-  释放时不删除，避免 unlink 与另一个写者 open 的竞争。
+  连接器/模板的 `*.json` 扫描当成资产。**POSIX 锁文件为 0 字节**（`flock`
+  不占用字节范围），**Windows 为 1 字节**（`msvcrt.locking` 需要锁一个字节
+  范围；先取锁再在持锁状态下补写，避免与另一进程的强制字节锁冲突）。不含
+  业务数据；释放时不删除，避免 unlink 与另一个写者 open 的竞争。
 - **实现**：POSIX `fcntl.flock(fd, LOCK_EX | LOCK_NB)`，Windows
-  `msvcrt.locking(fd, LK_NBLCK, 1)`；非阻塞尝试加有界退避，默认获取超时
-  **30 秒**（实现常量，不暴露 flag）。同一进程内另按目标目录加线程锁，等待在
-  worker 线程，不阻塞事件循环。
+  `msvcrt.locking(fd, LK_NBLCK, 1)`；非阻塞尝试加有界退避。同一进程内另按
+  目标目录加线程锁，等待在 worker 线程，不阻塞事件循环。
+- **单一预算**：线程锁等待与 OS 锁等待共享同一个单调截止时间，默认总预算
+  **30 秒**（实现常量，不暴露 flag），不是各 30 秒；任一段等待都消耗同一预算。
+  获取期间协程被取消时，等待 worker 结束后释放已拿到的线程锁与 OS 锁
+  （补偿），不遗留锁。
 - **临界区**：完成参数、target kind 与包身份检查后进入锁，锁内完成
   `_read_state`、降级比较、目标存在性与 `--force` 判断、资产写入、
   `state[id]=version` 与状态写入、meta 更新。网络读取、目录验签、包下载与
   发布者签名校验在锁外完成。
-- **失败方向**：30 秒内拿不到锁返回 `market_lock_timeout`；平台/文件系统不支持
-  advisory lock（如 `ENOLCK`/`ENOTSUP`）或锁文件无法创建返回
-  `market_lock_unavailable`。两者都在资产与状态写入之前失败，**不写任何
+- **失败方向与分类**：同一 30 秒预算内拿不到锁返回 `market_lock_timeout`；
+  平台/文件系统不支持 advisory lock（如 `ENOLCK`/`ENOTSUP`）或锁文件
+  `open`/`write` 因权限失败（`EACCES`/`EPERM`）返回 `market_lock_unavailable`。
+  争用只在平台锁调用处判定：Windows `msvcrt.locking(LK_NBLCK)` 的 `EACCES`
+  （errno 13）算 busy；POSIX `flock` 的 `EAGAIN`/`EWOULDBLOCK` 算 busy，
+  `EACCES`/`EPERM` 不再算 busy。两者都在资产与状态写入之前失败，**不写任何
   安装内容**，不允许“拿不到锁就无锁继续”。
 - **单写者约束**：锁只保证**同一目标目录同一时刻一个写者完成
   read-modify-write**，不保证不同目录之间一致。禁止多副本共享可写
@@ -481,8 +489,8 @@ separators=(",", ":"), ensure_ascii=False)` 的 sha256，返回裸小写十六�
 | `market_limit` | 条目数、大小或压缩比超限（含撤销文件超过 1 MiB 或超过 4096 项） |
 | `market_unavailable` | 路径不可读、zip 损坏、非目录/zip、显式撤销文件不存在或不可读 |
 | `market_revoked` | 目标 `(id, version)` 命中已验签的撤销列表 |
-| `market_lock_timeout` | 30 秒内拿不到 `<target-dir>/.market/install.lock`；不写任何内容 |
-| `market_lock_unavailable` | 平台/文件系统不支持 advisory lock，或锁文件无法创建；不写任何内容 |
+| `market_lock_timeout` | 同一 30 秒预算内拿不到 `<target-dir>/.market/install.lock`；不写任何内容 |
+| `market_lock_unavailable` | 平台/文件系统不支持 advisory lock，或锁文件创建/写入因权限失败；不写任何内容 |
 
 撤销文件字段非法、重复 `(id, version)`、`reason` 超限或 `catalog_id` 未配置按
 `market_invalid`；撤销签名无效或 `key_id` 不在该目录组按 `market_untrusted`；
