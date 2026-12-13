@@ -1950,6 +1950,10 @@ def check_console_ui(proof: Proof) -> Result:
         "console-ui",
         [
             "console",
+            # P13 still asserts the legacy inline-shell design tokens; migrate it to
+            # the default Vue path in ADR-0063 S2 (SSE alignment), not in S1.
+            "--ui",
+            "legacy",
             "--agents",
             str(placeholder),
             "--allow-unauthenticated",

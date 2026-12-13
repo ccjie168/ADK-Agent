@@ -1,0 +1,67 @@
+SLICE-395 legacy 控制台退役 S1：默认切 Vue 与弃用警告（P2 生产硬化）
+日期: 2026-12-13
+基线: master 5117c12（ADR-0063 提案已合并）
+分支: slice-395-console-vue-default
+档位: full
+
+红态（真实，先于实现）
+- 先写 tests/test_console_ui_deprecation.py，在未改 src 的 5117c12 上运行：
+  python -m pytest tests/test_console_ui_deprecation.py -q
+  -> 4 failed, 2 passed
+  FAILED test_console_parser_defaults_to_vue
+    assert 'legacy' == 'vue'
+  FAILED test_console_legacy_ui_warns_on_startup
+    stderr 没有弃用警告
+  FAILED test_console_default_ui_emits_no_deprecation_warning
+    默认仍传 ui='legacy'（assert 'legacy' == 'vue'）
+  FAILED test_vue_assets_missing_warns_loudly_and_falls_back
+    基线日志为 "vue assets are missing at ...; serving the legacy console"，
+    没有 "falling back" / "deprecated" / 移除触发
+- test_console_parser_keeps_legacy_choice 与
+  test_console_vue_ui_emits_no_deprecation_warning 在基线即绿，作为锁定：
+  前者证明 legacy 选项未被删除，后者证明不误报。
+- 既有 tests/test_console_vue.py 在基线与改动后均为绿，证明直接构造应用的
+  legacy 默认未被本切片改变。
+
+绿态（实现后，定向）
+- src/adk_agent/cli.py：--ui 默认改为 vue；显式 legacy 在 console 分支启动时
+  向 stderr 打一次固定警告；--ui vue 与默认路径不告警。
+- src/adk_agent/console.py：Vue 产物缺失仍回落 legacy，但日志写明
+  "falling back to the deprecated legacy shell"、期望路径与移除触发。
+- build_console_app 的 Python 默认仍为 legacy（test_legacy_shell_default 未改）。
+- python -m pytest tests/test_console_ui_deprecation.py tests/test_console_vue.py
+  tests/test_console_oidc.py -q -> 22 passed
+- python -m pytest tests/test_cli_json_contract.py tests/test_install_guide.py -q
+  -> 14 passed
+- python -m pytest tests/test_prove_it_works_selection.py -q -> 5 passed
+
+契约、文档与验收脚本
+- docs/contracts/console.md：前端壳默认 vue、legacy 弃用与启动警告、移除触发、
+  窗口内产物缺失回落、库默认仍 legacy 的兼容取舍；守护用例追加 3 条。
+- docs/contracts/cli.md：console 用法行与 --ui 参数说明同步。
+- docs/guides/console-ui.html：删除“Vue 与 legacy 一致”的双壳措辞，注明 legacy
+  已弃用且仅窗口内可用。
+- docs/guides/operations.md：新增「控制台 legacy 壳弃用窗口（ADR-0063 S1）」。
+- docs/decisions/ADR-0063-legacy-console-retirement.md：Proposed -> Accepted，
+  记录 2026-12-13 的 11 项确认；明确库内 build_console_app 默认窗口内保持
+  legacy 的实现取舍。
+- docs/PROGRESS.md：P2 第 3 项记 SLICE-395 已交付、未合并并引用本证据。
+- scripts/prove_it_works.py：P13 仍断言 legacy 内联壳设计与面板 id，显式加
+  --ui legacy；迁到默认 Vue 路径留给 S2（连同 SSE 对齐）。
+
+门禁（最终树）
+- python scripts/check.py --fast -> 7 步 ALL PASS；3238 passed, 130 skipped,
+  7 warnings；覆盖率 81.16%（阈值 80%）。
+- NO_PROXY=127.0.0.1,localhost python scripts/prove_it_works.py --only P13
+  -> [PASS] P13 console UI baseline, overview and panels (2.5s)；P13 仍显式
+  使用 --ui legacy，验证既有 legacy 壳与 API 未被默认切换破坏。
+- python scripts/check.py --full -> 9 步 ALL PASS（fast 7 步 + sast / deps）；
+  test 步 3238 passed, 130 skipped；覆盖率 81.16%（阈值 80%）；
+  pip-audit 无已知漏洞，40 条已接受忽略；bandit 只有既有的 nosec 提示。
+
+残余风险 / 明确非目标
+- S1 不删除内联壳、不改 /api/*、不做 SSE 对齐（S2）、不做产物缺失 fail-closed
+  与 legacy 拒绝（S3）。
+- 库调用 build_console_app(ui="legacy") 在窗口内静默保持可用；用户可见弃用警告
+  只在 CLI 启动路径。库调用方的迁移与拒绝留到 S3。
+- 未改 web/ 与 web/dist，未新增依赖或 flag。

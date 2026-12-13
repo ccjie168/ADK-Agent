@@ -116,6 +116,19 @@
 - 回滚用上一个 digest 重新 apply，不重建镜像。数据库 schema 只做加法，旧镜像可以在新表结构上运行；破坏性变更必须单独评审。
 - `gemini` 不在默认镜像里。需要时另建带该 extra 的镜像和锁，不要在生产镜像里临时 `pip install`。
 
+### 控制台 legacy 壳弃用窗口（ADR-0063 S1）
+
+- 默认前端壳已是 Vue；启动 `console` 不再需要 `--ui vue`。
+- 固定写 `--ui legacy` 的启动脚本、Compose 或 Helm 会在每次启动的 stderr 看到一条
+  弃用警告。迁移方式：去掉 `--ui legacy`（默认 Vue）或改为 `--ui vue`。
+- 移除触发：包含该弃用的已发布版本（至少 `0.2.0`）发布，或 2026-12-13 起满 90 天，
+  二者先到。届时 `--ui legacy` 启动失败（argparse 退出 2）。
+- 窗口内若 `web/dist/assets` 缺失，控制台记录警告并回落到已弃用的 legacy 壳；
+  这是打包缺陷的安全网，不是可长期依赖的部署方式。请重建 `web/dist` 或重装包含
+  `adk_agent/web_dist` 的 wheel/镜像。S3 后缺产物会启动失败（退出 1）。
+- 窗口内回滚：直接 `--ui legacy` 回到旧壳；不需要数据迁移，API 与存储不变。
+- 无遥测：平台无法统计仍在使用 legacy 的部署，以启动警告与发布说明为准。
+
 ## 市场安装与 CLI 工具信任（ADR-0061）
 
 `market install --target cli` 把验签后的包写成 `<target-dir>/<id>.json`，

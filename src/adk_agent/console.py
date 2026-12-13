@@ -3364,7 +3364,12 @@ def build_console_app(
 
     vue_shell = ui == "vue" and (_WEB_DIST / "assets").is_dir()
     if ui == "vue" and not vue_shell:
-        logger.warning("vue assets are missing at %s; serving the legacy console", _WEB_DIST)
+        logger.warning(
+            "vue console assets are missing at %s; falling back to the deprecated legacy "
+            "shell. Build web/dist or reinstall the package; the legacy shell is removed "
+            "after the 0.2.0 release or 90 days after 2026-12-13, whichever comes first.",
+            _WEB_DIST,
+        )
     if vue_shell:
         app.mount("/assets", StaticFiles(directory=_WEB_DIST / "assets"), name="vue-assets")
 

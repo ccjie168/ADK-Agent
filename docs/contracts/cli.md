@@ -694,10 +694,16 @@ peer 模式（ADR-0014，见 `a2a.md`）：
 - peer 模式与 `--auth-token-env`、`--allow-unauthenticated` 互斥，同时给出退出 2。
 - peer 模式下 principal、审计身份、动作映射与拒绝规则见 `a2a.md`；legacy 模式保持本节原有行为。
 
-## `adk-agent console [--agents FILE | --agent-ref TENANT/ID@VERSION | --release-ref TENANT/RELEASE_ID@VERSION ...] [--require-release] [--releases-dir DIR | --release-db URL] [--policy FILE] [--role ROLE] [--allow-mcp-stdio] [--mcp-allow-command COMMAND] [--registry DIR] [--tool-catalog FILE] [--market-catalog DIR|URL --market-keys FILE] [--oidc-config FILE] [--quota-config FILE] [--approval-dir DIR | --approval-db URL] [--sse-queue-size N] [--rate-limit N --rate-limit-window SECONDS] [--session-tenant-scope] [--session-rls] [--builder-keys FILE | $ADK_BUILDER_KEYS] [--compose-key FILE --compose-key-id ID --compose-builder-key FILE --compose-builder-key-id ID]`
+## `adk-agent console [--agents FILE | --agent-ref TENANT/ID@VERSION | --release-ref TENANT/RELEASE_ID@VERSION ...] [--require-release] [--releases-dir DIR | --release-db URL] [--policy FILE] [--role ROLE] [--allow-mcp-stdio] [--mcp-allow-command COMMAND] [--registry DIR] [--tool-catalog FILE] [--market-catalog DIR|URL --market-keys FILE] [--oidc-config FILE] [--quota-config FILE] [--approval-dir DIR | --approval-db URL] [--sse-queue-size N] [--rate-limit N --rate-limit-window SECONDS] [--session-tenant-scope] [--session-rls] [--builder-keys FILE | $ADK_BUILDER_KEYS] [--compose-key FILE --compose-key-id ID --compose-builder-key FILE --compose-builder-key-id ID] [--ui {legacy,vue}]`
 
 启动私有控制台。
 
+- `--ui {legacy,vue}` 选择前端壳，默认 `vue`（ADR-0063 S1）。`--ui legacy` 仍可用，
+  但进程启动时向 stderr 打一次固定弃用警告：legacy 已弃用、默认已是 Vue、移除触发为
+  包含本弃用的已发布版本（至少 `0.2.0`）或 2026-12-13 起 90 天（先到者），迁移方式是
+  去掉 `--ui` 或改用 `--ui vue`。警告不含 token 或配置内容。窗口内 `web/dist/assets`
+  缺失会警告并回落 legacy；S3 后 `--ui legacy` 与缺产物都启动失败。前端壳细节见
+  `console.md`。
 - `--registry` 指向注册表根目录，默认 `$ADK_REGISTRY_DIR`，否则 `./registry`。只读运营视图从这里读已发布 agent 和评测报告。
 - `--market-catalog` 与 `--market-keys` 启用控制台市场页（ADR-0059）。`--market-keys`
   回退 `$ADK_MARKET_KEYS`；给了 `--market-keys` 没给 `--market-catalog`、或

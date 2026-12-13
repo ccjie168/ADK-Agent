@@ -33,6 +33,18 @@ _DATA_CLASSES = get_args(DataClass)
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
 
+_LEGACY_CONSOLE_UI_WARNING = (
+    "DEPRECATED: the legacy console shell is deprecated and will be removed after the "
+    "0.2.0 release or 90 days after 2026-12-13, whichever comes first. The default is "
+    "now the Vue console; remove --ui legacy or pass --ui vue."
+)
+
+
+def _warn_deprecated_legacy_console(ui: str) -> None:
+    """Emit the fixed one-time deprecation warning when the legacy shell is requested."""
+    if ui == "legacy":
+        print(_LEGACY_CONSOLE_UI_WARNING, file=sys.stderr)
+
 
 def _load_module(path: str):
     file = Path(path).resolve()
@@ -3417,8 +3429,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_console.add_argument(
         "--ui",
         choices=("legacy", "vue"),
-        default="legacy",
-        help="console renderer: legacy inline HTML or the Vue SPA (default: legacy)",
+        default="vue",
+        help=(
+            "console renderer: Vue SPA (default) or the deprecated legacy inline HTML; "
+            "legacy is removed after the 0.2.0 release or 90 days after 2026-12-13"
+        ),
     )
     p_console.add_argument(
         "--tool-catalog",
@@ -5191,6 +5206,7 @@ def _run_cli(argv: list[str] | None = None) -> None:
             print(f"demo failed: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
     elif args.cmd == "console":
+        _warn_deprecated_legacy_console(args.ui)
         _configure_model_providers(args)
         compose_flags = (
             args.compose_key,
