@@ -103,6 +103,9 @@
   ```
 
   改 `pyproject.toml` 后必须重编两个锁，diff 和代码一起评审。不要在镜像或 CI 里用范围安装。
+  只升单个依赖时，先从当前锁生成约束文件（去掉要升的包），再用 `--constraint`
+  编译，避免把未计划升级的传递依赖一起带上；SLICE-403 用这个方法只升了
+  `litellm` 与 `filelock`。
 - dev 锁用 `--allow-unsafe`，把 `pip` 与 `setuptools` 固定下来。`pip-tools` 依赖未固定的 `setuptools`，CI 用 `--require-hashes` 安装时必须有这个 pin。
 - 默认镜像包含 `litellm`，因为未设置 `ADK_AGENT_MODEL` 时模型默认回退到 LiteLLM 的 `deepseek/deepseek-v4-pro`。国内模型用 `litellm:deepseek/<model>`，凭据放在 Secret 的 `DEEPSEEK_API_KEY`（或 LiteLLM 对应的 provider 变量）。也可以继续用清单里的 Anthropic 兼容端点。
 - CI 按 `dev.lock` 安装后跑门禁，构建镜像，Trivy 扫描 `HIGH,CRITICAL` 可修复项，并上传 SBOM。扫描失败不得合入。
@@ -111,7 +114,7 @@
 - `image:` 只接受 `<registry>/<path>@sha256:<digest>`，不接受 `:latest` 或可移动标签。自建 registry 建议用 HTTPS；用 HTTP 内网 registry 时，runner 的 Docker daemon 要显式把它加入 insecure registries。
 - 受限网络构建时可传 `--build-arg PIP_INDEX_URL=<mirror>` 与 `--build-arg APT_MIRROR=<debian mirror>`。这两个 arg 都不写进镜像；锁里的哈希仍然校验下载的包。
 - 镜像构建会把基础镜像里的 `zlib1g` 升到当前安全版本。基础镜像快照早于该更新，不升级就会被 Trivy 拦下。
-- 扫描的接受风险写在 `.trivyignore.yaml`，每条必须有 `statement` 与 `expired_at`。到期后 Trivy 会重新报出，必须修复或重新评审后延期。当前两条：`filelock` 受 litellm 与 ADK 的版本上限约束无法升级，`setuptools` 只存在于基础镜像被删除的层里，合并后的文件系统没有它。
+- 扫描的接受风险写在 `.trivyignore.yaml`，每条必须有 `statement` 与 `expired_at`。到期后 Trivy 会重新报出，必须修复或重新评审后延期。当前一条：`setuptools` 只存在于基础镜像被删除的层里，合并后的文件系统没有它。`filelock` 的 40 条接受风险已由 SLICE-403 移除：litellm 升到 1.109.2、filelock 升到 4.5.3，不再需要忽略。
 - 基础镜像的 digest 写在 `Dockerfile` 的 `ARG PYTHON_IMAGE` 里。升级基础镜像是显式提交，重新构建、重新扫描、重新跑门禁。
 - 回滚用上一个 digest 重新 apply，不重建镜像。数据库 schema 只做加法，旧镜像可以在新表结构上运行；破坏性变更必须单独评审。
 - `gemini` 不在默认镜像里。需要时另建带该 extra 的镜像和锁，不要在生产镜像里临时 `pip install`。
