@@ -12,7 +12,10 @@ $ python -m pytest tests/test_market_compat_matrix.py -q
 
 绿态
 $ python -m pytest tests/test_market_compat_matrix.py -q
-5 passed in 16.15s
+8 passed in 30.46s
+  - 初版实现后 5 passed；验证代理指出撤销过滤零覆盖与 --platform-version 弱校验后，
+    新增 3 个用例：两个撤销行为锁（撤销过滤、摘要不符 fail-closed），一个针对旧
+    实现的非法版本回归（0.1 / 1.2.3.4 / 0.1.0.0 旧实现在 0 supported 下退出 0）。
 
 示例目录（market/sources 构建的 13 个包）
 $ python scripts/market_matrix.py --catalog ./catalog --market-keys ./market-trust.json \
@@ -29,12 +32,12 @@ matrix: 13 entries, 0 supported, 13 unsupported, 0 revoked
 
 门禁
 $ python scripts/check.py --fast
-3257 passed, 131 skipped, 7 warnings in 383.80s
+3260 passed, 131 skipped, 7 warnings in 397.37s
 覆盖率 81.21%（门槛 80%）
 [PASS] format / lint / types / layering / specs / test / secrets；ALL PASS
 
 $ python scripts/check.py --full
-3257 passed, 131 skipped, 7 warnings in 386.18s
+3260 passed, 131 skipped, 6 warnings in 401.28s
 覆盖率 81.21%（门槛 80%）
 [PASS] format / lint / types / layering / specs / test / sast / deps / secrets；ALL PASS
 

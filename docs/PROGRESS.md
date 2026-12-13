@@ -473,9 +473,10 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      `fetch_market_package`，输出 id/kind/version/平台范围/当前平台支持；
      `cli` 行附带 advisory 的 `requires.os`/`requires.binaries`。默认只展示，
      `--check` 在存在不受支持条目时退出 1，`--json` 输出计数与逐行数据。契约
-     `docs/contracts/market.md` 增加工具节，不新增 schema 字段；5 个用例先红
-     后绿。证据 `docs/evidence/SLICE-400-market-compat-matrix.txt`。新增依赖
-     矩阵字段仍需 ADR。
+     `docs/contracts/market.md` 增加工具节，不新增 schema 字段；初版 5 个用例
+     先红后绿，验证后又补撤销过滤、撤销摘要不符与非法版本 3 个用例。证据
+     `docs/evidence/SLICE-400-market-compat-matrix.txt`。新增依赖矩阵字段仍需
+     ADR。
   4. 评分、评论、交易继续后置；ADR-0059 已明确不做，重新引入**需用户确认 ADR**。
 
 已核实的开放项：

@@ -531,10 +531,12 @@ python scripts/market_matrix.py --catalog DIR|URL --market-keys FILE \
   当前平台是否支持（`platform_supports`，默认用 `adk_agent.__version__`，
   `--platform-version` 可指定待评估版本）。
 - `cli` 条目会额外下载并验包，列出 `requires.os` 与 `requires.binaries`
-  （名称与版本范围，advisory）；其他类型没有依赖元数据，该列留空。平台范围外
-  的 `cli` 条目无法验包，依赖列显示 `-`。
+  （名称与版本范围，advisory）；其他类型没有依赖元数据，平台范围外的 `cli`
+  条目无法验包，两种情况依赖列都显示 `-`。
 - 默认退出 0，只输出矩阵；`--check` 在存在不受当前平台支持的可安装条目时退出 1。
-  输入错误仍按 `market <verb> failed: <code>: <detail>` 输出并退出 1。
+  `--platform-version` 必须是三段 semver，否则 `market_invalid`。其余输入错误
+  按 `market <verb> failed: <code>: <detail>` 输出并退出 1；缺必需参数属 argparse
+  用法错误，退出 2。
 - `--json` 输出
   `{"platform_version","total","supported","unsupported","revoked","rows":[...]}`，
   `rows[]` 每项含 `id`/`kind`/`version`/`platform`/`supported`/`requires`。

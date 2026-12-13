@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -14,7 +15,6 @@ sys.path.insert(0, str(ROOT / "src"))
 from adk_agent import __version__  # noqa: E402
 from adk_agent.core.market import platform_supports  # noqa: E402
 from adk_agent.core.market_cli import CliToolSpec  # noqa: E402
-from adk_agent.core.scenarios import version_tuple  # noqa: E402
 from adk_agent.registry.market import (  # noqa: E402
     LoadedMarketPackage,
     MarketError,
@@ -23,6 +23,8 @@ from adk_agent.registry.market import (  # noqa: E402
     filter_revoked_entries,
     verify_market_index,
 )
+
+_SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 
 
 def _cli_requires(loaded: LoadedMarketPackage) -> dict[str, object]:
@@ -110,12 +112,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     args = parser.parse_args(argv)
     try:
-        try:
-            version_tuple(args.platform_version)
-        except ValueError:
-            raise MarketError(
-                "market_invalid", "--platform-version is not a semver version"
-            ) from None
+        if not _SEMVER.match(args.platform_version):
+            raise MarketError("market_invalid", "--platform-version is not a semver version")
         trust = MarketTrust.from_json(Path(args.market_keys).read_text(encoding="utf-8"))
         catalog = verify_market_index(args.catalog, trust, with_revocations=True)
         matrix = _matrix(catalog, trust, args.platform_version)

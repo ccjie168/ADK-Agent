@@ -27,6 +27,12 @@
   -> `tests/test_market_compat_matrix.py::test_market_matrix_json_reports_counts`
 - [ ] `cli` 行附带 `requires.os` 与 `requires.binaries`（名称与版本范围）
   -> `tests/test_market_compat_matrix.py::test_market_matrix_reports_cli_binary_requirements`
+- [ ] 已撤销条目被过滤，`revoked` 计数正确；撤销摘要与目录条目不符时
+  `market_mismatch` fail-closed
+  -> `tests/test_market_compat_matrix.py::test_market_matrix_filters_revoked_entries`
+  -> `tests/test_market_compat_matrix.py::test_market_matrix_rejects_a_revocation_digest_mismatch`
+- [ ] 非三段 semver 的 `--platform-version` 按 `market_invalid` 退出 1
+  -> `tests/test_market_compat_matrix.py::test_market_matrix_rejects_invalid_platform_versions`
 - [ ] 目录或信任文件不可读时按 `market matrix failed: market_unavailable: ...`
   退出 1
   -> `tests/test_market_compat_matrix.py::test_market_matrix_rejects_unreadable_inputs`
@@ -39,8 +45,10 @@
 
 - 脚本不存在时，上述用例因
   `scripts/market_matrix.py` 不可执行而失败（红态）。
-- 去掉 `filter_revoked_entries` 后，带撤销列表的目录会多出一行，JSON 的
-  `revoked` 为 0（被 `test_market_matrix_json_reports_counts` 的撤销夹具抓住）。
+- 去掉 `filter_revoked_entries` 后，带签名撤销列表的目录会多出一行、`revoked`
+  为 0（被 `test_market_matrix_filters_revoked_entries` 抓住）；撤销摘要不匹配
+  若被静默忽略，`test_market_matrix_rejects_a_revocation_digest_mismatch` 会看到
+  退出 0。
 - 对所有 `cli` 行强制 `fetch_market_package` 会在平台范围外抛
   `market_invalid`，`--platform-version 0.3.0` 的用例会由退出 0 变成退出 1
   （被 `test_market_matrix_marks_unsupported_platforms_and_fails_check` 抓住）。
