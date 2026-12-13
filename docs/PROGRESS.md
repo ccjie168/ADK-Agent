@@ -1,8 +1,8 @@
 # 项目进度登记
 
 更新日期: 2026-12-13
-分支: slice-400-market-compat-matrix（master `ab1c5e0`；SLICE-399 示例矩阵已合并，本切片为 P3 兼容矩阵工具，已交付未合并）
-代码基线: `ab1c5e0` docs: 生态市场示例矩阵与逐类安装流程（SLICE-399） (#506)
+分支: slice-401-aiops-pilot-kit（master `c3970db`；SLICE-400 兼容矩阵已合并，本切片为两周试点交付包，已交付未合并）
+代码基线: `c3970db` feat: 新增只读市场兼容矩阵工具（SLICE-400） (#507)
 状态: 进行中（生态市场 v1）；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现；ADR-0058（运行时服务的 release 钉）已确认 Accepted（2026-12-04），由 SLICE-369 起的切片实现；ADR-0059（生态市场 v1）已确认 Accepted（2026-12-07），由 SLICE-374 起的切片实现。
 
 ## 本次暂停交接
@@ -468,7 +468,9 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      列举，不做外部调用）、评估集与 CLI 的运行时前置条件，以及按类型打包的
      离线导入流程。命令在仓库外临时目录逐条执行通过。
   3. 兼容矩阵（平台版本 × 资产版本 × 依赖版本的验证表与自动化检查）。
-     **SLICE-400（full，低）— 已交付，未合并**：新增只读
+     **SLICE-400（full，低）— 已合并 `c3970db`（#507，squash）**：两轮独立
+     验证（第一轮 PASS 但要求补撤销覆盖与严格版本校验；修正后第二轮 PASS）。
+     新增只读
      `scripts/market_matrix.py`，复用 `verify_market_index`（含撤销发现）与
      `fetch_market_package`，输出 id/kind/version/平台范围/当前平台支持；
      `cli` 行附带 advisory 的 `requires.os`/`requires.binaries`。默认只展示，
@@ -478,6 +480,15 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      `docs/evidence/SLICE-400-market-compat-matrix.txt`。新增依赖矩阵字段仍需
      ADR。
   4. 评分、评论、交易继续后置；ADR-0059 已明确不做，重新引入**需用户确认 ADR**。
+- **P4 试点交付（2026-12-13 用户拍板：先跑通一个闭环，再扩生态）**：
+  1. AIOps 告警分诊两周试点交付包。**SLICE-401（docs-only）— 已交付，未合并**：
+     新增 `docs/guides/pilot-aiops-triage.md`，把 `docs/plans/2026-benchmark-plan.md`
+     7.1 的指标落成可执行清单：角色与前置条件、数据分级与出网边界、两周日程
+     （基线 → 连接器 → 代理与工具 → 影子运行 → 验收）、交付物清单、每日检查
+     表、验收指标与抽样方法、回滚与退出、风险与停止条件。只读范围明确：
+     只生成处置建议，不自动执行。
+  2. 试点包就绪后发 0.2.0（`git tag`/发布需用户单独授权），再评估 S3 legacy
+     退役；真实试点结果决定兼容元数据、行业资产包等后续投入。
 
 已核实的开放项：
 
