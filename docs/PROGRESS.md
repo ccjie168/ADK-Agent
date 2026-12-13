@@ -1,8 +1,8 @@
 # 项目进度登记
 
 更新日期: 2026-12-13
-分支: slice-398-market-publishing-guide（master `7eb811a`；SLICE-397 锁硬化已合并，本切片为 P3 第三方发布指南，已交付未合并）
-代码基线: `7eb811a` fix: 硬化市场安装锁的共享预算、取消与错误分类（SLICE-397） (#504)
+分支: slice-399-market-example-matrix（master `9f58077`；SLICE-398 发布指南已合并，本切片为 P3 示例矩阵，已交付未合并）
+代码基线: `9f58077` docs: 第三方市场发布指南与目录接入（SLICE-398） (#505)
 状态: 进行中（生态市场 v1）；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现；ADR-0058（运行时服务的 release 钉）已确认 Accepted（2026-12-04），由 SLICE-369 起的切片实现；ADR-0059（生态市场 v1）已确认 Accepted（2026-12-07），由 SLICE-374 起的切片实现。
 
 ## 本次暂停交接
@@ -447,7 +447,10 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      `docs/contracts/console.md`；证据 `docs/evidence/SLICE-396-console-vue-live.txt`。
 - **P3 生态冷启动**：
   1. 第三方发布指南（`market.json`/`cli.json` 到签名、目录提交、CI 认证）。
-     **SLICE-398（docs-only）— 已交付，未合并**：新增
+     **SLICE-398（docs-only）— 已合并 `9f58077`（#505，squash）**：四轮独立
+     只读验证后 PASS（修正了路径项允许集合、环境变量适用范围、网关
+     `--cli-tools-dir`、相对路径不可在临时目录执行、`operationId`、控制面
+     enable 不存在等事实错误）。新增
      `docs/guides/market-publishing.md`，覆盖包源布局、五类资产的一致性要求、
      目录键与发布键生成、`build_market.py` 签名构建、`check_market.py` 与
      `market verify/list/show/install` 本地验证、官方目录/自建目录/他方目录
@@ -456,7 +459,12 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      导入要求 `operationId`。文中命令用 `$PY`/`$ADK_REPO` 绝对路径在仓库外
      临时目录逐条执行通过。
   2. 示例仓库矩阵（连接器、模板、策略、评估集、CLI 的最小可运行样例）。
-     **可直接做 docs/examples 切片**。
+     **SLICE-399（docs-only）— 已交付，未合并**：新增
+     `docs/guides/market-examples.md`，以 `market/sources` 的 13 个包与
+     `examples/connectors` 的 9 份连接器示例为来源，给出五类资产的矩阵、
+     本地目录构建、逐类安装与检查命令、“可运行”的边界（构建/验签/安装/
+     列举，不做外部调用）、评估集与 CLI 的运行时前置条件，以及按类型打包的
+     离线导入流程。命令在仓库外临时目录逐条执行通过。
   3. 兼容矩阵（平台版本 × 资产版本 × 依赖版本的验证表与自动化检查）。
      **工具与契约切片**；若新增元数据语义**需 ADR**。
   4. 评分、评论、交易继续后置；ADR-0059 已明确不做，重新引入**需用户确认 ADR**。
