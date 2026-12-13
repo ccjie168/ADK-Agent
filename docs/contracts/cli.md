@@ -257,11 +257,12 @@
     `imported <n>/<total> packages`。
   - 任一项失败时最终退出 1；成功的包不回滚。
 - 安装临界区由 `<target-dir>/.market/install.lock` 保护（ADR-0062，见
-  `docs/contracts/market.md` 的“安装状态与并发”），默认超时 30 秒：
-  - `market_lock_timeout`：30 秒内拿不到锁，退出 1，文本
+  `docs/contracts/market.md` 的“安装状态与并发”），线程锁与 OS 锁共享同一个
+  30 秒预算：
+  - `market_lock_timeout`：同一预算内拿不到锁，退出 1，文本
     `market <verb> failed: market_lock_timeout: ...`，不写任何内容。
-  - `market_lock_unavailable`：平台/文件系统不支持 advisory lock 或锁文件
-    无法创建，退出 1，不写任何内容。
+  - `market_lock_unavailable`：平台/文件系统不支持 advisory lock，或锁文件
+    创建/写入因权限失败，退出 1，不写任何内容。
 - 失败统一 `market <verb> failed: <code>: <detail>` 退出 1；码与 `market verify`
   相同。撤销命中额外有 `market_revoked`；`--force` 与 `--allow-downgrade`
   不能覆盖撤销，已安装文件不会自动停用或删除。

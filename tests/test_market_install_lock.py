@@ -13,6 +13,7 @@ import sys
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -537,3 +538,170 @@ def test_console_market_lock_unavailable_maps_to_503(tmp_path, monkeypatch):
     status, body = _console_install_status(tmp_path, monkeypatch, "market_lock_unavailable")
     assert status == 503
     assert body == {"error": "market_lock_unavailable"}
+
+
+# SLICE-397: lock-acquisition hardening (single deadline, cancellation, classification).
+
+
+class _FakeClock:
+    """Deterministic clock so the shared 30s-budget test never sleeps for real."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += max(seconds, 0.0)
+
+
+class _FakeProcessLock:
+    def __init__(self, clock: _FakeClock, wait: float) -> None:
+        self._clock = clock
+        self._wait = wait
+        self.held = False
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        self._clock.now += self._wait
+        self.held = True
+        return True
+
+    def release(self) -> None:
+        self.held = False
+
+
+def _busy_errno() -> int:
+    # msvcrt.locking reports cross-process contention as EACCES; flock uses EAGAIN.
+    return errno.EACCES if os.name == "nt" else errno.EAGAIN
+
+
+def test_process_and_os_lock_wait_share_one_deadline(tmp_path, monkeypatch):
+    publisher = _keypair()
+    entry, loaded = _loaded(tmp_path, publisher)
+    target_dir = tmp_path / "templates"
+    clock = _FakeClock()
+    fake_lock = _FakeProcessLock(clock, wait=0.8)
+
+    monkeypatch.setattr(
+        market_module,
+        "time",
+        SimpleNamespace(monotonic=clock.monotonic, sleep=clock.sleep),
+    )
+    monkeypatch.setattr(market_module, "_process_lock_for", lambda target: fake_lock)
+    monkeypatch.setattr(market_module, "LOCK_TIMEOUT_SECONDS", 1.0)
+
+    def always_busy(fd):
+        raise OSError(_busy_errno(), "lock is busy")
+
+    monkeypatch.setattr(market_module, "_try_os_lock", always_busy)
+
+    start = clock.now
+    with pytest.raises(MarketError) as raised:
+        _install(entry, loaded, target_dir)
+
+    elapsed = clock.now - start
+    assert raised.value.code == "market_lock_timeout"
+    # 0.8s on the in-process lock leaves only 0.2s of the shared 1.0s budget for
+    # the OS lock. The old two-deadline code would spend a fresh 1.0s (=> ~1.8s).
+    assert elapsed <= 1.0 + 0.35
+    assert elapsed >= 0.9
+    assert not (target_dir / "template.acme.ticket-1.0.0.json").exists()
+    assert not (target_dir / ".market/installed.json").exists()
+
+
+def test_cancelled_acquisition_releases_locks_and_allows_reinstall(tmp_path, monkeypatch):
+    publisher = _keypair()
+    entry, loaded = _loaded(tmp_path, publisher)
+    target_dir = tmp_path / "templates"
+    process_lock = market_module._process_lock_for(target_dir)
+    assert process_lock.acquire(blocking=False)
+    monkeypatch.setattr(market_module, "LOCK_TIMEOUT_SECONDS", 0.5)
+
+    async def scenario():
+        task = asyncio.create_task(
+            install_market_package(entry, loaded, target="templates", target_dir=target_dir)
+        )
+        await asyncio.sleep(0.1)  # worker is now blocked on the held process lock
+        task.cancel()
+        await asyncio.sleep(0)  # let the cancellation reach the acquisition await
+        process_lock.release()  # unblock the worker so a leaked acquire can surface
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+
+    # The cancelled acquisition must not leave the in-process lock held.
+    assert not process_lock.locked()
+    assert not (target_dir / "template.acme.ticket-1.0.0.json").exists()
+    assert not (target_dir / ".market/installed.json").exists()
+
+    # A later install on the same target must not be blocked by a leaked lock.
+    monkeypatch.setattr(market_module, "LOCK_TIMEOUT_SECONDS", 5.0)
+    _install(entry, loaded, target_dir)
+    assert (target_dir / "template.acme.ticket-1.0.0.json").exists()
+
+
+def test_lock_error_classification_is_platform_specific():
+    classify = market_module._is_lock_busy_error
+    assert classify(OSError(errno.EPERM, "permission")) is False
+    assert classify(OSError(errno.ENOLCK, "no locks")) is False
+    assert classify(OSError(errno.ENOTSUP, "unsupported")) is False
+    if os.name == "nt":
+        # msvcrt.locking(LK_NBLCK) contention is EACCES (errno 13) on Windows.
+        assert classify(OSError(errno.EACCES, "msvcrt contention")) is True
+    else:
+        assert classify(OSError(errno.EACCES, "permission")) is False
+        assert classify(OSError(errno.EAGAIN, "flock contention")) is True
+
+
+@pytest.mark.parametrize("code", [errno.EPERM, errno.ENOLCK, errno.ENOTSUP])
+def test_permission_and_unsupported_lock_errors_map_to_unavailable(tmp_path, monkeypatch, code):
+    publisher = _keypair()
+    entry, loaded = _loaded(tmp_path, publisher)
+    target_dir = tmp_path / "templates"
+    monkeypatch.setattr(market_module, "LOCK_TIMEOUT_SECONDS", 0.1)
+
+    def unsupported(fd):
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(market_module, "_try_os_lock", unsupported)
+
+    with pytest.raises(MarketError) as raised:
+        _install(entry, loaded, target_dir)
+
+    assert raised.value.code == "market_lock_unavailable"
+    assert not (target_dir / "template.acme.ticket-1.0.0.json").exists()
+    assert not (target_dir / ".market/installed.json").exists()
+
+
+@POSIX_ONLY
+def test_posix_flock_permission_error_maps_to_unavailable(tmp_path, monkeypatch):
+    publisher = _keypair()
+    entry, loaded = _loaded(tmp_path, publisher)
+    target_dir = tmp_path / "templates"
+    monkeypatch.setattr(market_module, "LOCK_TIMEOUT_SECONDS", 0.1)
+
+    def permission(fd):
+        raise OSError(errno.EACCES, "permission denied")
+
+    monkeypatch.setattr(market_module, "_try_os_lock", permission)
+
+    with pytest.raises(MarketError) as raised:
+        _install(entry, loaded, target_dir)
+
+    assert raised.value.code == "market_lock_unavailable"
+    assert not (target_dir / "template.acme.ticket-1.0.0.json").exists()
+
+
+def test_lock_file_byte_matches_documented_platform_behavior(tmp_path):
+    publisher = _keypair()
+    entry, loaded = _loaded(tmp_path, publisher)
+    target_dir = tmp_path / "templates"
+
+    _install(entry, loaded, target_dir)
+
+    lock_path = target_dir / ".market/install.lock"
+    assert lock_path.exists()
+    # POSIX flock needs no byte; Windows msvcrt locks a one-byte range.
+    assert lock_path.stat().st_size == (1 if os.name == "nt" else 0)

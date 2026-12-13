@@ -1,8 +1,8 @@
 # 项目进度登记
 
 更新日期: 2026-12-13
-分支: slice-396-console-vue-live（master `dd3a1ee`；SLICE-395 S1 与 SLICE-396 S2 已交付，未合并）
-代码基线: `dd3a1ee` feat: 控制台默认切 Vue 并弃用 legacy（SLICE-395） (#502)
+分支: slice-397-market-lock-hardening（master `7f7ff0e`；SLICE-395/396 已合并，本切片为 SLICE-392 锁硬化的验证项修复，已交付未合并）
+代码基线: `7f7ff0e` feat: Vue 对齐 /api/live 自动刷新并迁移 P13 到默认壳（SLICE-396） (#503)
 状态: 进行中（生态市场 v1）；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现；ADR-0058（运行时服务的 release 钉）已确认 Accepted（2026-12-04），由 SLICE-369 起的切片实现；ADR-0059（生态市场 v1）已确认 Accepted（2026-12-07），由 SLICE-374 起的切片实现。
 
 ## 本次暂停交接
@@ -400,6 +400,15 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      deferred，仅保留文件状态后端接缝。证据
      `docs/evidence/SLICE-392-market-install-lock.txt`。
      下一步：等用户批准多副本共享状态后再评估 Postgres 后端。
+     **SLICE-397 锁硬化（full，中）— 已交付，未合并**：修复 SLICE-392 验证
+     的非阻断项——线程锁与 OS 锁共享同一 30 秒单调预算（不再各 30 秒）；获取
+     期间协程被取消时等待 worker 结束并释放已拿到的线程锁与 OS 锁；按操作区分
+     busy/unavailable（`msvcrt.locking(LK_NBLCK)` 的 `EACCES` 才算争用，
+     `open`/`write` 的 `EACCES`/`EPERM` 与 `EPERM`/`ENOLCK`/`ENOTSUP` 归
+     `market_lock_unavailable`，POSIX `flock` 争用为 `EAGAIN`/`EWOULDBLOCK`）；
+     Windows 1 字节锁改在持锁后补写。契约纠正锁文件字节：POSIX 0 字节、
+     Windows 1 字节。错误码与控制台 409/503 映射不变。证据
+     `docs/evidence/SLICE-397-market-lock-hardening.txt`。
   2. Windows Job 限制文档与锁定：**SLICE-393（micro，中）— 已交付，未合并**。
      契约与运维手册写清 Windows 上 Job Object 是 CLI 执行与进程树终止的强制
      要求；网关自身在禁止 breakaway 的 Job 中时分配失败，先终止并等待已启动

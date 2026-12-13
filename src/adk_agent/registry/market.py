@@ -18,7 +18,7 @@ import time
 import zipfile
 import zlib
 from collections.abc import AsyncIterator, Iterable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -811,30 +811,64 @@ def _process_lock_for(target_dir: str | Path) -> threading.Lock:
         return _PROCESS_LOCKS.setdefault(key, threading.Lock())
 
 
+@dataclass
+class _HeldInstallLock:
+    process_lock: threading.Lock
+    fd: int | None
+
+    def release(self) -> None:
+        fd, self.fd = self.fd, None
+        if fd is not None:
+            try:
+                _release_and_close(fd)
+            except OSError:
+                logger.warning("market.state_lock_release_failed")
+        self.process_lock.release()
+
+
 @asynccontextmanager
 async def _install_lock(target_dir: Path, timeout: float) -> AsyncIterator[None]:
-    """Serialize read-check-write for one target directory across threads/processes."""
+    """Serialize read-check-write for one target directory across threads/processes.
+
+    The in-process lock and the OS lock share a single monotonic deadline, so the
+    worst-case wait is ``timeout`` rather than ``2 * timeout``. Acquisition runs in
+    a worker thread; if this coroutine is cancelled while the worker is still
+    acquiring, the worker finishes and whatever it acquired is released, so a
+    cancelled install cannot leak a held lock.
+    """
+    deadline = time.monotonic() + max(timeout, 0.0)
+    loop = asyncio.get_running_loop()
+    acquiring = loop.run_in_executor(None, _acquire_all, target_dir, timeout, deadline)
+    try:
+        handle = await asyncio.shield(acquiring)
+    except asyncio.CancelledError:
+        with suppress(BaseException):
+            held = await asyncio.shield(acquiring)
+            await loop.run_in_executor(None, held.release)
+        raise
+    try:
+        yield
+    finally:
+        await loop.run_in_executor(None, handle.release)
+
+
+def _acquire_all(target_dir: Path, timeout: float, deadline: float) -> _HeldInstallLock:
     process_lock = _process_lock_for(target_dir)
-    acquired = await asyncio.to_thread(process_lock.acquire, True, timeout)
-    if not acquired:
+    remaining = deadline - time.monotonic()
+    if not process_lock.acquire(True, max(remaining, 0.0)):
         raise MarketError(
             "market_lock_timeout",
             f"install lock for {target_dir} is busy after {timeout:g}s",
         )
-    handle: int | None = None
     try:
-        handle = await asyncio.to_thread(_open_and_lock, target_dir, timeout)
-        yield
-    finally:
-        if handle is not None:
-            try:
-                await asyncio.to_thread(_release_and_close, handle)
-            except OSError:
-                logger.warning("market.state_lock_release_failed path=%s", target_dir)
+        fd = _open_and_lock(target_dir, timeout, deadline)
+    except BaseException:
         process_lock.release()
+        raise
+    return _HeldInstallLock(process_lock, fd)
 
 
-def _open_and_lock(target_dir: Path, timeout: float) -> int:
+def _open_and_lock(target_dir: Path, timeout: float, deadline: float) -> int:
     lock_path = target_dir / STATE_DIR / LOCK_FILE
     try:
         lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -842,34 +876,38 @@ def _open_and_lock(target_dir: Path, timeout: float) -> int:
     except OSError as exc:
         raise MarketError("market_lock_unavailable", f"cannot create install lock: {exc}") from None
     try:
-        if os.name == "nt" and os.fstat(fd).st_size == 0:
-            try:
-                os.write(fd, b"\0")
-            except OSError as exc:
-                if _lock_is_busy(exc):
-                    raise MarketError(
-                        "market_lock_timeout", f"install lock is busy after {timeout:g}s"
-                    ) from None
-                raise
-        _acquire_os_lock(fd, timeout)
-    except MarketError:
+        _acquire_os_lock(fd, timeout, deadline)
+    except BaseException:
         os.close(fd)
         raise
+    try:
+        _prepare_lock_file(fd)
     except OSError as exc:
-        os.close(fd)
-        raise MarketError("market_lock_unavailable", f"cannot take install lock: {exc}") from None
+        with suppress(OSError):
+            _release_and_close(fd)
+        raise MarketError(
+            "market_lock_unavailable", f"cannot prepare install lock: {exc}"
+        ) from None
     return fd
 
 
-def _acquire_os_lock(fd: int, timeout: float) -> None:
-    deadline = time.monotonic() + max(timeout, 0.0)
+def _prepare_lock_file(fd: int) -> None:
+    """Materialise the one-byte lock range Windows msvcrt needs, under the lock."""
+    if os.name != "nt":
+        return
+    if os.fstat(fd).st_size == 0:
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.write(fd, b"\0")
+
+
+def _acquire_os_lock(fd: int, timeout: float, deadline: float) -> None:
     delay = 0.01
     while True:
         try:
             _try_os_lock(fd)
             return
         except OSError as exc:
-            if not _lock_is_busy(exc):
+            if not _is_lock_busy_error(exc):
                 raise MarketError(
                     "market_lock_unavailable", f"cannot take install lock: {exc}"
                 ) from None
@@ -909,10 +947,22 @@ def _release_and_close(fd: int) -> None:
         os.close(fd)
 
 
-def _lock_is_busy(exc: OSError) -> bool:
+def _is_lock_busy_error(exc: OSError) -> bool:
+    """True only for lock contention at the platform lock call.
+
+    Windows ``msvcrt.locking(LK_NBLCK)`` reports contention as ``EACCES`` (13) or
+    ``EDEADLK``; POSIX ``flock(LOCK_NB)`` reports it as ``EAGAIN``/``EWOULDBLOCK``.
+    ``EACCES``/``EPERM`` from opening or writing the lock file are permission
+    errors and are mapped to ``market_lock_unavailable`` by the caller, never
+    treated as busy here.
+    """
     if os.name == "nt":
-        return exc.errno in (None, errno.EACCES, getattr(errno, "EDEADLK", -1))
-    busy = {errno.EACCES, errno.EAGAIN, getattr(errno, "EWOULDBLOCK", errno.EAGAIN)}
+        return exc.errno in (errno.EACCES, getattr(errno, "EDEADLK", -1))
+    busy = {
+        errno.EAGAIN,
+        getattr(errno, "EWOULDBLOCK", errno.EAGAIN),
+        getattr(errno, "EDEADLK", -1),
+    }
     return exc.errno in busy
 
 
