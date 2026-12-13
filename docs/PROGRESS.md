@@ -400,7 +400,9 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      deferred，仅保留文件状态后端接缝。证据
      `docs/evidence/SLICE-392-market-install-lock.txt`。
      下一步：等用户批准多副本共享状态后再评估 Postgres 后端。
-     **SLICE-397 锁硬化（full，中）— 已交付，未合并**：修复 SLICE-392 验证
+     **SLICE-397 锁硬化（full，中）— 已合并 `fe89d7c`（#504）**：独立只读验证
+     PASS（本地 16 passed/3 skipped，`--full` 9/9，3252 passed/131 skipped/
+     81.21%，CI 全绿）。修复 SLICE-392 验证
      的非阻断项——线程锁与 OS 锁共享同一 30 秒单调预算（不再各 30 秒）；获取
      期间协程被取消时等待 worker 结束并释放已拿到的线程锁与 OS 锁；按操作区分
      busy/unavailable（`msvcrt.locking(LK_NBLCK)` 的 `EACCES` 才算争用，
@@ -445,7 +447,12 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      `docs/contracts/console.md`；证据 `docs/evidence/SLICE-396-console-vue-live.txt`。
 - **P3 生态冷启动**：
   1. 第三方发布指南（`market.json`/`cli.json` 到签名、目录提交、CI 认证）。
-     **可直接做 docs-only 切片**。
+     **SLICE-398（docs-only）— 已交付，未合并**：新增
+     `docs/guides/market-publishing.md`，覆盖包源布局、五类资产的一致性要求、
+     目录键与发布键生成、`build_market.py` 签名构建、`check_market.py` 与
+     `market verify/list/show/install` 本地验证、官方目录/自建目录/他方目录
+     三条提交路径、CI 认证、撤销与轮换、CLI 包额外要求、错误码与发布前清单；
+     运维手册的市场信任一节加交叉引用。文中命令已在临时目录逐条执行通过。
   2. 示例仓库矩阵（连接器、模板、策略、评估集、CLI 的最小可运行样例）。
      **可直接做 docs/examples 切片**。
   3. 兼容矩阵（平台版本 × 资产版本 × 依赖版本的验证表与自动化检查）。
