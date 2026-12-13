@@ -212,6 +212,67 @@
 - `.market/installed.json` 与安装文件同属本地写信任；能改写它就能绕过降级保护，
   撤销不会重置或推进该记录。
 
+### Windows Job Object 与 CLI 执行
+
+Windows 上 `serve-tool-gateway` 为每个 CLI 子进程创建一个 Job Object 并立即
+`AssignProcessToJobObject`；超时、输出超限或取消时用 `TerminateJobObject`
+终止整个 Job，孙进程也一起收束。Job Object 是该平台执行 CLI 工具的强制要求；
+只杀直接子进程会留下孤儿。
+
+**失败模式（fail-closed）**：如果网关进程自身已在一个不允许 breakaway 的 Job
+中（IDE 集成终端、CI runner 为清理进程创建的 Job 等），分配会失败。网关先终止
+已启动的子进程、等待其退出，再对该次调用返回 `cli_unavailable`（detail 含
+`cannot assign the job object`）。这是预期的拒绝，不是崩溃：网关继续服务，
+其它工具与接口正常，只有 CLI 工具不可用；不会留下孤儿进程，也不会自动重试。
+在原环境重试只会得到同样结果。
+
+**支持部署**：让网关作为 Windows 服务或独立进程运行，不要从会限制子进程的
+IDE 终端或 CI Job 沙箱里直接拉起。v1 不请求 `CREATE_BREAKAWAY_FROM_JOB`，也
+不设置 `JOB_OBJECT_LIMIT_BREAKAWAY_OK`：宿主的进程清理边界优先，平台不为拿到
+独立 Job 而削弱它。
+
+**诊断**：失败调用固定是 `cli_unavailable`。要确认网关是否在 Job 内，可在网关
+所在主机上用下面的脚本检查它的 PID；输出 `True` 表示在 Job 中。PID 可用
+`Get-Process` 或服务管理器查到。
+
+```python
+# check_job.py: 检查指定 PID 是否在 Job 中（Windows）
+import ctypes
+import sys
+from ctypes import wintypes
+
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+kernel32.IsProcessInJob.restype = wintypes.BOOL
+kernel32.IsProcessInJob.argtypes = [
+    wintypes.HANDLE,
+    wintypes.HANDLE,
+    ctypes.POINTER(wintypes.BOOL),
+]
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+pid = int(sys.argv[1])
+handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+if not handle:
+    raise SystemExit(f"OpenProcess failed: {ctypes.get_last_error()}")
+in_job = wintypes.BOOL()
+ok = kernel32.IsProcessInJob(handle, None, ctypes.byref(in_job))
+kernel32.CloseHandle(handle)
+if not ok:
+    raise SystemExit(f"IsProcessInJob failed: {ctypes.get_last_error()}")
+print(bool(in_job.value))
+```
+
+**非回退**：`taskkill /T` 不是 v1 的进程树终止回退。它按 PID 树竞态终止，
+PID 可被复用，也不覆盖 Job 语义；v1 在分配失败时失败关闭，而不是静默降级为
+只杀直接子进程。
+
+**残余风险**：在受限 Job 中部署时 CLI 工具按设计不可用，重试无益，应改部署
+方式；从 spawn 到分配完成之间子进程有极短窗口不受网关 Job 约束（失败时立即
+终止）；外层 Job 的 kill-on-close 等策略仍由宿主决定；不同 Windows 版本的
+嵌套 Job 行为可能不同，平台只承诺上面的失败关闭语义。
+
 ## 会话存储的租户隔离（ADR-0019、ADR-0020）
 
 `--session-rls` 把会话表的租户隔离交给 Postgres RLS。默认关闭，只在 `SESSION_URL` 是 Postgres 且 `--session-tenant-scope` 打开时可用。范围是 `sessions`、`events`、`user_states`、`app_states` 四张表。
@@ -396,6 +457,7 @@
 | 审批长时间无人处理 | 请求到期后从待办消失，执行器收到超时 | 提高值守频率或缩短 TTL；归档用 prune |
 | 审计写吞吐成为瓶颈 | 单租户写入排队 | 按租户分流或提高单租户上限；先压测再改 |
 | 模型 provider 故障 | 熔断打开，返回 `ModelUnavailable` | 等熔断半开或切换 provider 配置 |
+| 网关在限制子进程的 Windows Job 中 | CLI 调用返回 `cli_unavailable`，detail `cannot assign the job object`；其它接口正常 | 改为服务或独立进程重启网关，用 `check_job.py` 确认；不要用 `taskkill /T` 兜底 |
 | 节点驱逐 | Pod 重建，无数据丢失 | PDB 保住控制台至少 2 副本 |
 
 ## 值守检查

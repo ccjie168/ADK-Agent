@@ -197,12 +197,9 @@ def _terminate(process: Any, job: Any) -> None:
         with contextlib.suppress(Exception):
             process.kill()
         return
-    killpg = getattr(signal, "killpg", None)
-    sigkill = getattr(signal, "SIGKILL", None)
-    if killpg is None or sigkill is None:  # pragma: no cover - POSIX only
-        return
+    # POSIX only: ``os.killpg``/``signal.SIGKILL`` are absent from win32 stubs.
     with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-        killpg(process.pid, sigkill)
+        os.killpg(process.pid, signal.SIGKILL)  # type: ignore[attr-defined]
 
 
 def _kernel32() -> Any:
