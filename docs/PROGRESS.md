@@ -1,8 +1,8 @@
 # 项目进度登记
 
-更新日期: 2026-12-12
-分支: master（2026-12-12；SLICE-385 已合并）
-代码基线: `c6da979` docs: add maturity assessment and prioritized backlog (SLICE-385) (#491)
+更新日期: 2026-12-13
+分支: slice-395-console-vue-default（master `5117c12`；SLICE-395 S1 已交付，未合并）
+代码基线: `5117c12` docs: propose legacy console retirement (ADR-0063) (#501)
 状态: 进行中（生态市场 v1）；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现；ADR-0058（运行时服务的 release 钉）已确认 Accepted（2026-12-04），由 SLICE-369 起的切片实现；ADR-0059（生态市场 v1）已确认 Accepted（2026-12-07），由 SLICE-374 起的切片实现。
 
 ## 本次暂停交接
@@ -414,15 +414,17 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      覆盖 Job 失败映射与子进程清理。证据
      `docs/evidence/SLICE-393-windows-job-limit.txt`。新增回退路径仍需切片 +
      契约更新。
-  3. legacy 控制台退役计划：已提出 **ADR-0063（Proposed，未确认）**
-     `docs/decisions/ADR-0063-legacy-console-retirement.md`。建议冻结内联
-     legacy 壳、默认切 Vue 并告警一个发布/90 天，然后删除；S3 触发为包含
-     弃用切片的已发布版本（至少 0.2.0）或 ADR 确认后 90 天，二者先到。
-     兼容取舍：`--ui legacy` 在窗口内告警可用、移除后启动失败；Vue 产物
-     缺失在移除后启动失败；`/api/*` 与 `/guide` 不变；已识别 legacy 独有的
-     `/api/live` SSE 自动刷新，需在 S2 补到 Vue 或由用户明确接受行为变化。
-     确认前不实现、不合并；待确认项见 ADR 末节。证据
-     `docs/evidence/ADR-0063-draft.txt`。
+  3. legacy 控制台退役（ADR-0063）：ADR 已于 2026-12-13 用户逐条确认全部
+     11 项，**Accepted**。**SLICE-395 S1 默认切 Vue 与弃用警告（full，中）
+     — 已交付，未合并**：`console --ui` 默认改为 `vue`；`--ui legacy` 仍可用，
+     启动时向 stderr 打一次固定弃用警告（移除触发为包含 S1 的已发布版本至少
+     0.2.0 或确认后 90 天，先到者；迁移为去掉 `--ui` 或 `--ui vue`）；`--ui vue`
+     与默认路径不告警。库内 `build_console_app` 的 Python 默认仍为 `legacy`，
+     仅为窗口内测试/库兼容，用户可见默认以 CLI 为准。窗口内 Vue 产物缺失仍
+     回落 legacy，但告警写明回落、弃用与移除触发；S3 才 fail-closed。S2 对齐
+     `/api/live` SSE 自动刷新并产出功能对齐清单；S3 删除内联壳与 `legacy`
+     选项。契约 `docs/contracts/console.md`/`cli.md`、手册与运维说明已更新。
+     证据 `docs/evidence/SLICE-395-console-vue-default.txt`。
 - **P3 生态冷启动**：
   1. 第三方发布指南（`market.json`/`cli.json` 到签名、目录提交、CI 认证）。
      **可直接做 docs-only 切片**。

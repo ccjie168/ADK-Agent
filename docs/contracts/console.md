@@ -8,11 +8,13 @@ OIDC 模式下，会话按 principal 的 `subject` 隔离。非 `admin` 身份�
 
 ## 前端壳（`--ui`）
 
-`console` 命令加 `--ui {legacy,vue}`，默认 `legacy`。
+`console` 命令加 `--ui {legacy,vue}`，默认 `vue`（ADR-0063 S1）。
 
-- `legacy`：`GET /` 与 `GET /auth/callback` 返回内联 HTML 壳。内联壳的「Ask AI」
-  标签页与面板按 `chat.run` 显示；`POST /api/ask-ai` 的服务端授权不变。
 - `vue`：当 `web/dist/assets` 存在时，`GET /` 与 `GET /auth/callback` 返回 `web/dist/index.html`，`/assets` 挂载 `web/dist/assets`。`/api/*` 路由两种模式相同。
+- `legacy`：**已弃用**。仍可用且行为不变：`GET /` 与 `GET /auth/callback` 返回内联 HTML 壳；内联壳的「Ask AI」标签页与面板按 `chat.run` 显示，`POST /api/ask-ai` 的服务端授权不变。显式传 `--ui legacy` 时，进程启动向 stderr 打一次固定警告：legacy 已弃用、默认已是 Vue、移除触发、迁移方式（去掉 `--ui` 或改用 `--ui vue`）。警告不含 token 或配置内容。
+- 移除触发：包含本弃用的已发布版本（至少 `0.2.0`）发布，或 ADR-0063 确认日 2026-12-13 起满 90 天，二者先到。S3 后 `--ui legacy` 启动失败（argparse 退出 2）。
+- 弃用窗口内，`ui == "vue"` 且 `web/dist/assets` 不存在时记录警告并回落 legacy；警告写明正在回落到已弃用的 legacy 壳、期望路径与移除触发。S3 后同一情况改为启动失败（退出 1），不再回落。
+- 库 API `build_console_app(ui=...)` 的 Python 默认值仍是 `legacy`，仅为窗口内的测试与库调用兼容保留；用户可见默认以 `console --ui` 为准。S3 后传 `legacy` 将被拒绝（`ValueError` 或等价专用异常）。
 - `vue` 壳在 960px 以下把侧栏收成抽屉；在 640px 以下显示底部四项导航（总览、我的
   任务、审批、更多；前三项按能力显示，「更多」打开侧栏抽屉），表格改为卡片（隐藏
   表头、按行成块、不横向滚动），触控目标不小于 44px。600px 以下继续使用纵向页头、
@@ -1222,6 +1224,9 @@ MCP 登记也用这个端点，请求体是 `ConnectorSpec` 加一个可选信�
 ## 守护用例
 
 - `tests/test_console.py::test_api_requires_token`
+- `tests/test_console_ui_deprecation.py::test_console_parser_defaults_to_vue`
+- `tests/test_console_ui_deprecation.py::test_console_legacy_ui_warns_on_startup`
+- `tests/test_console_ui_deprecation.py::test_vue_assets_missing_warns_loudly_and_falls_back`
 - `tests/security/test_authz_matrix.py::test_every_api_route_is_classified`
 - `tests/test_console_connector_examples.py::test_connector_examples_lists_builtin`
 - `tests/test_console_connector_examples.py::test_import_connector_example_adds_it`

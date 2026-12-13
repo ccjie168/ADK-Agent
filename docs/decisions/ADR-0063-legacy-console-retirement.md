@@ -1,10 +1,28 @@
 # ADR-0063 legacy 控制台退役：Vue 成为唯一前端壳
 
-状态: Proposed
+状态: Accepted
 日期: 2026-12-13
-确认: 未确认（待用户逐条确认；确认前不实现、不合并）
+确认: 2026-12-13 用户逐条确认全部 11 项（见「确认记录」）；实现切片 S1 为 SLICE-395
 依赖: ADR-0041（控制台 Vue 产品化）、ADR-0050（业务化控制台）、ADR-0051（业务控制台）、ADR-0060（CLI 集成面）、ADR-0061（市场运维硬化）
 相关: `src/adk_agent/console.py`、`src/adk_agent/cli.py`、`web/`、`docs/contracts/console.md`、`docs/contracts/cli.md`、`docs/guides/console-ui.html`、`docs/PROGRESS.md`
+
+## 确认记录
+
+2026-12-13 用户逐条确认全部 11 项：
+
+1. 接受退役 legacy 控制台，并以 Vue 作为唯一前端壳。
+2. 接受推荐路径：冻结 → 默认 Vue + 弃用警告的一个发布/90 天窗口 → 移除。
+3. 移除触发取包含 S1 的已发布版本（至少 `0.2.0`）或确认后 90 天，二者先到；
+   接受 90 天兜底可能早于任何发布。
+4. 默认切换在 S1 发生（推荐），不等到 S3。
+5. S3 后 `--ui legacy` 启动失败（argparse 退出 2），不静默服务 Vue。
+6. S3 后 Vue 产物缺失启动失败、不再回落 legacy。
+7. 接受不承诺内联 HTML/DOM/JS 兼容，只保留 `/api/*`。
+8. legacy 独有的 `/api/live` SSE 自动刷新补到 Vue（S2）。
+9. 若 S2 发现 legacy-only 功能，必须先补到 Vue 才能移除。
+10. 切片顺序与档位：S1 standard、S2 standard/full、S3 full；S4 另评估
+    `/api/live` 等遗留端点。
+11. 发布说明与手册由 S1/S3 切片负责更新，不另开 docs-only 切片。
 
 ## 背景
 
@@ -107,7 +125,7 @@ Vue 是唯一前端壳。`console.py` 不再包含内联 HTML/CSS/JS；`--ui` �
 | S3 合并后 | `vue` | 正常 Vue（`--ui` 保留为兼容别名） | **启动失败**：argparse 退出 2，提示 `legacy` 已移除、改用默认或 `--ui vue` | **启动失败**：CLI 退出 1，提示安装包缺少 `adk_agent/web_dist`，需重装/重建 |
 
 - S3 后保留 `--ui` 参数（choices 只有 `vue`），让写死 `--ui vue` 的脚本继续工作；不再提供环境变量或隐藏开关切回 legacy。
-- `build_console_app(ui=...)` 是库内 API：S1 起默认值改为 `"vue"`；S3 后传 `"legacy"` 抛 `ValueError`（或等价的专用异常），传未知值同样拒绝。测试必须覆盖这两种拒绝。
+- `build_console_app(ui=...)` 是库内 API：用户可见默认以 CLI 为准，S1 起 CLI 默认 `"vue"`；库内 Python 默认值在窗口内保持 `"legacy"`，避免改变 124 处直接构造应用与既有 legacy 测试判据（SLICE-395 的兼容取舍）。S3 后传 `"legacy"` 抛 `ValueError`（或等价的专用异常），传未知值同样拒绝；测试必须覆盖这两种拒绝。
 - 不使用“`--ui legacy` 静默服务 Vue”作为兼容方案：它会让调用方以为仍在用 legacy，掩盖配置错误，也保留不了真正的 legacy 行为；移除后应当显式失败。
 - 弃用警告只在进程启动时打一次，内容包含：legacy 已弃用、默认已是 Vue、移除触发（版本或日期）、以及 `--ui vue`/去掉参数的迁移方式。不输出 token 或配置内容。
 
@@ -157,10 +175,10 @@ S3 前必须逐项确认：
 
 ### 测试
 
-- `tests/test_console_vue.py`：`test_legacy_shell_default` 在 S1 改为断言默认 Vue；S3 删除 legacy 壳相关断言，保留 Vue 壳、产物读取与静态资源用例。
+- `tests/test_console_vue.py`：`test_legacy_shell_default` 在 S1 保留（库内 Python 默认仍为 legacy），CLI 默认由 `tests/test_console_ui_deprecation.py` 锁定；S3 删除 legacy 壳相关断言，保留 Vue 壳、产物读取与静态资源用例。
 - `tests/test_console.py`、`tests/test_console_oidc_login.py`：当前对 `GET /` 只断言包含 `ADK Console`，Vue 壳同样满足则不改；若 S3 后断言依赖内联 HTML，改为断言 Vue 标记。
 - 124 处 `build_console_app` 调用中绝大多数只测 API，不受壳变化影响；S1 必须跑全量门禁，确认默认值变化没有改变 API 行为。
-- 新增退役守护用例：默认壳是 Vue；`--ui legacy` 在窗口内有警告，S3 后退出 2；产物缺失在 S3 后启动失败；`_INDEX_HTML` 已不存在（S3）。
+- 新增退役守护用例：CLI 默认壳是 Vue；`--ui legacy` 在窗口内有警告，S3 后退出 2；产物缺失在 S3 后启动失败；`_INDEX_HTML` 已不存在（S3）。
 - 浏览器端到端冒烟继续以默认参数（不带 `--ui`）启动，确保默认路径就是 Vue。
 
 ### 文档
@@ -223,7 +241,7 @@ S3 前必须逐项确认：
 
 1. **S1（standard）默认切换与弃用警告**
    - `cli.py` 的 `--ui` 默认改为 `vue`，帮助文字写明 legacy 已弃用与移除触发。
-   - `console.py` 的 `build_console_app` 默认 `ui` 改为 `"vue"`；`--ui legacy` 启动时打一次弃用警告（含触发条件）。
+   - `console.py` 的 `build_console_app` Python 默认 `ui` 窗口内保持 `"legacy"`（用户可见默认由 CLI 决定，理由见第 4 点）；`--ui legacy` 启动时打一次弃用警告（含触发条件）。
    - `docs/contracts/console.md`/`cli.md` 更新；`console-ui.html` 标注弃用。
    - 测试：默认壳是 Vue；`--ui legacy` 仍服务 legacy 且有警告；窗口内产物缺失仍回落 legacy。
    - 发布说明模板写明迁移方式。
@@ -269,7 +287,7 @@ S3 前必须逐项确认：
 
 ## 待用户确认
 
-以下各项均未确认；本 ADR 保持 **Proposed**，不据此实现或合并：
+以下 11 项已于 2026-12-13 全部确认，结论见文首「确认记录」；本节保留原问题清单作为决策轨迹：
 
 1. **是否接受退役 legacy 控制台并以 Vue 作为唯一壳。**
 2. **是否接受推荐路径**：冻结 → 默认 Vue + 弃用警告的一个发布/90 天窗口 → 移除。
