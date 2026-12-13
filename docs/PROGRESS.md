@@ -350,7 +350,7 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
   新增 L2 只读示例；`--cli-enable` 加载侧校验 id 形态与解析路径不逃逸工具目录。
   ADR-0060 已标记 Accepted；379–382 全部交付。契约
   `docs/contracts/market.md`、`docs/contracts/cli.md`；证据
-  `docs/evidence/SLICE-382-cli-install.txt`。PR #492（未合并）。
+  `docs/evidence/SLICE-382-cli-install.txt`。PR #492 已合并 `634bc59`（squash）。
 - **P1 市场运维硬化**（设计见 `docs/decisions/ADR-0061-market-operations.md`，
   **2026-12-12 用户逐条确认，Accepted**）：
   - **SLICE-387 撤销列表核心（full，安全面）— 已合并 `49f46f4`（#494，squash）**：
