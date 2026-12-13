@@ -1,0 +1,48 @@
+SLICE-400 市场兼容矩阵工具
+日期: 2026-12-13
+分支: slice-400-market-compat-matrix
+基线: ab1c5e0 (SLICE-399 squash #506)
+
+红态（实现前，scripts/market_matrix.py 不存在）
+$ python -m pytest tests/test_market_compat_matrix.py -q
+5 failed in 4.11s
+  - 每个用例的 stderr 都是
+    "can't open file '...\\scripts\\market_matrix.py': [Errno 2] No such file or directory"
+  - test_market_matrix_rejects_unreadable_inputs 实际 exit 2（脚本缺失），断言 exit 1 失败。
+
+绿态
+$ python -m pytest tests/test_market_compat_matrix.py -q
+8 passed in 30.46s
+  - 初版实现后 5 passed；验证代理指出撤销过滤零覆盖与 --platform-version 弱校验后，
+    新增 3 个用例：两个撤销行为锁（撤销过滤、摘要不符 fail-closed），一个针对旧
+    实现的非法版本回归（0.1 / 1.2.3.4 / 0.1.0.0 旧实现在 0 supported 下退出 0）。
+
+示例目录（market/sources 构建的 13 个包）
+$ python scripts/market_matrix.py --catalog ./catalog --market-keys ./market-trust.json \
+    --platform-version 0.1.0
+ok_exit=0
+matrix: 13 entries, 13 supported, 0 unsupported, 0 revoked
+cli 行:
+yes  cli.official.kubectl  cli  1.0.0  0.1.0-0.2.0  os=linux/darwin/windows; binaries=kubectl>=1.28,<2
+
+$ python scripts/market_matrix.py --catalog ./catalog --market-keys ./market-trust.json \
+    --platform-version 0.3.0 --check
+check_exit=1
+matrix: 13 entries, 0 supported, 13 unsupported, 0 revoked
+
+门禁
+$ python scripts/check.py --fast
+3260 passed, 131 skipped, 7 warnings in 397.37s
+覆盖率 81.21%（门槛 80%）
+[PASS] format / lint / types / layering / specs / test / secrets；ALL PASS
+
+$ python scripts/check.py --full
+3260 passed, 131 skipped, 6 warnings in 401.28s
+覆盖率 81.21%（门槛 80%）
+[PASS] format / lint / types / layering / specs / test / sast / deps / secrets；ALL PASS
+
+说明
+- 红态 5 个用例全部来自脚本缺失；没有基线即绿的“伪反例”。
+- 矩阵复用 verify_market_index（含同级撤销发现）与 fetch_market_package；
+  未新增 schema 字段、CLI flag、依赖或错误码。
+- --check 只按平台支持与否退出 1；依赖版本是 advisory，不参与退出码。

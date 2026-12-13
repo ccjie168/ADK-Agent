@@ -519,6 +519,30 @@ adk-agent market verify PATH [--market-keys FILE] [--market-revocations FILE]
 verified <kind> <id>@<version> package_digest=<hex> key=<key_id>
 ```
 
+## 兼容矩阵工具（SLICE-400）
+
+```
+python scripts/market_matrix.py --catalog DIR|URL --market-keys FILE \
+  [--platform-version V] [--check] [--json]
+```
+
+- 复用 `verify_market_index` 验签索引，并读取同级撤销列表；已撤销条目不计入矩阵。
+- 每一行是一个可安装条目：`id`、`kind`、`version`、`platform.min`/`max`、
+  当前平台是否支持（`platform_supports`，默认用 `adk_agent.__version__`，
+  `--platform-version` 可指定待评估版本）。
+- `cli` 条目会额外下载并验包，列出 `requires.os` 与 `requires.binaries`
+  （名称与版本范围，advisory）；其他类型没有依赖元数据，平台范围外的 `cli`
+  条目无法验包，两种情况依赖列都显示 `-`。
+- 默认退出 0，只输出矩阵；`--check` 在存在不受当前平台支持的可安装条目时退出 1。
+  `--platform-version` 必须是三段 semver，否则 `market_invalid`。其余输入错误
+  按 `market <verb> failed: <code>: <detail>` 输出并退出 1；缺必需参数属 argparse
+  用法错误，退出 2。
+- `--json` 输出
+  `{"platform_version","total","supported","unsupported","revoked","rows":[...]}`，
+  `rows[]` 每项含 `id`/`kind`/`version`/`platform`/`supported`/`requires`。
+- 不新增索引或包元数据字段，不做依赖版本交叉校验；新增依赖矩阵字段需要新 ADR
+  （ADR-0061 的兼容边界不变）。
+
 ## 守护用例
 
 - `tests/test_market_package.py::test_market_verify_rejects_an_undeclared_member`
