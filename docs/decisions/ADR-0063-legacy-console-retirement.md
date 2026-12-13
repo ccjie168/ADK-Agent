@@ -285,6 +285,23 @@ S3 前必须逐项确认：
 - 负面：默认用户会经历一次 UI 切换；固定 `--ui legacy` 的部署必须改参数；没有遥测，无法精确知道影响面；`/api/live` 自动刷新差异需要先补或明确接受。
 - 中性：`/api/*`、鉴权、能力、租户隔离、存储与 `/guide` 不变；legacy 概念在其他子系统（A2A、审计 keyring、会话 ID）中继续存在，与本 ADR 无关。
 
+## 实施记录
+
+### S2（SLICE-396，2026-12-13）
+
+- 新增共享 Vue composable `web/src/composables/useLiveRefresh.ts`，订阅
+  `GET /api/live` 的 `tick`：3 秒起步、30 秒上限退避重连，组件卸载中止连接，
+  无流式能力时静默跳过。`/api/live` 需要 Bearer 头，`EventSource` 不能携带，
+  因此与 legacy 一样用 fetch + ReadableStream 读取，不把 token 放进查询串。
+- 总览、配额、检索、语义层（`ops.read`）与模型/默认模型（`model.read`）五个
+  Vue 视图接入自动刷新，无能力时不建立连接，不新增轮询。
+- `scripts/prove_it_works.py` 的 P13 从显式 `--ui legacy` 迁到默认 Vue 路径，
+  断言 Vue 壳、构建产物与 `/api/live`、五个视图端点；legacy 壳的专项断言仍由
+  既有单元用例覆盖，直到 S3 删除。
+- 新增结构守护：composable、五个视图接线、构建产物包含 `/api/live`、P13 不再
+  固定 legacy。S3 的“S2 已完成”进入条件已满足；S3 仍受发布版本（至少
+  `0.2.0`）或 2026-12-13 起 90 天的触发约束。
+
 ## 待用户确认
 
 以下 11 项已于 2026-12-13 全部确认，结论见文首「确认记录」；本节保留原问题清单作为决策轨迹：

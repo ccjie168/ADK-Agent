@@ -121,6 +121,7 @@
 <main>
 <h2 id="start">1. 快速开始与登录</h2>
 <p>控制台是一个网页，默认只监听本机回环地址。打开地址后先登录，再看到左侧导航。本手册描述默认的 Vue 控制台；legacy 内联壳已弃用，仅在弃用窗口内通过 <code>--ui legacy</code> 提供，启动时会打印弃用警告。移除触发与迁移方式见 <code>docs/contracts/console.md</code>。</p>
+<p>Vue 控制台保留 legacy 的自动刷新：总览、配额、检索与语义层（需要 <code>ops.read</code>）以及模型页（需要 <code>model.read</code>）在打开时订阅 <code>/api/live</code>，收到心跳后重新加载对应数据；离开页面即断开，断线会自动重连。没有对应能力时不会建立连接，也不会用轮询代替。</p>
 <ul>
   <li><span class="tag">token 模式</span>：登录页输入运维发给你的 Bearer token。token 只存在当前浏览器，退出即清除。</li>
   <li><span class="tag">单点登录</span>：配置了 OIDC 时显示「使用单点登录」，跳转企业身份提供方后回到控制台。</li>

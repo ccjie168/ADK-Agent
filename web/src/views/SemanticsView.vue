@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { getJson } from "../api/client";
+import { useLiveRefresh } from "../composables/useLiveRefresh";
 import { useAuthStore } from "../stores/auth";
 import PageHeader from "../components/PageHeader.vue";
 import EmptyState from "../components/EmptyState.vue";
@@ -19,14 +20,21 @@ function schemeLabel(scheme: ConceptScheme): string {
   return `${scheme.scheme_id} (${scheme.concepts.length} 概念)`;
 }
 
-onMounted(async () => {
-  if (denied.value) return;
+async function loadSemantics() {
   try {
     schemes.value = await getJson<ConceptScheme[]>("/api/semantics");
+    error.value = "";
   } catch {
     error.value = "术语表存储不可用：配置语义层存储后刷新";
   }
+}
+
+onMounted(async () => {
+  if (denied.value) return;
+  await loadSemantics();
 });
+
+useLiveRefresh(loadSemantics, { enabled: () => auth.hasCapability("ops.read") });
 </script>
 
 <template>

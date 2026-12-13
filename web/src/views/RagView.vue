@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { getJson } from "../api/client";
+import { useLiveRefresh } from "../composables/useLiveRefresh";
 import { useAuthStore } from "../stores/auth";
 import PageHeader from "../components/PageHeader.vue";
 import EmptyState from "../components/EmptyState.vue";
@@ -20,14 +21,21 @@ function nullableLabel(value: number | null): string {
   return value === null ? "—" : String(value);
 }
 
-onMounted(async () => {
-  if (denied.value) return;
+async function loadRag() {
   try {
     rag.value = await getJson<RagSummary>("/api/rag");
+    error.value = "";
   } catch {
     error.value = "检索统计不可用：配置检索服务后刷新";
   }
+}
+
+onMounted(async () => {
+  if (denied.value) return;
+  await loadRag();
 });
+
+useLiveRefresh(loadRag, { enabled: () => auth.hasCapability("ops.read") });
 </script>
 
 <template>

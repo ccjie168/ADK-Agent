@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -1937,7 +1938,7 @@ def check_backup(proof: Proof) -> Result:
 
 
 def check_console_ui(proof: Proof) -> Result:
-    """P13: the console index serves the design-token and metric-card baseline."""
+    """P13: the default Vue shell serves the console baseline and live refresh."""
     placeholder = proof.work / "ui_agent.py"
     placeholder.write_text(
         "from google.adk.agents import LlmAgent\n"
@@ -1950,10 +1951,6 @@ def check_console_ui(proof: Proof) -> Result:
         "console-ui",
         [
             "console",
-            # P13 still asserts the legacy inline-shell design tokens; migrate it to
-            # the default Vue path in ADR-0063 S2 (SSE alignment), not in S1.
-            "--ui",
-            "legacy",
             "--agents",
             str(placeholder),
             "--allow-unauthenticated",
@@ -1970,18 +1967,23 @@ def check_console_ui(proof: Proof) -> Result:
     page = httpx.get(f"http://127.0.0.1:{console.port}/", timeout=10)
     require(page.status_code == 200, page.text)
     html = page.text
+    require("ADK Console · Vue" in html, "missing Vue shell marker")
+    require('<div id="app"></div>' in html, "missing Vue mount point")
+    match = re.search(r'src="(/assets/[^"]+\.js)"', html)
+    require(match is not None, "missing built JS bundle in the Vue shell")
+    bundle_url = f"http://127.0.0.1:{console.port}{match.group(1) if match else ''}"
+    bundle = httpx.get(bundle_url, timeout=10)
+    require(bundle.status_code == 200, f"{bundle_url} -> {bundle.status_code}")
     for marker in (
-        "--radius-lg:",
-        "--shadow-card:",
-        "--space-1:",
-        ".metric-grid",
-        ".stat-card",
-        ".stat-label",
-        ".stat-value",
-        ".stat-delta",
+        "/api/live",
+        "/api/overview",
+        "/api/quota",
+        "/api/rag",
+        "/api/semantics",
+        "/api/model-config",
+        "/api/audit",
     ):
-        require(marker in html, f"missing marker {marker}")
-    require('id="overview"' in html, "missing overview panel")
+        require(marker in bundle.text, f"missing Vue bundle marker {marker}")
     overview = httpx.get(f"http://127.0.0.1:{console.port}/api/overview", timeout=10)
     require(overview.status_code == 200, overview.text)
     cards = overview.json().get("cards", [])
@@ -1990,13 +1992,6 @@ def check_console_ui(proof: Proof) -> Result:
         [card["key"] for card in cards] == ["approvals", "agents", "tools", "grants"],
         f"unexpected overview cards: {cards}",
     )
-    require('id="audit-panel"' in html, "missing audit panel")
-    require('id="quota"' in html, "missing quota panel")
-    require('id="rag"' in html, "missing rag panel")
-    require('id="model"' in html, "missing model panel")
-    require('id="semantics"' in html, "missing semantics panel")
-    require('id="import"' in html, "missing import panel")
-    require('id="ask-ai"' in html, "missing ask-ai panel")
     with httpx.stream("GET", f"http://127.0.0.1:{console.port}/api/live", timeout=10) as live:
         require(live.status_code == 200, f"live status {live.status_code}")
         first = next(live.iter_text())
@@ -2008,14 +2003,15 @@ def check_console_ui(proof: Proof) -> Result:
     require(model.status_code == 200, model.text)
     require("recent_calls" in model.json(), model.text)
     return Result(
-        "P13 console UI baseline, overview and panels",
+        "P13 console Vue shell, live refresh, overview and panels",
         True,
-        "index HTML carries the design tokens, metric-card system, overview and capability panels",
+        "the default Vue shell serves its bundle with the live-refresh and panel endpoints; "
+        "overview and summaries respond",
         [
-            "design tokens --radius-lg/--shadow-card/--space-1 present",
-            "metric-card classes .metric-grid/.stat-card/.stat-label/.stat-value/.stat-delta present",
-            "overview panel + /api/overview with 4 cards present",
-            "audit-panel, quota, rag and model panels present",
+            'Vue shell markers "ADK Console · Vue" and <div id="app"> present',
+            "built JS bundle served with /api/live and overview/quota/rag/semantics/model-config/audit",
+            "overview + /api/overview with 4 cards present",
+            "/api/live SSE tick, /api/rag and /api/model summaries present",
         ],
     )
 

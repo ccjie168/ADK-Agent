@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { getJson } from "../api/client";
+import { useLiveRefresh } from "../composables/useLiveRefresh";
 import { useAuthStore } from "../stores/auth";
 import PageHeader from "../components/PageHeader.vue";
 import EmptyState from "../components/EmptyState.vue";
@@ -22,14 +23,21 @@ function limitLabel(value: number | null): string {
   return value === null ? "无限" : String(value);
 }
 
-onMounted(async () => {
-  if (denied.value) return;
+async function loadQuota() {
   try {
     quota.value = await getJson<QuotaUsage>("/api/quota");
+    error.value = "";
   } catch {
     error.value = "配额数据不可用：配置 --quota-config 后刷新";
   }
+}
+
+onMounted(async () => {
+  if (denied.value) return;
+  await loadQuota();
 });
+
+useLiveRefresh(loadQuota, { enabled: () => auth.hasCapability("ops.read") });
 </script>
 
 <template>
