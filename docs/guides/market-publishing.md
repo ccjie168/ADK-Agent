@@ -82,7 +82,7 @@ market-src/
 
 | `kind` | 资产 | 一致性规则 |
 | --- | --- | --- |
-| `connector` | 至少一个 `openapi` | OpenAPI 3.x，`servers` 非空且为 https 或回环 http；路径项只允许 `get`/`head`/`summary`/`description`/`servers`/`parameters` 与 `x-*` 扩展；拒绝 `$ref` 路径项与顶层 `webhooks` |
+| `connector` | 至少一个 `openapi` | OpenAPI 3.x，`servers` 非空且为 https 或回环 http；路径项只允许 `get`/`head`/`summary`/`description`/`servers`/`parameters` 与 `x-*` 扩展；拒绝 `$ref` 路径项与非空顶层 `webhooks`；安装导入时至少一个操作带 `operationId` |
 | `template` | 场景模板 JSON | 可解析为 `ScenarioTemplate`；`openapi_spec` 必须是包内资产；`auth_ref` 只允许 `secret://` |
 | `policy` | `AccessPolicy` JSON | 可解析；不允许 `role="admin"` 且 `allow` 含 `*` 的绑定 |
 | `eval` | 评估集 JSON | 可解析为 `EvalSuiteSpec`；只做静态校验，不在验证或安装时运行 |
@@ -95,11 +95,18 @@ market-src/
 - **目录键**：签 `index.json` 与 `revocations.json`，由目录运营方持有。
 - **发布键**：签每个包的 `package_digest`，由发布者持有。
 
-`key_id` 是公开名字，不是秘密。在仓库之外的临时目录运行下面的块：PEM 会写进
-当前目录，而本仓库不忽略 `*.pem`。
+`key_id` 是公开名字，不是秘密。先设好仓库位置与解释器，再在一个**仓库之外的
+工作目录**运行后面的块：PEM 会写进当前目录，而本仓库不忽略 `*.pem`。解释器可用
+仓库自带 `.venv`（需先 `pip install -e ".[publish]"`），也可用装好本包的任意
+Python。
 
 ```bash
-.venv/Scripts/python.exe - <<'PY'
+ADK_REPO=/path/to/ADK-Agent
+PY="$ADK_REPO/.venv/Scripts/python.exe"   # Linux/macOS: "$ADK_REPO/.venv/bin/python"
+```
+
+```bash
+"$PY" - <<'KEYGEN'
 import json
 
 from cryptography.hazmat.primitives import serialization
@@ -127,7 +134,7 @@ trust = {
 }
 with open("market-trust.json", "w", encoding="utf-8") as handle:
     json.dump(trust, handle, indent=2)
-PY
+KEYGEN
 ```
 
 - 私钥只放在发布流水线的秘密存储里，**不要**提交仓库，也不要写进包。
@@ -138,7 +145,7 @@ PY
 ## 3. 构建与签名
 
 ```bash
-.venv/Scripts/python.exe scripts/build_market.py \
+"$PY" "$ADK_REPO/scripts/build_market.py" \
   --source ./market-src --out ./catalog \
   --catalog-id acme --catalog-key ./catalog.pem --catalog-key-id acme-catalog-1 \
   --publisher-key ./publisher.pem --key-id acme-market-1
@@ -150,8 +157,9 @@ PY
 - 计算 `package_digest`，用发布键签名；
 - 对每个包执行与 `market verify` 相同的校验（摘要、签名、平台、一致性）后才落盘，
   失败退出 1；
-- 先写随机临时目录，全部成功后原子替换 `--out`；`--out` 必须与 `--source`
-  分离，已存在时必须给 `--force`；
+- 先写随机临时目录，全部成功后替换 `--out`（旧输出先改名为随机备份，替换失败
+  则恢复；两步之间进程崩溃可能只剩备份）；`--out` 必须与 `--source` 分离，
+  已存在时必须给 `--force`；
 - 输出 `<out>/index.json` 与 `<out>/packages/<id>-<version>.zip`。
 
 注意：一次构建对源树里的**所有包使用同一把发布键**（`--publisher-key`/`--key-id`）。
@@ -162,7 +170,7 @@ PY
 构建完成后先在本地跑一遍目录 CI，再提交：
 
 ```bash
-.venv/Scripts/python.exe scripts/check_market.py \
+"$PY" "$ADK_REPO/scripts/check_market.py" \
   --catalog ./catalog --market-keys ./market-trust.json
 # verified 1 entries
 ```
@@ -170,7 +178,7 @@ PY
 也可以单独验证一个包：
 
 ```bash
-.venv/Scripts/python.exe -m adk_agent market verify \
+"$PY" -m adk_agent market verify \
   ./catalog/packages/connector.acme.inventory-1.0.0.zip \
   --market-keys ./market-trust.json
 # verified connector connector.acme.inventory@1.0.0 package_digest=<64 hex> key=acme-market-1
@@ -179,11 +187,11 @@ PY
 消费者视角：
 
 ```bash
-.venv/Scripts/python.exe -m adk_agent market list \
+"$PY" -m adk_agent market list \
   --catalog ./catalog --market-keys ./market-trust.json
-.venv/Scripts/python.exe -m adk_agent market show connector.acme.inventory \
+"$PY" -m adk_agent market show connector.acme.inventory \
   --catalog ./catalog --market-keys ./market-trust.json
-.venv/Scripts/python.exe -m adk_agent market install connector.acme.inventory \
+"$PY" -m adk_agent market install connector.acme.inventory \
   --catalog ./catalog --market-keys ./market-trust.json \
   --target connectors --target-dir ./connectors
 ```
@@ -191,9 +199,11 @@ PY
 - 验证与安装都不执行包内容，所以 CI 可以安全运行。
 - `market verify` 强制平台检查；`install` 在落盘前以 `market_invalid` 拒绝平台
   范围外的包。
+- 连接器安装还要求 OpenAPI 至少有一个带 `operationId` 的 `get`/`head` 操作，
+  否则 `market_invalid`（`openapi: no_operations`）；静态认证不检查这一点。
 - 连接器安装后默认 disabled，启用仍需
-  `connectors enable --id <id> --auth-ref secret://...`；文件存储模式再加
-  `--connectors-dir <DIR>`。
+  `connectors enable --connectors-dir <DIR> --id <id> --auth-ref secret://...`；
+  控制面模式改用 `--registry-url`。
 - 安装写 `<target-dir>/.market/installed.json` 防降级；没有
   `--allow-downgrade` 时拒绝更低 semver。
 
@@ -271,9 +281,9 @@ jobs:
 
 - `market-trust.json` 里只有公钥，随仓库提交；私钥只从 secrets 注入，用
   `trap ... EXIT` 保证构建失败时也删除，不让私钥留在 runner 工作区。
-- `ADK_MARKET_KEYS` 只适用于 `adk-agent market list/show/install` 等子命令；
-  `scripts/check_market.py` 的 `--market-keys` 是必填文件参数，没有环境变量
-  回退。
+- `ADK_MARKET_KEYS` 适用于 `adk-agent market list/show/install` 等子命令，控制台
+  也读取它；`scripts/check_market.py` 的 `--market-keys` 是必填文件参数，没有
+  环境变量回退。
 - 不要为了“跑通验证”在 CI 里放宽一致性规则或跳过签名；失败时脚本输出
   `market check failed: <code>: <detail>` 并退出 1。
 - 下载别人的目录做校验时，URL 只接受 `https://` 或回环 http，不跟随重定向，
@@ -343,7 +353,7 @@ jobs:
 | `market_limit` | 包成员数超过 256、单文件/整包大小或压缩比超限；撤销文件超过 1 MiB 或 4096 项（索引条目超过 1000 按 `market_invalid` 拒绝） |
 | `market_unavailable` | 路径不可读、zip 损坏、显式撤销文件不存在、签名键不可用 |
 | `market_revoked` | 目标 `(id, version)` 命中已验签的撤销列表 |
-| `market_lock_timeout` / `market_lock_unavailable` | 安装目录锁在 30 秒预算内不可得，或平台/权限不支持锁；不会写任何内容 |
+| `market_lock_timeout` / `market_lock_unavailable` | 安装目录锁在 30 秒预算内不可得，或平台/权限不支持锁；不写安装资产或状态（`.market/` 目录与锁文件可能已创建） |
 
 ## 10. 发布前检查清单
 
