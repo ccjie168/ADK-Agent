@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 import EmptyState from "../components/EmptyState.vue";
 import PageHeader from "../components/PageHeader.vue";
 import { getJson } from "../api/client";
+import { useLiveRefresh } from "../composables/useLiveRefresh";
 import { findNavItem, visibleNavItems, type NavItem } from "../nav";
 import { useAuthStore } from "../stores/auth";
 
@@ -196,13 +197,7 @@ function timeOf(event: AuditEvent): string {
   return Number.isNaN(parsed.getTime()) ? "—" : parsed.toLocaleString("zh-CN");
 }
 
-onMounted(async () => {
-  if (businessMode.value) {
-    await loadBusiness();
-    return;
-  }
-  if (denied.value) return;
-  loading.value = true;
+async function loadOverviewCards() {
   try {
     const data = await getJson<{ cards: Card[] }>("/api/overview");
     cards.value = data.cards ?? [];
@@ -210,9 +205,18 @@ onMounted(async () => {
   } catch {
     cards.value = [];
     overviewError.value = "概览数据不可用";
-  } finally {
-    loading.value = false;
   }
+}
+
+onMounted(async () => {
+  if (businessMode.value) {
+    await loadBusiness();
+    return;
+  }
+  if (denied.value) return;
+  loading.value = true;
+  await loadOverviewCards();
+  loading.value = false;
   if (!canAudit.value) return;
   activityLoading.value = true;
   try {
@@ -225,6 +229,8 @@ onMounted(async () => {
     activityLoading.value = false;
   }
 });
+
+useLiveRefresh(loadOverviewCards, { enabled: () => auth.hasCapability("ops.read") });
 </script>
 
 <template>

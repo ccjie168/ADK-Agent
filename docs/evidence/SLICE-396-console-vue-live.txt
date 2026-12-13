@@ -1,0 +1,70 @@
+SLICE-396 legacy 控制台退役 S2：Vue 对齐 /api/live 自动刷新与 P13 迁默认壳
+日期: 2026-12-13
+基线: dd3a1ee feat: 控制台默认切 Vue 并弃用 legacy（SLICE-395） (#502)
+档位: full
+
+1. 红态（实现前，dd3a1ee）
+------------------------------------------------------------
+$ python -m pytest tests/test_console_vue_live_refresh.py tests/test_prove_p13_vue.py -q
+FAILED tests/test_console_vue_live_refresh.py::test_live_refresh_streams_from_live_endpoint
+FAILED tests/test_console_vue_live_refresh.py::test_live_refresh_reconnects_with_backoff
+FAILED tests/test_console_vue_live_refresh.py::test_live_refresh_closes_on_unmount
+FAILED tests/test_console_vue_live_refresh.py::test_live_refresh_degrades_when_streaming_is_unavailable
+FAILED tests/test_console_vue_live_refresh.py::test_live_refresh_wired_into_the_five_views
+FAILED tests/test_console_vue_live_refresh.py::test_built_bundle_includes_live_refresh
+FAILED tests/test_prove_p13_vue.py::test_prove_p13_uses_the_default_vue_shell
+7 failed in 0.16s
+
+原因: composable 尚不存在；五个视图未引用 useLiveRefresh；web/dist 的 bundle 不含
+/api/live；P13 仍显式传 "--ui", "legacy"。
+
+2. 实现
+------------------------------------------------------------
+- 新增 web/src/composables/useLiveRefresh.ts:
+  fetch + ReadableStream 读取 GET /api/live，解析 event: tick；3 秒起步、30 秒上限
+  的退避重连；onUnmounted 时 abort 并 clearTimeout；缺少 fetch/AbortController 时
+  直接返回。EventSource 不能携带 Bearer 头，因此不把 token 放进查询串。
+- 总览、配额、检索、语义层按 ops.read，模型/默认模型按 model.read 接入；无能力时
+  enabled() 为假，不建立连接。没有 setInterval 轮询。
+- scripts/prove_it_works.py 的 P13 去掉 "--ui legacy"，改为默认 Vue 路径，断言
+  "ADK Console · Vue"、<div id="app">、/assets/ 构建产物，以及 bundle 中的
+  /api/live、/api/overview、/api/quota、/api/rag、/api/semantics、/api/model-config、
+  /api/audit；继续断言 /api/overview 四张卡、/api/live tick、/api/rag 与 /api/model。
+- 重建 web/dist: index-GoGzHTMG.js、index-B2ek_euY.css，index.html 更新引用。
+
+3. 新增守护用例（实现后）
+------------------------------------------------------------
+$ python -m pytest tests/test_console_vue_live_refresh.py tests/test_prove_p13_vue.py -q
+7 passed in 0.09s
+
+相关既有用例（legacy SSE 与 Vue 壳不变）:
+$ python -m pytest tests/test_console_vue.py tests/test_console_vue_model_config.py \
+    tests/test_console_vue_overview.py tests/test_console_ui_deprecation.py \
+    tests/test_console.py::test_index_has_live_refresh \
+    tests/test_console.py::test_live_endpoint_streams_tick -q
+17 passed in 3.29s
+
+4. 门禁
+------------------------------------------------------------
+$ python scripts/check.py --fast
+format/lint/types/layering/specs/test/secrets 全 PASS
+3245 passed, 130 skipped; coverage 81.16% (>= 80%)
+ALL PASS
+
+$ python scripts/check.py --full
+format/lint/types/layering/specs/test/sast/deps/secrets 全 PASS
+3245 passed, 130 skipped; coverage 81.16% (>= 80%)
+No known vulnerabilities found, 40 ignored
+ALL PASS
+
+5. 端到端 P13（默认 Vue 路径）
+------------------------------------------------------------
+$ NO_PROXY=127.0.0.1,localhost python scripts/prove_it_works.py --only P13 --keep
+[PASS] P13 console Vue shell, live refresh, overview and panels  the default Vue shell
+       serves its bundle with the live-refresh and panel endpoints; overview and summaries
+       respond (2.5s)
+       - Vue shell markers "ADK Console · Vue" and <div id="app"> present
+       - built JS bundle served with /api/live and overview/quota/rag/semantics/model-config/audit
+       - overview + /api/overview with 4 cards present
+       - /api/live SSE tick, /api/rag and /api/model summaries present
+report: C:\Users\Jie\AppData\Local\Temp\adk-prove-9t2c4g76\report.json

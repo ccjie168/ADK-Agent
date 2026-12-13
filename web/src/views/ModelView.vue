@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { apiFetch, getJson } from "../api/client";
+import { useLiveRefresh } from "../composables/useLiveRefresh";
 import { useAuthStore } from "../stores/auth";
 import PageHeader from "../components/PageHeader.vue";
 
@@ -69,14 +70,37 @@ async function failure(response: Response): Promise<string> {
   }
 }
 
-async function loadDefaultModel() {
+async function readDefaultModel(): Promise<string | null> {
   try {
     const body = await getJson<{ model: string }>("/api/model-config");
-    defaultModel.value = body.model;
-    draftModel.value = body.model;
+    return body.model;
   } catch {
     message.value = "model config unavailable";
+    return null;
   }
+}
+
+async function loadDefaultModel() {
+  const model = await readDefaultModel();
+  if (model !== null) {
+    defaultModel.value = model;
+    draftModel.value = model;
+  }
+}
+
+async function loadModelSummary() {
+  try {
+    summary.value = await getJson<ModelSummary>("/api/model");
+    error.value = "";
+  } catch {
+    error.value = "model unavailable";
+  }
+}
+
+async function refreshLiveModel() {
+  await loadModelSummary();
+  const model = await readDefaultModel();
+  if (model !== null) defaultModel.value = model;
 }
 
 async function saveDefaultModel() {
@@ -178,14 +202,12 @@ async function revokeKey(provider_id: string) {
 
 onMounted(async () => {
   if (denied.value) return;
-  try {
-    summary.value = await getJson<ModelSummary>("/api/model");
-  } catch {
-    error.value = "model unavailable";
-  }
+  await refreshLiveModel();
   await loadDefaultModel();
   await loadProviders();
 });
+
+useLiveRefresh(refreshLiveModel, { enabled: () => auth.hasCapability("model.read") });
 </script>
 
 <template>

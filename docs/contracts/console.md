@@ -15,6 +15,12 @@ OIDC 模式下，会话按 principal 的 `subject` 隔离。非 `admin` 身份�
 - 移除触发：包含本弃用的已发布版本（至少 `0.2.0`）发布，或 ADR-0063 确认日 2026-12-13 起满 90 天，二者先到。S3 后 `--ui legacy` 启动失败（argparse 退出 2）。
 - 弃用窗口内，`ui == "vue"` 且 `web/dist/assets` 不存在时记录警告并回落 legacy；警告写明正在回落到已弃用的 legacy 壳、期望路径与移除触发。S3 后同一情况改为启动失败（退出 1），不再回落。
 - 库 API `build_console_app(ui=...)` 的 Python 默认值仍是 `legacy`，仅为窗口内的测试与库调用兼容保留；用户可见默认以 `console --ui` 为准。S3 后传 `legacy` 将被拒绝（`ValueError` 或等价专用异常）。
+- `vue` 壳保留 legacy 的 `GET /api/live` 自动刷新：总览（`ops.read`）、配额、检索、
+  语义层（均 `ops.read`）与模型/默认模型（`model.read`）在对应视图挂载且主体具备能力时
+  订阅同一个 SSE 流，收到 `tick` 后重新加载；视图卸载即断开，流断开按 3 秒起步、30 秒
+  上限退避重连。无能力时不建立连接，也不新增轮询定时器。`/api/live` 需要 Bearer 头，
+  浏览器 `EventSource` 无法携带该头，因此 Vue 与 legacy 一样用 fetch + ReadableStream
+  读取，不把 token 放进查询串。
 - `vue` 壳在 960px 以下把侧栏收成抽屉；在 640px 以下显示底部四项导航（总览、我的
   任务、审批、更多；前三项按能力显示，「更多」打开侧栏抽屉），表格改为卡片（隐藏
   表头、按行成块、不横向滚动），触控目标不小于 44px。600px 以下继续使用纵向页头、
@@ -479,6 +485,14 @@ Prometheus 文本格式 0.0.4。和其他 `/api/*` 一样需要 bearer token。
 ## `GET /api/live` -> `text/event-stream`
 
 SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 时间戳>}`），客户端断开即停止。tick 只含时间戳，不含业务数据；业务数据仍由各 `/api/*` 按能力查询。
+
+- 需要与其他 `/api/*` 相同的 Bearer 鉴权，缺少或错误 token 返回 401；不提供查询串 token。
+- `vue` 与 `legacy` 两种壳都在具备对应能力时订阅：总览、配额、检索、语义层按
+  `ops.read`，模型与默认模型按 `model.read`。收到 `tick` 后只重新调用这些面板已有的
+  `/api/*` 读取，不做增量协议。
+- 客户端在流结束后重连；Vue 的共享 composable 用 3 秒起步、30 秒上限的退避，
+  组件卸载时中止连接并清理定时器。`EventSource` 不能携带 `Authorization` 头，
+  因此两种壳都用 fetch + ReadableStream 读取本端点。
 
 ## `GET /api/policy` -> `AccessPolicy`
 
@@ -1241,6 +1255,10 @@ MCP 登记也用这个端点，请求体是 `ConnectorSpec` 加一个可选信�
 - `tests/test_console_vue_command_palette.py::test_ask_ai_view_prefills_from_query`
 - `tests/test_console_vue_command_palette.py::test_ai_entry_points_use_the_shared_nav_source`
 - `tests/test_console_vue_command_palette.py::test_console_ai_entries_are_built`
+- `tests/test_console_vue_live_refresh.py::test_live_refresh_streams_from_live_endpoint`
+- `tests/test_console_vue_live_refresh.py::test_live_refresh_wired_into_the_five_views`
+- `tests/test_console_vue_live_refresh.py::test_built_bundle_includes_live_refresh`
+- `tests/test_prove_p13_vue.py::test_prove_p13_uses_the_default_vue_shell`
 - `tests/test_console_market.py::test_console_market_catalog_hides_revoked_entries`
 - `tests/test_console_market.py::test_console_market_install_rejects_a_revoked_version`
 - `tests/test_console_market.py::test_console_market_revocation_tamper_fails_closed`
