@@ -19,8 +19,8 @@
 ## 示例来源
 
 - `market/sources/`：13 个可直接构建的第一方包，覆盖五类资产。
-- `examples/connectors/`：9 份 OpenAPI/MCP 连接器示例，供控制台导入或
-  `connectors register` 使用；不是市场包。
+- `examples/connectors/`：8 份连接器示例（6 份 OpenAPI + 2 份 MCP），供控制台
+  导入或 `connectors register` 使用；不是市场包。
 
 | 类型 | 示例包 |
 | --- | --- |
@@ -103,9 +103,9 @@ KEYGEN
 
 | 类型 | 包 id | `--target` | 安装后检查 | 真正运行还缺什么 |
 | --- | --- | --- | --- | --- |
-| 连接器 | `connector.official.sap-material` | `connectors` | `connectors list --tenant local` | 可访问的 `base_url` 与凭据；示例用 `https://example.invalid` |
-| 场景模板 | `template.official.contract_review` | `templates` | `scenario list --templates-dir` | 实例化所需的发布键、连接器与术语目录 |
-| 策略 | `policy.official.readonly` | `policies` | 文件可解析；控制台/发布命令加载 | 有角色绑定才有实际约束 |
+| 连接器 | `connector.official.sap-material` | `connectors` | `connectors list --tenant local --connectors-dir <dir>` | 可访问的 `base_url` 与凭据；示例用 `https://example.invalid` |
+| 场景模板 | `template.official.contract_review` | `templates` | `scenario list --templates-dir <dir>` | 实例化所需的发布键、连接器与术语目录 |
+| 策略 | `policy.official.readonly` | `policies` | 文件可解析；控制台/发布命令加载 | 空 `bindings` 加载后默认拒绝（deny-by-default），需补绑定 |
 | 评估集 | `eval.official.materials` | `evals` | 文件可解析；`eval` 读取 | 同名 agent 的 `agents` 字典与模型通道 |
 | CLI | `cli.official.kubectl` | `cli` | `<id>.json` 含 `spec` | 本机 `kubectl`、`--cli-path` 与网关启用 |
 
@@ -133,7 +133,7 @@ KEYGEN
 示例的 `servers` 是 `https://example.invalid`，只用于演示导入与启用状态；把它换成
 真实地址并注入凭据后才会真正调用。没有凭据存储时，启用只登记引用，不校验值。
 
-`examples/connectors/` 里的 9 份 OpenAPI/MCP 示例是更完整的连接器样本，可用控制台
+`examples/connectors/` 里的 8 份 OpenAPI/MCP 示例是更完整的连接器样本，可用控制台
 「连接器」页预览与导入，或用 `connectors register` 登记 MCP。
 
 ## 2. 场景模板
@@ -151,7 +151,7 @@ KEYGEN
 落到 `<target-dir>/<包 id>-<version>.json`，`scenario list` 扫描该目录。
 
 真正实例化用 `scenario instantiate`，需要发布键、构建键、注册表、连接器与术语
-目录；它不在本次示例范围内。模板字段见 `docs/contracts/scenario.md`。
+目录；它不在本次示例范围内。模板字段见 `docs/contracts/scenarios.md`。
 
 ## 3. 策略包
 
@@ -164,7 +164,9 @@ KEYGEN
 
 安装后是普通 `AccessPolicy` JSON，落在
 `<target-dir>/policy.official.readonly-1.0.0.json`。`policy.official.readonly` 的
-`bindings` 是空数组，加载它不会改变任何角色的权限；它演示的是分发与加载链路。
+`bindings` 是空数组，而策略引擎是 **deny-by-default**：一旦加载，没有绑定放行的
+动作（包括 `agent.run`）都会被拒绝。示例只演示分发与加载链路，**不要**直接拿它
+启动控制台，否则会进入 deny-all；先补上需要的角色绑定再加载。
 
 消费方按文件路径使用：控制台用 `console --policy <文件>`，发布用
 `releases publish --policy <文件>`（其余参数照各自的 `--help` 补齐）。控制台只在
@@ -235,7 +237,8 @@ cp -r "$ADK_REPO/market/sources/sap-material" ./connector-src/
 ```
 
 `import-bundle` 对每个包独立加锁、非原子；输出 `imported <n>/<total>` 汇总。离线包
-里带 `revocations.json` 时同样逐包检查撤销。
+里带 `revocations.json` 时会在安装循环前逐条检查，任一包命中 `market_revoked` 即
+整体失败，不会跳过该包继续安装其余包。
 
 ## 清理
 
