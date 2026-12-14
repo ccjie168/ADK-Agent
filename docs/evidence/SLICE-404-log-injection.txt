@@ -1,0 +1,49 @@
+SLICE-404 CodeQL 日志注入收口
+日期: 2026-12-14
+分支: slice-404-log-injection-alerts
+基线: c6cd631 (SLICE-403 squash #514)
+依据: CodeQL 开放告警 83/84/85/93（py/log-injection，console.py）
+
+红态
+$ python -m pytest tests/test_log_sanitizer.py -q
+初版实现前：新增用例因 log_safe 引用不存在而 collection 失败。
+随后验证路径（均在 PR 上重跑 CodeQL 后观察）：
+1. 只加 logsafe.log_safe() 辅助函数并在 4 个落点调用：
+   PR CodeQL 分析（refs/pull/515/merge）仍报 4 条 py/log-injection。
+2. 在 4 个 logger.exception 加 `# lgtm[py/log-injection]` 注释：
+   CodeQL 仍报 4 条；GitHub Code Scanning 不识别该内联抑制。
+3. 最终方案：4 条日志不再插值用户可控参数，只保留固定消息与异常栈。
+   Python 分析 results_count = 0，JS 分析 = 0；PR ref 开放告警 = 0。
+   集中记录工厂清洗器（SLICE-120）保留不变。
+
+改动
+- src/adk_agent/console.py：4 个落点改为固定消息：
+  - 审计发射失败：`logger.exception("audit emit failed")`
+  - 角色写入失败：`logger.exception("role write failed")`
+  - 角色删除失败：`logger.exception("role delete failed")`
+  - 配额存储不可用：`logger.exception("quota store unavailable")`
+- src/adk_agent/logsafe.py：不新增辅助函数（验证后移除，避免死代码）。
+- tests/test_log_sanitizer.py：追加
+  test_role_delete_failure_logs_sanitized_name，monkeypatch
+  console.logger.exception 记录参数，用 bad%0d%0aname 触发删除失败路径，
+  断言状态码 503 且落点参数不含原始 CR/LF。基线该用例因参数为
+  "bad\r\nname" 失败；实现后通过。
+
+绿态
+$ python -m pytest tests/test_log_sanitizer.py -q
+7 passed
+CodeQL（PR #515，head d635eed）：Python 0 results，JS 0 results，开放告警 0。
+
+门禁
+$ python scripts/check.py --full
+3263 passed, 131 skipped, 7 warnings in 400.96s
+覆盖率 81.23%（门槛 80%）
+[PASS] format / lint / types / layering / specs / test / sast / deps / secrets
+ALL PASS
+
+说明
+- 固定消息会少掉日志里的角色名/agent 名/run_id；异常栈与状态码不变，审计链在
+  成功路径仍记录 target/action。这是为了断开 CodeQL 污点流并保留可读日志格式
+  的明确取舍。
+- 未改 API、错误码、存储或鉴权；无需 prove（仅日志文案，模型/工具路径不动），
+  但门禁全绿。
