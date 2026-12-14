@@ -116,7 +116,7 @@ from .core import (
 )
 from .core.market import MarketError
 from .identity import OidcLogin, OidcLoginError
-from .logsafe import install_log_sanitizer, log_safe
+from .logsafe import install_log_sanitizer
 from .mcp.http import resolve_port
 from .metrics import MetricsRegistry
 from .models import (
@@ -3465,11 +3465,7 @@ def build_console_app(
                 )
             )
         except Exception:  # noqa: BLE001 - a failed audit must not undo the write
-            logger.exception(
-                "audit emit failed: action=%s target=%s",  # lgtm[py/log-injection] - log_safe escapes CR/LF
-                log_safe(action),
-                log_safe(target),
-            )
+            logger.exception("audit emit failed")
 
     @app.get("/api/roles")
     async def list_roles(request: Request) -> Any:
@@ -3519,9 +3515,7 @@ def build_console_app(
         except RoleConflict:
             return JSONResponse({"error": "role_conflict"}, status_code=409)
         except RoleStoreError:
-            logger.exception(  # lgtm[py/log-injection] - log_safe escapes CR/LF
-                "role write failed: name=%s", log_safe(name)
-            )
+            logger.exception("role write failed")
             return JSONResponse({"error": "role_store_unavailable"}, status_code=503)
         await _emit_role_event("role.define", target=stored.name, caller=caller, request=request)
         return _role_payload(stored)
@@ -3562,9 +3556,7 @@ def build_console_app(
         try:
             removed = await role_store.delete(name)
         except RoleStoreError:
-            logger.exception(  # lgtm[py/log-injection] - log_safe escapes CR/LF
-                "role delete failed: name=%s", log_safe(name)
-            )
+            logger.exception("role delete failed")
             return JSONResponse({"error": "role_store_unavailable"}, status_code=503)
         if not removed:
             return JSONResponse({"error": "role_not_found"}, status_code=404)
@@ -7095,11 +7087,7 @@ def build_console_app(
                 except QuotaExceeded:
                     await buffer.put_terminal("error", {"error": "quota_exceeded"})
                 except QuotaStoreUnavailable:
-                    logger.exception(
-                        "quota store unavailable: agent=%s run=%s",  # lgtm[py/log-injection] - log_safe escapes CR/LF
-                        log_safe(name),
-                        log_safe(invocation.run_id),
-                    )
+                    logger.exception("quota store unavailable")
                     await buffer.put_terminal("error", {"error": "quota_unavailable"})
                 except RunBlocked:
                     await buffer.put_terminal("error", {"error": "kill_switch_active"})

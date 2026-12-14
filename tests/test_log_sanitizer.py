@@ -11,7 +11,7 @@ from google.adk.agents import LlmAgent
 import adk_agent.console as console_module
 from adk_agent.console import build_console_app
 from adk_agent.core import CAPABILITIES_ALL, RoleStoreError
-from adk_agent.logsafe import install_log_sanitizer, log_safe
+from adk_agent.logsafe import install_log_sanitizer
 
 
 def _messages(caplog, name: str) -> list[str]:
@@ -67,10 +67,6 @@ def test_install_is_idempotent(caplog):
     with caplog.at_level(logging.INFO, logger="slice120.idempotent"):
         logger.info("a\nb")
     assert _messages(caplog, "slice120.idempotent") == ["a\\nb"]
-
-
-def test_log_safe_escapes_crlf():
-    assert log_safe("a\r\nb") == "a\\r\\nb"
 
 
 class _BrokenDeleteRoleStore:
