@@ -1,8 +1,8 @@
 # 项目进度登记
 
 更新日期: 2026-12-14
-分支: slice-404-log-injection-alerts（master `c6cd631`；SLICE-403 依赖收口已合并，本切片为 CodeQL 日志注入收口，已交付未合并）
-代码基线: `c6cd631` fix: 升级 litellm/filelock 并移除 CVE 忽略（SLICE-403） (#514)
+分支: slice-405-release-0.2.0（master `6723e31`；SLICE-404 日志注入收口已合并，本切片为 0.2.0 版本与发布说明，已交付未合并）
+代码基线: `6723e31` fix: 日志落点移除用户可控插值以关闭 CodeQL 告警（SLICE-404） (#515)
 状态: 进行中（生态市场 v1）；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现；ADR-0058（运行时服务的 release 钉）已确认 Accepted（2026-12-04），由 SLICE-369 起的切片实现；ADR-0059（生态市场 v1）已确认 Accepted（2026-12-07），由 SLICE-374 起的切片实现。
 
 ## 本次暂停交接
@@ -505,12 +505,21 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      `.trivyignore.yaml` 中全部 40 条 filelock 接受风险；保留 setuptools
      基础镜像条目；`requires-python` 升到 `>=3.11`。证据
      `docs/evidence/SLICE-403-filelock-cve.txt`。
-  4. CodeQL 日志注入收口。**SLICE-404（full，低）— 已交付，未合并**：
+  4. CodeQL 日志注入收口。**SLICE-404（full，低）— 已合并 `6723e31`（#515，squash）**：
+     两轮独立验证后 PASS（第一轮指出文档仍写已放弃的辅助函数方案，已对齐并补
+     prove）。
      `console.py` 的 4 个日志落点改为固定消息、不再插值用户可控参数（审计发射
      失败、角色写/删失败、配额存储不可用），从数据流上关闭 4 条
      `py/log-injection`；集中记录工厂清洗器保留；证据
      `docs/evidence/SLICE-404-log-injection.txt` 与
      `docs/evidence/SLICE-404-log-injection-prove.txt`。
+  5. **0.2.0 版本与发布（用户 2026-12-14 授权 tag 与发布）**。
+     **SLICE-405（full，发布）— 已交付，未合并**：`pyproject.toml` 与
+     `__version__` 升到 0.2.0；`docs/releases/v0.2.0-draft.md` 转为
+     `docs/releases/v0.2.0.md`，范围更新为 SLICE-146 到 SLICE-404（436 个
+     提交）、基线 `6723e31`，发布验证补 DAST 与 0.2.0 门禁数字。合并后在
+     master 打 annotated tag `v0.2.0`；release workflow 由操作员提供 registry
+     image 与凭据后手动触发。
 
 已核实的开放项：
 
