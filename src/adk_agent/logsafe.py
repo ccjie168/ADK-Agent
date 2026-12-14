@@ -15,6 +15,11 @@ def _clean(value: object) -> object:
     return value
 
 
+def log_safe(value: object) -> object:
+    """Escape CR/LF before a value reaches a logging sink."""
+    return _clean(value)
+
+
 class _SanitizingFactory:
     """Wrap the active log record factory and escape strings in each record."""
 
