@@ -25,7 +25,8 @@ $ python -m pytest tests/test_dependency_hygiene.py -q
   语义 diff 只有：
     filelock: 3.32.7 -> 4.5.3
     litellm: 1.106.2 -> 1.109.2
-  runtime 102 个包、dev 145 个包，数量不变；其余既有包版本全部不变。
+  runtime 103 个包、dev 146 个包（含 extras 条目），数量不变；其余既有包版本
+  全部不变（含 google-auth 2.62.2）。
 - .trivyignore.yaml: 41 条 -> 1 条，只剩 CVE-2025-47273（setuptools 基础镜像层）。
 
 绿态
