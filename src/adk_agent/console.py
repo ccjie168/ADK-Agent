@@ -3465,7 +3465,7 @@ def build_console_app(
                 )
             )
         except Exception:  # noqa: BLE001 - a failed audit must not undo the write
-            logger.exception(
+            logger.exception(  # lgtm[py/log-injection] - log_safe escapes CR/LF
                 "audit emit failed: action=%s target=%s",
                 log_safe(action),
                 log_safe(target),
@@ -3519,7 +3519,9 @@ def build_console_app(
         except RoleConflict:
             return JSONResponse({"error": "role_conflict"}, status_code=409)
         except RoleStoreError:
-            logger.exception("role write failed: name=%s", log_safe(name))
+            logger.exception(  # lgtm[py/log-injection] - log_safe escapes CR/LF
+                "role write failed: name=%s", log_safe(name)
+            )
             return JSONResponse({"error": "role_store_unavailable"}, status_code=503)
         await _emit_role_event("role.define", target=stored.name, caller=caller, request=request)
         return _role_payload(stored)
@@ -3560,7 +3562,9 @@ def build_console_app(
         try:
             removed = await role_store.delete(name)
         except RoleStoreError:
-            logger.exception("role delete failed: name=%s", log_safe(name))
+            logger.exception(  # lgtm[py/log-injection] - log_safe escapes CR/LF
+                "role delete failed: name=%s", log_safe(name)
+            )
             return JSONResponse({"error": "role_store_unavailable"}, status_code=503)
         if not removed:
             return JSONResponse({"error": "role_not_found"}, status_code=404)
@@ -7091,7 +7095,7 @@ def build_console_app(
                 except QuotaExceeded:
                     await buffer.put_terminal("error", {"error": "quota_exceeded"})
                 except QuotaStoreUnavailable:
-                    logger.exception(
+                    logger.exception(  # lgtm[py/log-injection] - log_safe escapes CR/LF
                         "quota store unavailable: agent=%s run=%s",
                         log_safe(name),
                         log_safe(invocation.run_id),
