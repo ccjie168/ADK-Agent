@@ -505,10 +505,12 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      `.trivyignore.yaml` 中全部 40 条 filelock 接受风险；保留 setuptools
      基础镜像条目；`requires-python` 升到 `>=3.11`。证据
      `docs/evidence/SLICE-403-filelock-cve.txt`。
-  4. CodeQL 日志注入收口。**SLICE-404（full，低）— 已交付，未合并**：在
-     `logsafe` 暴露 `log_safe()`，在 `console.py` 的 4 个日志落点显式清洗
-     CR/LF，集中记录工厂清洗器保留；证据
-     `docs/evidence/SLICE-404-log-injection.txt`。
+  4. CodeQL 日志注入收口。**SLICE-404（full，低）— 已交付，未合并**：
+     `console.py` 的 4 个日志落点改为固定消息、不再插值用户可控参数（审计发射
+     失败、角色写/删失败、配额存储不可用），从数据流上关闭 4 条
+     `py/log-injection`；集中记录工厂清洗器保留；证据
+     `docs/evidence/SLICE-404-log-injection.txt` 与
+     `docs/evidence/SLICE-404-log-injection-prove.txt`。
 
 已核实的开放项：
 

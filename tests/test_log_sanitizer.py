@@ -86,9 +86,11 @@ def test_role_delete_failure_logs_sanitized_name(monkeypatch):
         roles=["admin"],
         role_store=_BrokenDeleteRoleStore(),
     )
-    calls: list[tuple[object, ...]] = []
+    calls: list[tuple[object, tuple[object, ...]]] = []
     monkeypatch.setattr(
-        console_module.logger, "exception", lambda message, *args: calls.append(args)
+        console_module.logger,
+        "exception",
+        lambda message, *args: calls.append((message, args)),
     )
 
     with TestClient(app) as client:
@@ -98,4 +100,5 @@ def test_role_delete_failure_logs_sanitized_name(monkeypatch):
 
     assert response.status_code == 503
     assert calls
-    assert all("\r" not in str(arg) and "\n" not in str(arg) for arg in calls[0])
+    assert [message for message, _ in calls] == ["role delete failed"]
+    assert all("\r" not in str(arg) and "\n" not in str(arg) for _, args in calls for arg in args)

@@ -5,8 +5,11 @@ SLICE-404 CodeQL 日志注入收口
 依据: CodeQL 开放告警 83/84/85/93（py/log-injection，console.py）
 
 红态
-$ python -m pytest tests/test_log_sanitizer.py -q
-初版实现前：新增用例因 log_safe 引用不存在而 collection 失败。
+干净基线复现（git archive c6cd631 到仓库外临时目录，放入新用例：
+6 passed, 1 failed）：失败在 test_role_delete_failure_logs_sanitized_name，
+基线调用参数实测为 ('role delete failed: name=%s', ('bad\r\nname',))。
+实现前初版用例还曾因 log_safe 引用不存在而 collection 失败；该辅助函数方案
+在验证后已放弃并移除，故不是最终基线红态。
 随后验证路径（均在 PR 上重跑 CodeQL 后观察）：
 1. 只加 logsafe.log_safe() 辅助函数并在 4 个落点调用：
    PR CodeQL 分析（refs/pull/515/merge）仍报 4 条 py/log-injection。
@@ -32,7 +35,9 @@ $ python -m pytest tests/test_log_sanitizer.py -q
 绿态
 $ python -m pytest tests/test_log_sanitizer.py -q
 7 passed
-CodeQL（PR #515，head d635eed）：Python 0 results，JS 0 results，开放告警 0。
+CodeQL（PR #515，head 6c97f8c 的 merge ref）：Python 0 results，JS 0 results，
+PR ref 开放告警 0；默认分支 master 上的历史告警 83/84/85/93 在合并后重扫时
+关闭。
 
 门禁
 $ python scripts/check.py --full
@@ -41,9 +46,14 @@ $ python scripts/check.py --full
 [PASS] format / lint / types / layering / specs / test / sast / deps / secrets
 ALL PASS
 
+端到端验收（仅日志文案变更，仍补跑）
+$ NO_PROXY=127.0.0.1,localhost PYTHONIOENCODING=utf-8 \
+    python scripts/prove_it_works.py --work .../prove-2026-12-14-404
+14 passed, 0 failed
+完整输出: docs/evidence/SLICE-404-log-injection-prove.txt
+
 说明
 - 固定消息会少掉日志里的角色名/agent 名/run_id；异常栈与状态码不变，审计链在
   成功路径仍记录 target/action。这是为了断开 CodeQL 污点流并保留可读日志格式
   的明确取舍。
-- 未改 API、错误码、存储或鉴权；无需 prove（仅日志文案，模型/工具路径不动），
-  但门禁全绿。
+- 未改 API、错误码、存储或鉴权；门禁与 prove 结果见上。
