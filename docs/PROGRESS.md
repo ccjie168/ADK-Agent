@@ -1,8 +1,8 @@
 # 项目进度登记
 
-更新日期: 2026-12-13
-分支: slice-402-release-prep（master `3455c48`；SLICE-401 试点包已合并，本切片为 0.2.0 发布预演，已交付未合并）
-代码基线: `3455c48` docs: AIOps 告警分诊两周试点交付包（SLICE-401） (#508)
+更新日期: 2026-12-14
+分支: slice-403-filelock-cve（master `61d2eef`；SLICE-402 发布预演已合并，本切片为 filelock CVE 最终解决，已交付未合并）
+代码基线: `61d2eef` docs: 0.2.0 发布预演与端到端验收证据（SLICE-402） (#509)
 状态: 进行中（生态市场 v1）；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现；ADR-0058（运行时服务的 release 钉）已确认 Accepted（2026-12-04），由 SLICE-369 起的切片实现；ADR-0059（生态市场 v1）已确认 Accepted（2026-12-07），由 SLICE-374 起的切片实现。
 
 ## 本次暂停交接
@@ -491,12 +491,17 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
      只生成处置建议，不自动执行。
   2. 试点包就绪后发 0.2.0（`git tag`/发布需用户单独授权），再评估 S3 legacy
      退役；真实试点结果决定兼容元数据、行业资产包等后续投入。
-     **SLICE-402（docs-only）— 已交付，未合并**：新增
+     **SLICE-402（docs-only）— 已合并 `61d2eef`（#509，squash）**：四轮独立
+     验证后 PASS。新增
      `docs/releases/v0.2.0-draft.md`（草稿，未打 tag，`pyproject.toml` 仍为
      0.1.0），汇总 v0.1.0 之后的 433 个提交、升级说明、已知缺口与发布验证；
      在 master `3455c48` 上跑完整 `prove_it_works` 为 14/14，证据
      `docs/evidence/prove-2026-12-13.txt`。Tag 与 release workflow 仍待用户
      授权，并与试点启动绑定；S3 推迟到一个试点周期之后。
+  3. 依赖安全收口。**SLICE-403（full，高）— 已交付，未合并**：把
+     `litellm` 升到 1.109.2、`filelock` 升到 4.5.3，重编两个锁并删除
+     `.trivyignore.yaml` 中全部 40 条 filelock 接受风险；保留 setuptools
+     基础镜像条目。证据 `docs/evidence/SLICE-403-filelock-cve.txt`。
 
 已核实的开放项：
 
@@ -537,12 +542,14 @@ P0 已交付；其余条目未开工，状态以开工后的切片记录为准�
     - SLICE-228 全局 Ask AI：确定性语义路由展示 + 深链。~~已合并 `d1fbe5f`~~
     第二阶段（Ask AI 完整编排、前端框架、可视化实时化）按 ADR 触发条件另行分配。
 
-13. filelock 13 个 CVE（CVE-2026-112907 到 112940）复审结论（2026-11-22）：根因是项目 pin
-    `litellm<1.106.3`（ADK 为规避 1.107.0 供应链投毒而设的上限，ADK 2.15.0 仍 cap），该上限要求
-    `filelock<4.0`；修复版 filelock 4.2.1 只在 litellm>=1.109.2 可用，故无法在不覆盖 pin 的前提下升级。
-    `.trivyignore.yaml` 的 statement 已按此更新，过期日 2027-05-01。触发条件：ADK 放宽 litellm 上限后
-    升级 litellm → 顺带升 filelock 4.2.1，移除这 13 条 ignore。应用不直接调用 filelock，CVE 为本地
-    攻击向量（AV:L），风险有限。
+13. ~~filelock CVE 接受风险~~ **已解决（2026-12-14，SLICE-403）**：复审结论（2026-11-22）
+    认为是 `litellm<1.106.3` 导致 `filelock<4.0`，但 2026-11-30 的 dependabot 已把
+    `pyproject.toml` 上限放宽到 `<1.111.1`，两个锁文件没有重编，所以 40 条忽略一直留在
+    `.trivyignore.yaml`。SLICE-403 把 `litellm` 升到 1.109.2、`filelock` 升到 4.5.3
+    （避开 1.107.0），用旧锁做约束只放开这两个包，重编 runtime/dev 锁，删除全部
+    filelock 忽略，只保留 setuptools 基础镜像条目。验证：新用例先红后绿、`--full`
+    9/9 3262 passed/131 skipped/81.21%、prove 14/14；证据
+    `docs/evidence/SLICE-403-filelock-cve.txt`。
 
 14. ADR-0040（全局默认模型配置与动态切换）2026-11-22 已确认，MVP 已关闭（`docs/decisions/ADR-0040-global-default-model.md`），
     另加 UI 实时刷新（ADR-0039 第二阶段候选 3，触发条件已确认，用 SSE，FastAPI 内置无需新依赖）：

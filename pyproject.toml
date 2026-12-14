@@ -7,15 +7,18 @@ name = "adk-agent"
 version = "0.1.0"
 description = "Reusable multi-agent application framework on Google ADK with bidirectional MCP integration."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 dependencies = [
     "google-adk[mcp]>=2.0,<3",
 ]
 
 [project.optional-dependencies]
-# Must stay inside the range ADK's own `extensions` extra declares.
-litellm = ["litellm>=1.84,<1.111.1"]
+# filelock 4.x (the CVE fix) requires litellm>=1.109.0; 1.107.0 was compromised,
+# so the range starts at 1.109.2 (the first patch release in that line). This
+# exceeds google-adk[extensions]'s litellm<1.106.3 cap by design: the platform
+# installs google-adk[mcp] only. The upper bound <1.111.1 allows 1.111.0 only.
+litellm = ["litellm>=1.109.2,<1.111.1"]
 gemini = ["google-genai>=2.0"]
 claude = ["anthropic>=0.78"]
 http = ["uvicorn>=0.30"]
@@ -71,7 +74,7 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 ignore = ["E501"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 ignore_missing_imports = true
 check_untyped_defs = true
 warn_unused_ignores = false

@@ -1,0 +1,69 @@
+SLICE-403 filelock CVE 最终解决
+日期: 2026-12-14
+分支: slice-403-filelock-cve
+基线: 61d2eef (SLICE-402 squash #509)
+授权: 用户 2026-12-14 授权实施最终方案
+
+红态（实现前）
+$ python -m pytest tests/test_dependency_hygiene.py -q
+2 failed
+  - test_locks_use_filelock_without_accepted_cves:
+    filelock 3.32.7 与 .trivyignore.yaml 的 filelock 条目
+  - test_litellm_security_floor_is_pinned:
+    pyproject 仍是 litellm>=1.84、requires-python>=3.10
+
+改动
+- pyproject.toml:
+  - litellm extra 收紧到 >=1.109.2,<1.111.1。filelock 4.x 从 litellm 1.109.0
+    起可达；钉 1.109.2 是该线首个补丁版本，避开被投毒的 1.107.0。
+  - requires-python 从 >=3.10 升到 >=3.11；filelock 4.5.3 要求 3.11+，3.10
+    已 EOL。mypy python_version 同步到 3.11。
+  - 注释保留 google-adk[extensions] 的 litellm<1.106.3 冲突说明：本项目只装
+    google-adk[mcp]，不装 extensions。
+- requirements/runtime.lock 与 requirements/dev.lock：在 python:3.13-slim 里
+  用 pip-compile 重编，基线锁做约束（去掉 litellm/filelock），只放开这两个包。
+  语义 diff 只有：
+    filelock: 3.32.7 -> 4.5.3
+    litellm: 1.106.2 -> 1.109.2
+  runtime 103 个包、dev 146 个包（含 extras 条目），数量不变；其余既有包版本
+  全部不变（含 google-auth 2.62.2）。
+- .trivyignore.yaml: 41 条 -> 1 条，只剩 CVE-2025-47273（setuptools 基础镜像层）。
+
+绿态
+$ python -m pytest tests/test_dependency_hygiene.py -q
+2 passed
+用例同时断言 .trivyignore.yaml 恰好只有 setuptools 一条，且 requires-python>=3.11。
+
+门禁
+$ python scripts/check.py --full
+3262 passed, 131 skipped, 7 warnings in 401.03s
+覆盖率 81.21%（门槛 80%）
+pip-audit: No known vulnerabilities found（不再有 filelock 忽略项）
+[PASS] format / lint / types / layering / specs / test / sast / deps / secrets
+ALL PASS
+
+端到端验收（litellm 1.109.2，本地 stub，无外网）
+$ NO_PROXY=127.0.0.1,localhost PYTHONIOENCODING=utf-8 \
+    python scripts/prove_it_works.py --work .../prove-2026-12-14
+14 passed, 0 failed
+完整输出: docs/evidence/SLICE-403-filelock-cve-prove.txt
+
+CI 第一次运行（PR #514，2026-12-13）与修复
+- Linux gate 在 `pip install --require-hashes -r requirements/dev.lock` 失败：
+  `Could not find a version that satisfies the requirement pywin32==312`。
+- 根因：第一次锁是在 Windows 3.13 上重编，pip-compile 把 MCP 的 Windows
+  依赖 pywin32 写成无平台标记的行；Linux 安装没有 Linux wheel 的包。
+- 最终修复：按运维手册在 `python:3.13-slim` 里重编两个锁，pywin32 与
+  colorama 不再进入锁；没有保留手改平台标记的方案。锁的语义 diff 仍只有
+  litellm/filelock 两项。CI 重跑作为最终确认。
+
+镜像扫描
+- 本机 Docker 无法拉取 python:3.13（Docker Hub 不可达），但已有
+  python:3.13-slim，锁就在该镜像里编译；镜像 Trivy 由 PR 的 CI gate 执行。
+- 本切片 deps 步骤已确认 pip-audit 无 filelock 告警，且没有新增忽略条目。
+- CI gate 通过后，release 镜像的 Trivy 结果作为合并前最终确认。
+
+回退
+- 兼容性失败时 revert 本切片，锁回到 litellm 1.106.2 / filelock 3.32.7，保留
+  filelock 接受风险到 2027-05-01；不把新忽略条目当作修复。
+- 已实测 1.109.2 通过全量门禁与 prove 14/14，未触发回退。
