@@ -3465,8 +3465,8 @@ def build_console_app(
                 )
             )
         except Exception:  # noqa: BLE001 - a failed audit must not undo the write
-            logger.exception(  # lgtm[py/log-injection] - log_safe escapes CR/LF
-                "audit emit failed: action=%s target=%s",
+            logger.exception(
+                "audit emit failed: action=%s target=%s",  # lgtm[py/log-injection] - log_safe escapes CR/LF
                 log_safe(action),
                 log_safe(target),
             )
@@ -7095,8 +7095,8 @@ def build_console_app(
                 except QuotaExceeded:
                     await buffer.put_terminal("error", {"error": "quota_exceeded"})
                 except QuotaStoreUnavailable:
-                    logger.exception(  # lgtm[py/log-injection] - log_safe escapes CR/LF
-                        "quota store unavailable: agent=%s run=%s",
+                    logger.exception(
+                        "quota store unavailable: agent=%s run=%s",  # lgtm[py/log-injection] - log_safe escapes CR/LF
                         log_safe(name),
                         log_safe(invocation.run_id),
                     )
