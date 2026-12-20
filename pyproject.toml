@@ -18,7 +18,7 @@ dependencies = [
 # so the range starts at 1.109.2 (the first patch release in that line). This
 # exceeds google-adk[extensions]'s litellm<1.106.3 cap by design: the platform
 # installs google-adk[mcp] only. The upper bound <1.111.1 allows 1.111.0 only.
-litellm = ["litellm>=1.109.2,<1.111.1"]
+litellm = ["litellm>=1.109.2,<1.114.1"]
 gemini = ["google-genai>=2.0"]
 claude = ["anthropic>=0.78"]
 http = ["uvicorn>=0.30"]
