@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ..core import AgentRef
+from ..core import AgentRef, DataClass
 from .capability import CapabilityBinding, CapabilityId
-from .terminology import ConceptScheme
+from .domain import DataDomain
+from .terminology import Concept, ConceptScheme
 
 
 class RoutedCapability(BaseModel):
@@ -94,10 +97,225 @@ def route_request(
     return routed
 
 
+_CJK_NEGATIONS = (
+    "不需要",
+    "不用再",
+    "不要再",
+    "别查",
+    "别审",
+    "别报修",
+    "别开发票",
+    "别报销",
+    "别提交",
+    "不要",
+    "不用",
+    "不想",
+    "无需",
+    "不是",
+    "不查",
+    "不看",
+    "不审",
+    "不报",
+    "没有",
+    "没要",
+)
+_EN_NEGATION = re.compile(r"\b(?:do\s+not|don't|dont|not|without|no\s+need)\b")
+_BIE_BLOCKERS = frozenset("特区分告类个离派性级差识辨鉴送辞道永阔久临诀惜话拜")
+_CLARIFY_RATIO = 0.8
+
+
+def _normalize(text: str) -> str:
+    return unicodedata.normalize("NFKC", text).lower()
+
+
+def _is_negated(normalized: str, start: int) -> bool:
+    window_start = max(0, start - 4)
+    window = normalized[window_start:start]
+    for cue in _CJK_NEGATIONS:
+        index = window.rfind(cue)
+        if index < 0:
+            continue
+        if cue.startswith("别"):
+            before = window_start + index - 1
+            if before >= 0 and normalized[before] in _BIE_BLOCKERS:
+                continue
+        return True
+    return bool(_EN_NEGATION.search(normalized[max(0, start - 24) : start]))
+
+
+def _has_non_negated(normalized: str, value_lower: str) -> bool:
+    position = normalized.find(value_lower)
+    while position != -1:
+        if not _is_negated(normalized, position):
+            return True
+        position = normalized.find(value_lower, position + 1)
+    return False
+
+
+def _concept_match(normalized: str, concept: Concept) -> tuple[str, float, int] | None:
+    matched_label: str | None = None
+    matched_weight = 0.0
+    hits = 0
+    groups = (
+        (concept.pref_labels, 3.0),
+        (concept.alt_labels, 2.0),
+        (concept.hidden_labels, 1.0),
+    )
+    for labels, weight in groups:
+        for label in labels:
+            value_lower = _normalize(label.value)
+            if not value_lower or not _has_non_negated(normalized, value_lower):
+                continue
+            hits += 1
+            if matched_label is None:
+                matched_label = label.value
+                matched_weight = weight
+    if matched_label is None:
+        return None
+    return matched_label, matched_weight, hits
+
+
+def _concept_depths(scheme: ConceptScheme) -> dict[str, int]:
+    parents = {concept.concept_id: list(concept.broader) for concept in scheme.concepts}
+    depths: dict[str, int] = {}
+
+    def depth(concept_id: str) -> int:
+        if concept_id in depths:
+            return depths[concept_id]
+        broader = parents.get(concept_id, [])
+        value = 0 if not broader else 1 + max(depth(parent) for parent in broader)
+        depths[concept_id] = value
+        return value
+
+    for concept_id in parents:
+        depth(concept_id)
+    return depths
+
+
+def _effective_data_classes(
+    binding: CapabilityBinding, domains_by_concept: dict[str, set[DataClass]]
+) -> set[DataClass]:
+    if binding.data_classes is not None:
+        return set(binding.data_classes)
+    return set(domains_by_concept.get(binding.concept_id, set()))
+
+
+def route_decision(
+    text: str,
+    scheme: ConceptScheme,
+    bindings: Sequence[CapabilityBinding],
+    *,
+    capabilities: Collection[str] | None = None,
+    data_classes: Collection[DataClass] | None = None,
+    domains: Sequence[DataDomain] = (),
+) -> RouteDecision:
+    """Route text to bound agents through normalization, scoring, and governance filters."""
+    normalized = _normalize(text)
+    depths = _concept_depths(scheme)
+    domains_by_concept: dict[str, set[DataClass]] = defaultdict(set)
+    for domain in domains:
+        domains_by_concept[domain.concept_id].add(domain.sensitivity)
+    bindings_by_concept: dict[str, list[CapabilityBinding]] = defaultdict(list)
+    for binding in bindings:
+        bindings_by_concept[binding.concept_id].append(binding)
+    permitted_classes = set(data_classes) if data_classes is not None else None
+
+    candidates: list[RouteCandidate] = []
+    had_match = False
+    filtered = 0
+    for concept in scheme.concepts:
+        match = _concept_match(normalized, concept)
+        if match is None:
+            continue
+        had_match = True
+        matched_label, weight, hits = match
+        depth = depths.get(concept.concept_id, 0)
+        score = weight + 0.5 * depth + 0.1 * hits
+        for binding in bindings_by_concept.get(concept.concept_id, []):
+            if binding.agent_ref is None:
+                filtered += 1
+                continue
+            if (
+                binding.required_capability is not None
+                and capabilities is not None
+                and binding.required_capability not in capabilities
+            ):
+                filtered += 1
+                continue
+            if binding.data_classes is not None and not binding.data_classes:
+                filtered += 1
+                continue
+            required_classes = _effective_data_classes(binding, domains_by_concept)
+            if (
+                required_classes
+                and permitted_classes is not None
+                and not (required_classes & permitted_classes)
+            ):
+                filtered += 1
+                continue
+            candidates.append(
+                RouteCandidate(
+                    capability_id=binding.capability_id,
+                    concept_id=concept.concept_id,
+                    tool_id=binding.tool_id,
+                    agent_ref=binding.agent_ref,
+                    matched_label=matched_label,
+                    score=score,
+                    reason=f"weight={weight},depth={depth},hits={hits}",
+                )
+            )
+
+    candidates.sort(key=lambda candidate: -candidate.score)
+    if not candidates:
+        if had_match:
+            return RouteDecision(
+                decision="fallback",
+                reason=f"matched concepts but {filtered} candidate(s) were not routable",
+            )
+        return RouteDecision(decision="none", reason="no concept label matched")
+
+    top = candidates[0]
+    if top.agent_ref is None:
+        return RouteDecision(
+            decision="fallback",
+            candidates=candidates,
+            reason="top candidate has no agent_ref",
+        )
+    top_agent = top.agent_ref.id
+    other = next(
+        (
+            candidate
+            for candidate in candidates
+            if candidate.agent_ref is not None and candidate.agent_ref.id != top_agent
+        ),
+        None,
+    )
+    if (
+        other is not None
+        and other.agent_ref is not None
+        and other.score >= top.score * _CLARIFY_RATIO
+    ):
+        return RouteDecision(
+            decision="clarify",
+            candidates=candidates,
+            reason=(
+                f"close top candidates: {top_agent} ({top.score:.2f}) and "
+                f"{other.agent_ref.id} ({other.score:.2f})"
+            ),
+        )
+    return RouteDecision(
+        decision="single",
+        candidates=candidates,
+        selected=top,
+        reason=f"highest score {top.score:.2f} for {top_agent}",
+    )
+
+
 __all__ = [
     "RouteCandidate",
     "RouteDecision",
     "RouteDecisionType",
     "RoutedCapability",
+    "route_decision",
     "route_request",
 ]

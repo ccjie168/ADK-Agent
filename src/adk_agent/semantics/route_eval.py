@@ -15,7 +15,7 @@ from ..core.roles import (
 )
 from .capability import CapabilityBinding
 from .evaluation import RoutingEvalCase, RoutingEvalSet
-from .routing import RouteCandidate, RouteDecision, RouteDecisionType, route_request
+from .routing import RouteCandidate, RouteDecision, RouteDecisionType, route_decision
 from .terminology import ConceptScheme
 
 _EPS = 1e-9
@@ -73,8 +73,6 @@ class RoutingEvalReport(BaseModel):
 
 def capabilities_for_roles(roles: Sequence[str]) -> list[str]:
     """Map built-in role names to console capabilities for eval principals."""
-    if not roles:
-        return []
     granted: set[str] = set()
     for role in roles:
         if role == "admin":
@@ -199,35 +197,17 @@ def build_report(
     )
 
 
-def _baseline_decision(
-    text: str, scheme: ConceptScheme, bindings: Sequence[CapabilityBinding]
+def _case_decision(
+    case: RoutingEvalCase, scheme: ConceptScheme, bindings: Sequence[CapabilityBinding]
 ) -> RouteDecision:
-    routed = route_request(text, scheme, bindings)
-    by_id = {binding.capability_id: binding for binding in bindings}
-    candidates = [
-        RouteCandidate(
-            capability_id=item.capability_id,
-            concept_id=item.concept_id,
-            tool_id=item.tool_id,
-            agent_ref=by_id[item.capability_id].agent_ref,
-            matched_label=item.matched_label,
-        )
-        for item in routed
-        if item.capability_id in by_id and by_id[item.capability_id].agent_ref is not None
-    ]
-    if candidates:
-        return RouteDecision(
-            decision="single",
-            candidates=candidates,
-            selected=candidates[0],
-            reason="baseline substring router selected the first match",
-        )
-    if routed:
-        return RouteDecision(
-            decision="fallback",
-            reason="matched concepts have no routable agent",
-        )
-    return RouteDecision(decision="none", reason="no concept labels matched")
+    capabilities = capabilities_for_roles(case.roles) if case.roles else None
+    return route_decision(
+        case.utterance,
+        scheme,
+        bindings,
+        capabilities=capabilities,
+        data_classes=case.data_classes,
+    )
 
 
 def evaluate_routing(
@@ -236,7 +216,7 @@ def evaluate_routing(
     bindings: Sequence[CapabilityBinding],
     thresholds: RoutingThresholds | None = None,
 ) -> RoutingEvalReport:
-    decisions = [_baseline_decision(case.utterance, scheme, bindings) for case in eval_set.cases]
+    decisions = [_case_decision(case, scheme, bindings) for case in eval_set.cases]
     return build_report(eval_set, decisions, thresholds)
 
 

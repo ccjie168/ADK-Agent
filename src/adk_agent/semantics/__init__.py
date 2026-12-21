@@ -18,6 +18,7 @@ from .routing import (
     RoutedCapability,
     RouteDecision,
     RouteDecisionType,
+    route_decision,
     route_request,
 )
 from .store import (
@@ -53,6 +54,7 @@ __all__ = [
     "build_report",
     "capabilities_for_roles",
     "evaluate_routing",
+    "route_decision",
     "route_request",
     "validate_capability_bindings",
 ]

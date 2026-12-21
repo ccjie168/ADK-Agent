@@ -1,0 +1,87 @@
+SLICE-408 强化路由与治理过滤（ADR-0065 切片 3）
+日期: 2026-12-22
+分支: slice-408-routing-engine
+基线: 8b52ddc (SLICE-407 合并 #523)
+依据: docs/decisions/ADR-0065-intent-agent-routing.md（2026-12-21 用户确认 Accepted）
+
+红态（实现前，新增测试在基线 8b52ddc 上运行）
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_semantic_routing_engine.py \
+    tests/test_routing_eval_seed_goals.py
+结果:
+- tests/test_semantic_routing_engine.py: ImportError: cannot import name 'route_decision'
+  from 'adk_agent.semantics'（收集失败）
+- tests/test_routing_eval_seed_goals.py: 2 failed（基线评估仍走子串路由器，种子集 17 条误路由、
+  top1_rate 71.67% < 85%、misroute_rate 28.33% > 2%，passed=false）
+
+实现
+- src/adk_agent/semantics/routing.py:
+  * 新增 route_decision(text, scheme, bindings, *, capabilities=None, data_classes=None, domains=())；
+    既有 route_request 与 RoutedCapability 保持不变。
+  * 归一化：NFKC + lower 后匹配标签，matched_label 保留原值。
+  * 否定抑制：匹配前 4 字内中文否定词表（不需要/不用/无需/不要/不是/别查/别审/别报修/别开发票/
+    别报销/别提交/不查/不看/不审/不报/没有/没要/不想/别 等；单字"别"避开"特别/区别"等前缀），
+    前 24 字符内英文词边界否定（do not/don't/dont/not/without/no need）；同概念仍有非否定命中则保留。
+  * 打分：score = 标签权重(3/2/1) + 0.5 × broader 链深度 + 0.1 × 命中标签数；命中标签取最高权重。
+  * 治理过滤在决策之前：agent_ref 为空跳过；required_capability 不在 capabilities（None 不限制）
+    剔除；绑定 data_classes（缺省取同概念 DataDomain.sensitivity 集合）与调用方 data_classes
+    （None 不限制）无交集剔除；有概念命中但无候选 → fallback，无命中 → none。
+  * 决策：按 score 降序（稳定保持概念/绑定顺序）；最高与次高不同 Agent 分数比 >= 0.8 → clarify；
+    否则 single 选中最高候选；同 Agent 多绑定不算歧义；reason 只含分数/计数字段。
+- src/adk_agent/semantics/route_eval.py:
+  * evaluate_routing 切换到 route_decision（roles 非空映射为 capabilities，roles=[] 传 None 不限制；
+    data_classes 作为调用方数据范围）。
+  * capabilities_for_roles([]) 按契约返回 base（修正 SLICE-407 验证发现：契约写"其余或空 → base"
+    而代码曾返回 []）。
+- src/adk_agent/semantics/__init__.py: 导出 route_decision。
+- docs/contracts/semantics.md: 先记录强化路由、治理过滤、打分、决策与评估切换及守护用例；
+  docs/PROGRESS.md 记录 SLICE-407 合并与 SLICE-408 实现中。
+
+定向测试
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_semantic_routing_engine.py \
+    tests/test_routing_eval_seed_goals.py tests/test_routing_eval_metrics.py \
+    tests/test_routing_eval_seed.py tests/test_cli_route_eval.py tests/test_semantic_routing.py \
+    tests/test_semantic_routing_decision.py
+42 passed
+
+独立验证修复（验证代理首轮 FAIL，修复后复审）
+- 发现 1：绑定 data_classes=[]（显式空允许列表）曾被当作无限制，绕过 DataDomain 敏感度；
+  修复为显式空列表始终剔除候选，契约补记，新增回归用例
+  test_route_decision_rejects_empty_data_classes_allowlist。
+- 发现 2：复合别* 否定词的"别"前缀阻断检查只对单字别生效，且阻断集合缺 识/辨/鉴 等，
+  "特别审查合同/请分别审核合同/特别查一下合同/帮我识别合同/别人的合同"被误判为否定；
+  修复为移除单字别（只用复合别查/别审/别报修/别开发票/别报销/别提交，并对任何别* 词检查前缀
+  阻断字），扩充阻断字集合，契约同步；新增回归用例
+  test_route_decision_still_honors_compound_bie_negation 与
+  test_route_decision_negation_cues_ignore_common_bie_words。
+- 修复后 route-eval 种子集仍为 top-1 100% / top-k 100% / 误路由 0% / 澄清 0% / 空命中 0%，
+  passed=true，退出 0。
+
+评估集指标（route-eval 跑种子评估集，退出码 0）
+$ PYTHONUTF8=1 ./.venv/Scripts/python.exe -m adk_agent route-eval \
+    examples/semantics/routing_eval_set.json \
+    --scheme examples/semantics/concept_scheme.json \
+    --bindings examples/semantics/bindings.json
+total=60, single_count=60
+top1_hits=60, top1_rate=1.0（门槛 ≥ 0.85 通过）
+topk_hits=60, topk_recall=1.0（门槛 ≥ 0.95 通过）
+misroutes=0, misroute_rate=0.0（门槛 ≤ 0.02 通过）
+clarifications=0, clarify_rate=0.0（门槛 ≤ 0.20 通过）
+no_matches=0, nomatch_rate=0.0（门槛 ≤ 0.10 通过）
+passed=true, failures=[]，全部 60 条 decision=single。
+
+全量门禁
+$ ./.venv/Scripts/python.exe scripts/check.py --fast
+[PASS] format / lint / types / layering / specs / test / secrets
+ALL PASS（3314 passed, 132 skipped; 覆盖率 81.31%）
+
+$ ./.venv/Scripts/python.exe scripts/check.py --full
+[PASS] format
+[PASS] lint
+[PASS] types
+[PASS] layering
+[PASS] specs
+[PASS] test
+[PASS] sast
+[PASS] deps
+[PASS] secrets
+ALL PASS（3314 passed, 132 skipped; 覆盖率 81.31%）
