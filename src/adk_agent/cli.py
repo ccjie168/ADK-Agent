@@ -202,6 +202,26 @@ def _bindings_store(args: argparse.Namespace) -> Any:
     return None
 
 
+def _routing_feedback_store(args: argparse.Namespace) -> Any:
+    """Build the routing feedback store from ``--routing-feedback-dir`` or ``-db``."""
+    from .registry.routing_feedback import FileRoutingFeedbackStore
+    from .registry.routing_feedback_postgres import PostgresRoutingFeedbackStore
+
+    directory = getattr(args, "routing_feedback_dir", None)
+    url = getattr(args, "routing_feedback_db", None)
+    if directory and url:
+        print(
+            "set exactly one of --routing-feedback-dir or --routing-feedback-db",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+    if directory:
+        return FileRoutingFeedbackStore(directory)
+    if url:
+        return PostgresRoutingFeedbackStore(url)
+    return None
+
+
 def _model_provider_store(args: argparse.Namespace) -> Any:
     """Build the model provider store from ``--model-providers-dir`` (ADR-0045)."""
     from .registry import FileModelProviderStore
@@ -3435,6 +3455,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Postgres URL for the capability binding store",
     )
     p_console.add_argument(
+        "--routing-feedback-dir",
+        default=None,
+        help="routing feedback store directory (ADR-0066)",
+    )
+    p_console.add_argument(
+        "--routing-feedback-db",
+        default=None,
+        help="Postgres URL for the routing feedback store",
+    )
+    p_console.add_argument(
         "--model-config-dir",
         default=None,
         help="directory for the global default model store (Model panel)",
@@ -5509,6 +5539,7 @@ def _run_cli(argv: list[str] | None = None) -> None:
             rag=rag_factory,
             terminology=_terminology_store(args),
             bindings=_bindings_store(args),
+            routing_feedback=_routing_feedback_store(args),
             model_config_store=_model_config_store(args),
             model_providers=_model_provider_store(args),
             model_keys=_model_provider_keys(args),

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Protocol
 
 from .capability import CapabilityBinding
+from .feedback import RoutingFeedbackSignal
 from .terminology import ConceptScheme
 
 
@@ -31,9 +33,21 @@ class CapabilityBindingStore(Protocol):
     async def get(self, tenant: str, capability_id: str) -> CapabilityBinding | None: ...
 
 
+class RoutingFeedbackStoreUnavailable(Exception):
+    """The routing feedback store cannot be reached or written."""
+
+
+class RoutingFeedbackStore(Protocol):
+    async def add(self, tenant: str, signal: RoutingFeedbackSignal) -> RoutingFeedbackSignal: ...
+    async def list(self, tenant: str) -> list[RoutingFeedbackSignal]: ...
+    async def purge_expired(self, tenant: str, before: datetime) -> int: ...
+
+
 __all__ = [
     "CapabilityBindingStore",
     "CapabilityBindingStoreUnavailable",
     "ConceptSchemeStore",
     "ConceptSchemeStoreUnavailable",
+    "RoutingFeedbackStore",
+    "RoutingFeedbackStoreUnavailable",
 ]

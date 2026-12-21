@@ -1,0 +1,261 @@
+{
+  "$defs": {
+    "AgentRef": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_digest": {
+          "anyOf": [
+            {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Artifact Digest"
+        },
+        "digest": {
+          "minLength": 1,
+          "title": "Digest",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "version": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "digest"
+      ],
+      "title": "AgentRef",
+      "type": "object"
+    },
+    "RouteCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "capability_id": {
+          "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*$",
+          "title": "Capability Id",
+          "type": "string"
+        },
+        "concept_id": {
+          "minLength": 1,
+          "title": "Concept Id",
+          "type": "string"
+        },
+        "matched_label": {
+          "minLength": 1,
+          "title": "Matched Label",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "score": {
+          "default": 0.0,
+          "minimum": 0.0,
+          "title": "Score",
+          "type": "number"
+        },
+        "tool_id": {
+          "minLength": 1,
+          "title": "Tool Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "capability_id",
+        "concept_id",
+        "tool_id",
+        "matched_label"
+      ],
+      "title": "RouteCandidate",
+      "type": "object"
+    },
+    "RouteDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/RouteCandidate"
+          },
+          "title": "Candidates",
+          "type": "array"
+        },
+        "decision": {
+          "enum": [
+            "clarify",
+            "fallback",
+            "none",
+            "single"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "reason": {
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "selected": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RouteCandidate"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "decision",
+        "reason"
+      ],
+      "title": "RouteDecision",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "chosen_agent": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Chosen Agent"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "data_class": {
+      "default": "internal",
+      "enum": [
+        "confidential",
+        "internal",
+        "public",
+        "restricted"
+      ],
+      "title": "Data Class",
+      "type": "string"
+    },
+    "decision_snapshot": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RouteDecision"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "expected_agent": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expected Agent"
+    },
+    "kind": {
+      "enum": [
+        "clarify_choice",
+        "low_success_rate",
+        "manual_escalation",
+        "negative_feedback",
+        "user_correction"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "review_status": {
+      "default": "pending",
+      "enum": [
+        "accepted",
+        "pending",
+        "rejected"
+      ],
+      "title": "Review Status",
+      "type": "string"
+    },
+    "signal_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "title": "Signal Id",
+      "type": "string"
+    },
+    "source": {
+      "default": "api",
+      "enum": [
+        "api",
+        "ask_ai",
+        "console_chat",
+        "eval"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "tenant": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Tenant",
+      "type": "string"
+    },
+    "utterance": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Utterance",
+      "type": "string"
+    }
+  },
+  "required": [
+    "signal_id",
+    "tenant",
+    "utterance",
+    "kind",
+    "created_at"
+  ],
+  "title": "RoutingFeedbackSignal",
+  "type": "object"
+}

@@ -1,0 +1,68 @@
+SLICE-410 路由反馈模型、存储与检查接口（ADR-0066 切片 1）
+日期: 2026-12-22
+分支: slice-410-routing-feedback
+基线: 7b4f52c (ADR-0066 已确认前 master)
+依据: docs/decisions/ADR-0066-routing-feedback-and-model-selector.md（2026-12-22 用户确认 Accepted）
+
+红态（实现前，新增测试在基线 7b4f52c 上运行）
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_routing_feedback.py \
+    tests/test_console_routing_feedback.py
+结果: 2 个模块收集失败（ImportError: cannot import name 'FileRoutingFeedbackStore'
+from 'adk_agent.registry.feedback'；实现时按既有文件任务反馈模块避让改用
+adk_agent.registry.routing_feedback / routing_feedback_postgres）。
+
+实现
+- docs/decisions/ADR-0066-routing-feedback-and-model-selector.md: 用户 2026-12-22 确认 Accepted，
+  含反馈闭环、人工审核、封闭候选集模型选择器、评估门禁与控制台检查/更新入口（6 项确认记录）。
+- src/adk_agent/semantics/feedback.py: RoutingFeedbackSignal（signal_id/tenant/utterance 1-2000/
+  kind 五值/source 四值/chosen_agent/expected_agent/decision_snapshot/data_class/review_status/
+  带时区 created_at）、FEEDBACK_RETENTION_DAYS=90。
+- src/adk_agent/semantics/store.py: RoutingFeedbackStore 端口（add/list/purge_expired）与
+  RoutingFeedbackStoreUnavailable；__init__.py 导出。
+- src/adk_agent/registry/routing_feedback.py: FileRoutingFeedbackStore
+  （<root>/<tenant>/feedback.json，safe_join，线程锁，临时文件+os.replace；损坏 JSON 抛 unavailable）。
+- src/adk_agent/registry/routing_feedback_postgres.py: PostgresRoutingFeedbackStore
+  （adk_routing_feedback 主键 (tenant, signal_id)，payload jsonb，created_at timestamptz；
+  ON CONFLICT DO UPDATE；purge 按 created_at 删除）。
+- src/adk_agent/console.py:
+  * build_console_app / run_console 新增 routing_feedback: RoutingFeedbackStore | None。
+  * GET /api/bindings（ops.read）返回租户能力绑定；未配置 404 bindings_not_configured，
+    不可用 503 bindings_unavailable。
+  * POST /api/routing/feedback（chat.run）：请求体字段白名单（拒绝 tenant/signal_id/created_at/
+    review_status 注入），服务端强制 tenant=Principal.tenant、signal_id、created_at、
+    review_status=pending；写入前按 90 天惰性清理过期反馈；写 routing.feedback 审计
+    （target=kind，args_hash=hash(utterance)，result_hash=hash(signal)，data_classes=[data_class]）；
+    错误码 invalid_request / invalid_feedback / routing_feedback_not_configured(404) /
+    routing_feedback_unavailable(503)。
+  * GET /api/routing/feedback（semantics.write）：?status=pending|accepted|rejected 过滤，
+    非法值 400 invalid_request；按写入顺序返回租户反馈。
+- src/adk_agent/cli.py: --routing-feedback-dir / --routing-feedback-db（互斥）与
+  _routing_feedback_store，传入 run_console。
+- scripts/export_contracts.py: 导出 routing_feedback_signal.schema.json。
+- tests/security/test_authz_matrix.py: 登记 GET /api/bindings（ops.read）、
+  POST /api/routing/feedback（chat.run）、GET /api/routing/feedback（semantics.write）。
+- docs/contracts/semantics.md、console.md 先记录模型、存储、端点、flag 与守护用例；
+  docs/PROGRESS.md 记录 ADR-0066 与 SLICE-410 实现中。
+
+定向测试
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_routing_feedback.py \
+    tests/test_console_routing_feedback.py tests/security/test_authz_matrix.py \
+    tests/core/test_contracts.py tests/test_console.py
+70 passed, 1 skipped（Postgres 用例因未设置 TEST_POSTGRES_URL 跳过）
+
+全量门禁
+$ ./.venv/Scripts/python.exe scripts/check.py --fast
+[PASS] format / lint / types / layering / specs / test / secrets
+ALL PASS（3341 passed, 133 skipped; 覆盖率 81.32%）
+
+$ ./.venv/Scripts/python.exe scripts/check.py --full
+[PASS] format
+[PASS] lint
+[PASS] types
+[PASS] layering
+[PASS] specs
+[PASS] test
+[PASS] sast
+[PASS] deps
+[PASS] secrets
+ALL PASS（3341 passed, 133 skipped; 覆盖率 81.33%）

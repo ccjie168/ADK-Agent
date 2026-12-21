@@ -177,6 +177,7 @@ from .secretstore import (
     load_key_backend,
 )
 from .semantics import (
+    FEEDBACK_RETENTION_DAYS,
     CapabilityBinding,
     CapabilityBindingStore,
     CapabilityBindingStoreUnavailable,
@@ -184,6 +185,9 @@ from .semantics import (
     ConceptSchemeStore,
     ConceptSchemeStoreUnavailable,
     RouteDecision,
+    RoutingFeedbackSignal,
+    RoutingFeedbackStore,
+    RoutingFeedbackStoreUnavailable,
     route_decision,
     route_request,
     validate_capability_bindings,
@@ -210,6 +214,18 @@ _OPEN_PATHS = frozenset(
     {"/", "/healthz", "/guide", "/auth/config", "/auth/token", "/auth/callback"}
 )
 _ROUTING_DATA_CLASSES: tuple[DataClass, ...] = ("public", "internal", "confidential", "restricted")
+_FEEDBACK_BODY_FIELDS = frozenset(
+    {
+        "utterance",
+        "kind",
+        "source",
+        "chosen_agent",
+        "expected_agent",
+        "decision_snapshot",
+        "data_class",
+    }
+)
+_FEEDBACK_STATUSES = frozenset({"pending", "accepted", "rejected"})
 _TRACE_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 _SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
 _SAFE_TENANT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
@@ -3088,6 +3104,7 @@ def build_console_app(
     rag: Any | None = None,
     terminology: ConceptSchemeStore | None = None,
     bindings: CapabilityBindingStore | None = None,
+    routing_feedback: RoutingFeedbackStore | None = None,
     model_config_store: ModelConfigStore | None = None,
     model_providers: Any | None = None,
     model_keys: Any | None = None,
@@ -4406,6 +4423,20 @@ def build_console_app(
         )
         return {"provider_id": provider_id, "key_configured": False}
 
+    @app.get("/api/bindings")
+    async def list_bindings(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "ops.read")
+        if denied is not None:
+            return denied
+        if bindings is None:
+            return JSONResponse({"error": "bindings_not_configured"}, status_code=404)
+        try:
+            stored = await bindings.list(caller.tenant)
+        except CapabilityBindingStoreUnavailable:
+            return JSONResponse({"error": "bindings_unavailable"}, status_code=503)
+        return [binding.model_dump(mode="json") for binding in stored]
+
     @app.get("/api/semantics")
     async def list_semantics(request: Request) -> Any:
         caller = _principal_for(request)
@@ -4584,6 +4615,77 @@ def build_console_app(
             )
         )
         return [binding.model_dump(mode="json") for binding in stored]
+
+    @app.post("/api/routing/feedback")
+    async def create_routing_feedback(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "chat.run")
+        if denied is not None:
+            return denied
+        if routing_feedback is None:
+            return JSONResponse({"error": "routing_feedback_not_configured"}, status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        if not isinstance(body, dict) or any(key not in _FEEDBACK_BODY_FIELDS for key in body):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        now = datetime.now(timezone.utc)
+        raw: dict[str, Any] = {
+            "signal_id": uuid.uuid4().hex,
+            "tenant": caller.tenant,
+            "created_at": now,
+            "review_status": "pending",
+        }
+        raw.update(body)
+        try:
+            signal = RoutingFeedbackSignal.model_validate(raw)
+        except ValidationError:
+            return JSONResponse({"error": "invalid_feedback"}, status_code=400)
+        try:
+            await routing_feedback.purge_expired(
+                caller.tenant, now - timedelta(days=FEEDBACK_RETENTION_DAYS)
+            )
+            stored = await routing_feedback.add(caller.tenant, signal)
+        except RoutingFeedbackStoreUnavailable:
+            return JSONResponse({"error": "routing_feedback_unavailable"}, status_code=503)
+        await audit.emit(
+            AuditEvent(
+                event_id=uuid.uuid4().hex,
+                run_id=uuid.uuid4().hex,
+                trace_id=_trace_id(request),
+                tenant=caller.tenant,
+                principal=caller,
+                agent_ref=AgentRef(id="routing", version="0", digest="sha256:" + "0" * 64),
+                action="routing.feedback",
+                target=signal.kind,
+                args_hash=hash_text(signal.utterance),
+                result_hash=hash_json(stored.model_dump(mode="json")),
+                data_classes=[signal.data_class],
+                status="ok",
+                timestamp=datetime.now(timezone.utc),
+            )
+        )
+        return stored.model_dump(mode="json")
+
+    @app.get("/api/routing/feedback")
+    async def list_routing_feedback(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "semantics.write")
+        if denied is not None:
+            return denied
+        if routing_feedback is None:
+            return JSONResponse({"error": "routing_feedback_not_configured"}, status_code=404)
+        status_filter = request.query_params.get("status")
+        if status_filter is not None and status_filter not in _FEEDBACK_STATUSES:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        try:
+            signals = await routing_feedback.list(caller.tenant)
+        except RoutingFeedbackStoreUnavailable:
+            return JSONResponse({"error": "routing_feedback_unavailable"}, status_code=503)
+        if status_filter is not None:
+            signals = [item for item in signals if item.review_status == status_filter]
+        return [item.model_dump(mode="json") for item in signals]
 
     @app.post("/api/import/agent")
     async def import_agent(request: Request) -> Any:
@@ -7434,6 +7536,7 @@ def run_console(
     rag: Any | None = None,
     terminology: ConceptSchemeStore | None = None,
     bindings: CapabilityBindingStore | None = None,
+    routing_feedback: RoutingFeedbackStore | None = None,
     model_config_store: ModelConfigStore | None = None,
     model_providers: Any | None = None,
     model_keys: Any | None = None,
@@ -7498,6 +7601,7 @@ def run_console(
         rag=rag,
         terminology=terminology,
         bindings=bindings,
+        routing_feedback=routing_feedback,
         model_config_store=model_config_store,
         model_providers=model_providers,
         model_keys=model_keys,
