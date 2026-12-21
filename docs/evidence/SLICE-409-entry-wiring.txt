@@ -42,12 +42,20 @@ $ ./.venv/Scripts/python.exe -m pytest -q tests/test_console_intent_routing.py
 - web/src/views/ChatView.vue：Agent 下拉新增默认「自动路由」（空值），不带 agent 发送；
   done 事件显示实际 Agent，路由错误显示候选 Agent。web/src/views/AskAiView.vue：结果顶部
   显示 decision 摘要（路由 Agent / 澄清候选 / 未路由原因）并保留完整 JSON。
-- web/dist 重新构建：vite build 产出 dist/assets/index-BvW5XJ2g.js（240.36 kB）、
-  更新 index-B2ek_euY.css 与 index.html，移除旧 index-GoGzHTMG.js。
+- web/dist 重新构建：vite build 产出 dist/assets/index-BvW5XJ2g.js（240.36 kB）并把
+  index.html 指向新文件（旧 index-GoGzHTMG.js 重命名）。
 - docs/contracts/console.md 先于代码记录新端点、入口路由、审计、Vue 行为与守护用例；
   tests/security/test_authz_matrix.py 登记 /api/semantics/decide（chat.run）与
   /api/import/bindings（semantics.write）。
 - docs/PROGRESS.md 记录 SLICE-408 合并与 SLICE-409 实现中。
+
+独立验证修复（验证代理首轮 PASS 但指出低风险缺口，已修复后复审）
+- `/api/ask-ai` 无术语表分支补写 routing.decision 审计（与 /api/chat 一致），新增回归用例
+  test_ask_ai_no_scheme_audits_routing_decision，替换原占位断言。
+- docs/contracts/semantics.md 补控制台接入契约指针；console.md 明确绑定导入按 agent_ref.id
+  匹配已加载 Agent（版本/digest 不参与加载侧校验）。
+- 已知保留项：/api/ask-ai 的 hits 仍由 route_request 给出（契约兼容字段），治理过滤只体现在
+  decision；调用方应按 decision 决定是否执行。
 
 定向测试
 $ ./.venv/Scripts/python.exe -m pytest -q tests/test_console.py \
@@ -72,4 +80,4 @@ $ ./.venv/Scripts/python.exe scripts/check.py --full
 [PASS] sast
 [PASS] deps
 [PASS] secrets
-ALL PASS（3327 passed, 132 skipped; 覆盖率 81.33%）
+ALL PASS（3327 passed, 132 skipped; 覆盖率 81.35%）

@@ -377,7 +377,28 @@ def test_bindings_store_flags_are_mutually_exclusive():
     assert raised.value.code == 1
 
 
-def test_index_includes_bindings_import_and_decision_copy():
-    with TestClient(build_console_app(_agents(), auth_token="secret")) as client:
-        page = client.get("/")
-    assert "ADK Console" in page.text
+def test_ask_ai_no_scheme_audits_routing_decision(tmp_path):
+    terminology = FileConceptSchemeStore(tmp_path / "terminology")
+    bindings = FileCapabilityBindingStore(tmp_path / "bindings")
+    app = build_console_app(
+        _agents(),
+        auth_token="secret",
+        roles=["admin"],
+        terminology=terminology,
+        bindings=bindings,
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/ask-ai",
+            json={"text": "帮我查订单", "bindings": []},
+            headers=AUTH,
+        )
+        assert response.status_code == 200
+        data = response.json()
+        decisions = [e for e in _audit(client) if e["action"] == "routing.decision"]
+
+    assert data["hits"] == []
+    assert data["scheme_id"] is None
+    assert data["decision"]["decision"] == "none"
+    assert len(decisions) == 1
+    assert decisions[0]["target"] == "none"

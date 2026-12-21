@@ -493,7 +493,7 @@ Prometheus 文本格式 0.0.4。和其他 `/api/*` 一样需要 bearer token。
 
 ## `POST /api/import/bindings` -> `[CapabilityBinding]`
 
-请求体是 `CapabilityBinding` JSON 数组。需要 `semantics.write` 能力（admin + operator），缺少返回 403 `forbidden`，先于配置检查与请求体解析。未配置术语表返回 404 `terminology_not_configured`，未配置绑定 store 返回 404 `bindings_not_configured`。校验：结构非法、`agent_ref` 缺失、概念不存在、已加载 Agent 不存在、或配置了工具目录而 `tool_id` 不在目录中，统一返回 400 `invalid_binding`；空数组合法（清空租户绑定）。校验通过后原子替换调用方租户绑定，返回绑定数组并写一条 `bindings.import` 审计。
+请求体是 `CapabilityBinding` JSON 数组。需要 `semantics.write` 能力（admin + operator），缺少返回 403 `forbidden`，先于配置检查与请求体解析。未配置术语表返回 404 `terminology_not_configured`，未配置绑定 store 返回 404 `bindings_not_configured`。校验：结构非法、`agent_ref` 缺失、概念不存在、已加载 Agent 不存在（按 `agent_ref.id` 匹配，版本与 digest 不参与加载侧校验）、或配置了工具目录而 `tool_id` 不在目录中，统一返回 400 `invalid_binding`；空数组合法（清空租户绑定）。校验通过后原子替换调用方租户绑定，返回绑定数组并写一条 `bindings.import` 审计。
 
 ## `POST /api/import/terminology` -> `ConceptScheme`
 

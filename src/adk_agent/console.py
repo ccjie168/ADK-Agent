@@ -4659,6 +4659,7 @@ def build_console_app(
             return JSONResponse({"error": "invalid_binding"}, status_code=400)
         if not schemes:
             decision = RouteDecision(decision="none", reason="no concept scheme configured")
+            await _audit_routing_decision(caller, request, decision, text)
             return {
                 "hits": [],
                 "scheme_id": None,

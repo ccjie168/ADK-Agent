@@ -45,8 +45,10 @@
   -> `tests/test_console_intent_routing.py::test_chat_route_applies_governance_filter`
 - [ ] `/api/semantics/decide` 按调用方 `data_classes` 在决策前剔除候选
   -> `tests/test_console_intent_routing.py::test_semantics_decide_endpoint_applies_data_class_filter`
-- [ ] `/api/ask-ai` 读取绑定 store 并返回 `decision`，保留 `hits`
+- [ ] `/api/ask-ai` 读取绑定 store 并返回 `decision`，保留 `hits`；无术语表时同样写
+  `routing.decision` 审计
   -> `tests/test_console_intent_routing.py::test_ask_ai_returns_decision_and_uses_stored_bindings`
+  -> `tests/test_console_intent_routing.py::test_ask_ai_no_scheme_audits_routing_decision`
 - [ ] 绑定导入需要 `semantics.write`，拒绝缺 `agent_ref` 或未知概念，成功后写审计
   -> `tests/test_console_intent_routing.py::test_import_bindings_requires_semantics_write`
   -> `tests/test_console_intent_routing.py::test_import_bindings_validates_agent_ref_and_concept`
