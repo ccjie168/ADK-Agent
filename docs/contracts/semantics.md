@@ -87,6 +87,28 @@
 `single` 必须有 `selected` 且它在 `candidates` 中；`clarify` 至少两个候选且没有 `selected`；
 `none` / `fallback` 的 `selected` 必须为空。契约 schema：`docs/contracts/route_decision.schema.json`。
 
+### 强化路由与治理过滤（SLICE-408）
+
+`route_decision(text, scheme, bindings, *, capabilities=None, data_classes=None, domains=()) -> RouteDecision`
+面向 Agent 做确定性路由；`route_request` 保持原有子串行为不变。流程：
+
+1. **归一化**：请求文本与标签做 NFKC 与大小写折叠后匹配；`matched_label` 保留术语表原值。
+2. **否定抑制**：匹配位置前 4 字内出现中文否定词（`不要`/`不用`/`不需要`/`无需`/`不是`/`别` 等；
+   单字 `别` 避开 `特别/区别` 等前缀）或前 24 字符内出现英文否定词（`do not`/`don't`/`not`/
+   `without`/`no need`，按词边界）时该次命中视为否定；同一概念仍有非否定命中则保留。
+3. **打分**：`score = 标签权重（pref=3, alt=2, hidden=1）+ 0.5 × broader 链深度 + 0.1 × 命中标签数`
+   （同一概念多标签命中取最高权重并累加命中数）。
+4. **候选与治理过滤（决策之前）**：概念经 `CapabilityBinding` 展开为 `RouteCandidate`；`agent_ref`
+   为空的旧绑定不进入候选；`required_capability` 不在 `capabilities`（`None` 视为不限制）时剔除；
+   绑定的 `data_classes`（缺省时取同概念 `DataDomain.sensitivity` 集合）与调用方 `data_classes`
+   （`None` 视为不限制）无交集时剔除。匹配到概念但全部候选被剔除 → `fallback`；无标签命中 → `none`。
+5. **决策**：候选按 `score` 降序，同分保持概念/绑定顺序。最高候选 Agent 与次高不同 Agent 的分数比
+   `>= 0.8` → `clarify`（返回候选、无 `selected`）；否则 `single` 选中最高候选；同一 Agent 的多个
+   绑定不算歧义。`reason` 只含分数或计数字段，不含请求原文。
+
+`evaluate_routing` 使用 `route_decision`：用例 `roles` 非空时经 `capabilities_for_roles` 映射为能力
+集合，`roles=[]` 视为不限制（`capabilities=None`）；`data_classes` 作为调用方数据范围。
+
 ## 路由评估集（ADR-0065）
 
 `RoutingEvalCase` 是一个标注样例：`id`、`utterance`（非空）、`expected_agent`、可选
@@ -114,7 +136,7 @@
 `examples/semantics/`（`routing_eval_set.json`、`concept_scheme.json`、`bindings.json`，60 条用例、
 12 个概念、12 条绑定）。`capabilities_for_roles(roles)` 把内建角色名映射为控制台能力集合供评估用例使用
 （`admin` → 全部；`operator`/`ops`/`approver` → operator；`publisher`/`developer` → publisher；
-`business` → business；其余或空 → base）。
+`business` → business；其余或空 → base；评估器对 `roles=[]` 传 `capabilities=None` 表示不限制）。
 
 ## 存储
 
@@ -161,3 +183,6 @@ MVP 不引入 RLS。存储不可用（坏 DSN、驱动缺失）统一抛 `Concep
 - `tests/test_routing_eval_metrics.py::test_report_thresholds_at_exact_boundary_pass`
 - `tests/test_routing_eval_seed.py::test_seed_scheme_and_bindings_validate`
 - `tests/test_routing_eval_seed.py::test_seed_eval_set_loads_and_covers_five_scenarios`
+- `tests/test_semantic_routing_engine.py::test_route_decision_filters_by_required_capability_before_selection`
+- `tests/test_semantic_routing_engine.py::test_route_decision_ignores_negated_mentions`
+- `tests/test_routing_eval_seed_goals.py::test_seed_eval_set_meets_thresholds`
