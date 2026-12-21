@@ -19,6 +19,7 @@ AUTH = {"Authorization": "Bearer secret"}
 # (method, path pattern, required capability or "authenticated").
 MATRIX = [
     ("GET", r"/api/agents", "authenticated"),
+    ("GET", r"/api/bindings", "ops.read"),
     ("GET", r"/api/approvals", "approvals.read"),
     ("GET", r"/api/approvals/history", "approvals.read"),
     ("POST", r"/api/approvals/\{[^}]+\}", "approvals.decide"),
@@ -81,6 +82,8 @@ MATRIX = [
     ("PUT", r"/api/roles/\{[^}]+\}", "roles.manage"),
     ("DELETE", r"/api/roles/\{[^}]+\}", "roles.manage"),
     ("GET", r"/api/runs", "runs.read"),
+    ("POST", r"/api/routing/feedback", "chat.run"),
+    ("GET", r"/api/routing/feedback", "semantics.write"),
     ("GET", r"/api/scenarios", "runs.read"),
     ("POST", r"/api/scenarios/\{[^}]+\}/connectors/\{[^}]+\}/provision", "registry.compose"),
     ("POST", r"/api/scenarios/\{[^}]+\}/instantiate", "registry.compose"),

@@ -509,6 +509,35 @@ Prometheus 文本格式 0.0.4。和其他 `/api/*` 一样需要 bearer token。
 
 语义层绑定 store 由 `--bindings-dir` / `--bindings-db` 配置（互斥，同时给出进程退出 1），分别使用文件与 Postgres 后端。
 
+## `GET /api/bindings` -> `[CapabilityBinding]`
+
+返回当前租户能力绑定列表。需要 `ops.read` 能力，缺少返回 403 `forbidden`，先于配置检查。
+未配置 `--bindings-dir` / `--bindings-db` 返回 404 `bindings_not_configured`；存储不可用返回 503
+`bindings_unavailable`。
+
+## 路由反馈（ADR-0066）
+
+控制台以 `--routing-feedback-dir` / `--routing-feedback-db`（互斥，同时给出进程退出 1）配置
+`RoutingFeedbackStore`。
+
+### `POST /api/routing/feedback` -> `RoutingFeedbackSignal`
+
+需要 `chat.run` 能力，缺少返回 403 `forbidden`，先于配置检查与请求体解析。请求体允许字段：
+`utterance`（必填）、`kind`（必填）、`source`、`chosen_agent`、`expected_agent`、
+`decision_snapshot`、`data_class`；`tenant`、`signal_id`、`created_at`、`review_status` 由服务端
+生成，出现未知字段返回 400 `invalid_request`，模型校验失败返回 400 `invalid_feedback`。未配置反馈
+store 返回 404 `routing_feedback_not_configured`，存储不可用返回 503 `routing_feedback_unavailable`。
+写入前按 `FEEDBACK_RETENTION_DAYS = 90` 惰性清理调用方租户过期反馈；成功后返回信号 JSON 并写一条
+`routing.feedback` 审计（`target` 为 kind，`args_hash = hash(utterance)`，
+`result_hash = hash(signal JSON)`，`data_classes = [signal.data_class]`）。
+
+### `GET /api/routing/feedback` -> `[RoutingFeedbackSignal]`
+
+需要 `semantics.write` 能力，缺少返回 403 `forbidden`，先于配置检查。可选查询参数
+`status=pending|accepted|rejected`，非法值返回 400 `invalid_request`；按写入顺序返回调用方租户的
+反馈列表。未配置反馈 store 返回 404 `routing_feedback_not_configured`，存储不可用返回 503
+`routing_feedback_unavailable`。
+
 ## `GET /api/live` -> `text/event-stream`
 
 SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 时间戳>}`），客户端断开即停止。tick 只含时间戳，不含业务数据；业务数据仍由各 `/api/*` 按能力查询。
@@ -1297,3 +1326,6 @@ MCP 登记也用这个端点，请求体是 `ConnectorSpec` 加一个可选信�
 - `tests/test_console_intent_routing.py::test_semantics_decide_endpoint_applies_data_class_filter`
 - `tests/test_console_intent_routing.py::test_import_bindings_requires_semantics_write`
 - `tests/test_console_intent_routing.py::test_ask_ai_returns_decision_and_uses_stored_bindings`
+- `tests/test_console_routing_feedback.py::test_post_feedback_uses_caller_tenant_and_audits`
+- `tests/test_console_routing_feedback.py::test_get_feedback_requires_semantics_write_and_filters`
+- `tests/test_console_routing_feedback.py::test_get_bindings_lists_tenant_bindings`

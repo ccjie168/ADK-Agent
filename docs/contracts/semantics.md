@@ -145,6 +145,23 @@
 （`admin` → 全部；`operator`/`ops`/`approver` → operator；`publisher`/`developer` → publisher；
 `business` → business；其余或空 → base；评估器对 `roles=[]` 传 `capabilities=None` 表示不限制）。
 
+### 路由反馈（ADR-0066 / SLICE-410）
+
+`RoutingFeedbackSignal` 是租户级反馈信号（schema：`docs/contracts/routing_feedback_signal.schema.json`）：
+
+- `signal_id`（安全标识）、`tenant`、`utterance`（1–2000 字）、`kind`（`clarify_choice` /
+  `user_correction` / `manual_escalation` / `low_success_rate` / `negative_feedback`）、
+  `source`（`console_chat` / `ask_ai` / `api` / `eval`，缺省 `api`）、可选 `chosen_agent` /
+  `expected_agent` / `decision_snapshot`（`RouteDecision`）、`data_class`（`DataClass`，缺省
+  `internal`）、带时区的 `created_at`、`review_status`（`pending` / `accepted` / `rejected`，缺省
+  `pending`）。`FEEDBACK_RETENTION_DAYS = 90` 为默认保留期。
+
+`RoutingFeedbackStore` 端口按租户保存反馈：`add(tenant, signal)` 追加、`list(tenant)` 按写入顺序
+列出、`purge_expired(tenant, before)` 删除 `created_at < before` 的信号并返回删除数。文件后端
+`<root>/<tenant>/feedback.json`（JSON 数组，`safe_join` 校验租户段，原子写）与 Postgres 后端
+`adk_routing_feedback`（主键 `(tenant, signal_id)`，`payload` jsonb，`created_at` timestamptz）。
+文件损坏、DSN 错误或驱动缺失统一抛 `RoutingFeedbackStoreUnavailable`。
+
 ## 存储
 
 `ConceptSchemeStore` 端口存整个 `ConceptScheme`，键是 `(tenant, scheme_id)`；`tenant` 是存储键，
@@ -193,3 +210,7 @@ MVP 不引入 RLS。存储不可用（坏 DSN、驱动缺失）统一抛 `Concep
 - `tests/test_semantic_routing_engine.py::test_route_decision_filters_by_required_capability_before_selection`
 - `tests/test_semantic_routing_engine.py::test_route_decision_ignores_negated_mentions`
 - `tests/test_routing_eval_seed_goals.py::test_seed_eval_set_meets_thresholds`
+- `tests/test_routing_feedback.py::test_feedback_signal_roundtrip_and_defaults`
+- `tests/test_routing_feedback.py::test_feedback_store_add_list_tenant_isolation`
+- `tests/test_routing_feedback.py::test_feedback_store_corrupt_file_raises_unavailable`
+- `tests/test_console_routing_feedback.py::test_post_feedback_uses_caller_tenant_and_audits`

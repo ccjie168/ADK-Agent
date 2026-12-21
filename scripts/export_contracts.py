@@ -41,7 +41,12 @@ from adk_agent.core import (  # noqa: E402
     ToolGatewayRequest,
 )
 from adk_agent.identity.oidc import OidcConfig  # noqa: E402
-from adk_agent.semantics import CapabilityBinding, RouteDecision, RoutingEvalSet  # noqa: E402
+from adk_agent.semantics import (  # noqa: E402
+    CapabilityBinding,
+    RouteDecision,
+    RoutingEvalSet,
+    RoutingFeedbackSignal,
+)
 
 CONTRACTS = ROOT / "docs" / "contracts"
 
@@ -76,6 +81,7 @@ SCHEMAS: dict[str, type[BaseModel]] = {
     "capability_binding.schema.json": CapabilityBinding,
     "route_decision.schema.json": RouteDecision,
     "routing_eval_set.schema.json": RoutingEvalSet,
+    "routing_feedback_signal.schema.json": RoutingFeedbackSignal,
 }
 
 
