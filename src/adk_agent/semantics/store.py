@@ -7,7 +7,9 @@ from datetime import datetime
 from typing import Protocol
 
 from .capability import CapabilityBinding
+from .evaluation import RoutingEvalSet
 from .feedback import RoutingFeedbackSignal
+from .suggestion import RoutingSuggestion
 from .terminology import ConceptScheme
 
 
@@ -43,11 +45,35 @@ class RoutingFeedbackStore(Protocol):
     async def purge_expired(self, tenant: str, before: datetime) -> int: ...
 
 
+class RoutingSuggestionStoreUnavailable(Exception):
+    """The routing suggestion store cannot be reached or written."""
+
+
+class RoutingSuggestionStore(Protocol):
+    async def add(self, tenant: str, suggestion: RoutingSuggestion) -> RoutingSuggestion: ...
+    async def save(self, tenant: str, suggestion: RoutingSuggestion) -> RoutingSuggestion: ...
+    async def list(self, tenant: str) -> list[RoutingSuggestion]: ...
+    async def get(self, tenant: str, suggestion_id: str) -> RoutingSuggestion | None: ...
+
+
+class RoutingEvalSetStoreUnavailable(Exception):
+    """The routing eval set store cannot be reached or written."""
+
+
+class RoutingEvalSetStore(Protocol):
+    async def save(self, tenant: str, eval_set: RoutingEvalSet) -> RoutingEvalSet: ...
+    async def current(self, tenant: str, suite_id: str) -> RoutingEvalSet | None: ...
+
+
 __all__ = [
     "CapabilityBindingStore",
     "CapabilityBindingStoreUnavailable",
     "ConceptSchemeStore",
     "ConceptSchemeStoreUnavailable",
+    "RoutingEvalSetStore",
+    "RoutingEvalSetStoreUnavailable",
     "RoutingFeedbackStore",
     "RoutingFeedbackStoreUnavailable",
+    "RoutingSuggestionStore",
+    "RoutingSuggestionStoreUnavailable",
 ]

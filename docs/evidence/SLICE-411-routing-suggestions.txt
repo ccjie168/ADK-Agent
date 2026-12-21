@@ -1,0 +1,66 @@
+SLICE-411 路由建议聚合与人工审核（ADR-0066 切片 2）
+日期: 2026-12-22
+分支: slice-411-routing-suggestions
+基线: d47a965 (SLICE-410 合并 #527)
+依据: docs/decisions/ADR-0066-routing-feedback-and-model-selector.md（2026-12-22 用户确认 Accepted）
+
+红态（实现前测试在基线 d47a965 的临时只读 worktree 上运行）
+$ PYTHONPATH=<base>/src .venv/Scripts/python.exe -m pytest -q \
+    tests/test_routing_suggestions.py tests/test_console_routing_suggestions.py
+结果: 2 个模块收集失败（ModuleNotFoundError: No module named
+'adk_agent.registry.routing_eval_sets'；同步缺 RoutingSuggestion 模型、建议 store
+与 /api/routing/suggestions* 端点）。
+
+实现
+- src/adk_agent/semantics/suggestion.py: RoutingSuggestion（kind 四值、payload 按 kind 校验：
+  add_label 字段/类型校验、add_binding/update_binding 校验 CapabilityBinding、add_eval_case 校验
+  RoutingEvalCase；status、reviewer、带时区时间、review_note ≤500）。
+- src/adk_agent/semantics/store.py: RoutingSuggestionStore 与 RoutingEvalSetStore 端口及
+  unavailable 异常；__init__.py 导出。
+- src/adk_agent/registry/routing_suggestions.py: FileRoutingSuggestionStore
+  （<root>/<tenant>/suggestions.json，add 拒绝重复 id，save upsert，list/get，损坏抛 unavailable）。
+- src/adk_agent/registry/routing_suggestions_postgres.py: PostgresRoutingSuggestionStore
+  （adk_routing_suggestions 主键 (tenant, suggestion_id)，payload jsonb，add/save/list/get）。
+- src/adk_agent/registry/routing_eval_sets.py: FileRoutingEvalSetStore
+  （<root>/<tenant>/eval_sets.json，按 suite_id 保留多版本，current 取版本号最大，save 覆盖同版本）。
+- src/adk_agent/console.py:
+  * build_console_app / run_console 新增 routing_suggestions 与 routing_eval 参数。
+  * POST /api/routing/suggestions/aggregate（semantics.write）：从澄清选择/用户纠正反馈生成
+    add_eval_case 建议（id=fb-<signal_id>），按 kind+payload 去重并合并 evidence signal ids，不改资产。
+  * GET /api/routing/suggestions（semantics.write）：?status=pending|accepted|rejected 过滤。
+  * POST /api/routing/suggestions/{id}/decide（semantics.write）：accept/reject；拒绝记录状态/审核人/
+    时间/理由；采纳按 kind 写既有 store：add_label 更新术语表（重复标签 409 label_exists）、
+    add_binding/update_binding 更新绑定 store（校验概念/工具/已加载 Agent/agent_ref 必填；
+    409 binding_exists / 404 binding_not_found）、add_eval_case 追加 tenant-feedback 评估集新版本
+    （409 eval_case_exists）；非 pending 409 suggestion_not_pending；写 routing.suggestion.review 审计
+    （target=<decision>:<kind>，args_hash=hash(请求体)，result_hash=hash(建议 JSON)）。
+- src/adk_agent/cli.py: --routing-suggestions-dir / --routing-suggestions-db（互斥）与
+  --routing-eval-dir，传入 run_console。
+- scripts/export_contracts.py: 导出 routing_suggestion.schema.json。
+- tests/security/test_authz_matrix.py: 登记 aggregate（POST）、列表（GET）、decide（POST）三条
+  semantics.write 路由。
+- docs/contracts/semantics.md、console.md 先记录建议模型、存储、端点与守护用例；PROGRESS 记录
+  SLICE-410 合并与 SLICE-411 实现中。
+
+定向测试
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_routing_suggestions.py \
+    tests/test_console_routing_suggestions.py tests/test_console_routing_feedback.py \
+    tests/security/test_authz_matrix.py tests/core/test_contracts.py tests/test_console.py
+76 passed, 1 skipped（Postgres 用例因未设置 TEST_POSTGRES_URL 跳过）
+
+全量门禁
+$ ./.venv/Scripts/python.exe scripts/check.py --fast
+[PASS] format / lint / types / layering / specs / test / secrets
+ALL PASS（3353 passed, 134 skipped; 覆盖率 81.22%）
+
+$ ./.venv/Scripts/python.exe scripts/check.py --full
+[PASS] format
+[PASS] lint
+[PASS] types
+[PASS] layering
+[PASS] specs
+[PASS] test
+[PASS] sast
+[PASS] deps
+[PASS] secrets
+ALL PASS（3353 passed, 134 skipped; 覆盖率 81.22%）

@@ -33,9 +33,14 @@ from .store import (
     CapabilityBindingStoreUnavailable,
     ConceptSchemeStore,
     ConceptSchemeStoreUnavailable,
+    RoutingEvalSetStore,
+    RoutingEvalSetStoreUnavailable,
     RoutingFeedbackStore,
     RoutingFeedbackStoreUnavailable,
+    RoutingSuggestionStore,
+    RoutingSuggestionStoreUnavailable,
 )
+from .suggestion import RoutingSuggestion, SuggestionKind, SuggestionStatus
 from .terminology import Concept, ConceptMapping, ConceptScheme, MappingKind, Term
 
 __all__ = [
@@ -60,9 +65,16 @@ __all__ = [
     "RoutedCapability",
     "RoutingEvalCase",
     "RoutingEvalCaseResult",
+    "RoutingEvalSetStore",
+    "RoutingEvalSetStoreUnavailable",
     "RoutingFeedbackSignal",
     "RoutingFeedbackStore",
     "RoutingFeedbackStoreUnavailable",
+    "RoutingSuggestion",
+    "RoutingSuggestionStore",
+    "RoutingSuggestionStoreUnavailable",
+    "SuggestionKind",
+    "SuggestionStatus",
     "RoutingEvalReport",
     "RoutingEvalSet",
     "RoutingThresholds",

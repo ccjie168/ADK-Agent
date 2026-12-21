@@ -46,6 +46,7 @@ from adk_agent.semantics import (  # noqa: E402
     RouteDecision,
     RoutingEvalSet,
     RoutingFeedbackSignal,
+    RoutingSuggestion,
 )
 
 CONTRACTS = ROOT / "docs" / "contracts"
@@ -82,6 +83,7 @@ SCHEMAS: dict[str, type[BaseModel]] = {
     "route_decision.schema.json": RouteDecision,
     "routing_eval_set.schema.json": RoutingEvalSet,
     "routing_feedback_signal.schema.json": RoutingFeedbackSignal,
+    "routing_suggestion.schema.json": RoutingSuggestion,
 }
 
 

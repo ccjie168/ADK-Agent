@@ -185,9 +185,16 @@ from .semantics import (
     ConceptSchemeStore,
     ConceptSchemeStoreUnavailable,
     RouteDecision,
+    RoutingEvalCase,
+    RoutingEvalSet,
+    RoutingEvalSetStore,
+    RoutingEvalSetStoreUnavailable,
     RoutingFeedbackSignal,
     RoutingFeedbackStore,
     RoutingFeedbackStoreUnavailable,
+    RoutingSuggestion,
+    RoutingSuggestionStore,
+    RoutingSuggestionStoreUnavailable,
     route_decision,
     route_request,
     validate_capability_bindings,
@@ -226,6 +233,9 @@ _FEEDBACK_BODY_FIELDS = frozenset(
     }
 )
 _FEEDBACK_STATUSES = frozenset({"pending", "accepted", "rejected"})
+_SUGGESTION_STATUSES = frozenset({"pending", "accepted", "rejected"})
+_EVAL_SUITE_ID = "tenant-feedback"
+_SUGGESTION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _TRACE_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 _SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
 _SAFE_TENANT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
@@ -3105,6 +3115,8 @@ def build_console_app(
     terminology: ConceptSchemeStore | None = None,
     bindings: CapabilityBindingStore | None = None,
     routing_feedback: RoutingFeedbackStore | None = None,
+    routing_suggestions: RoutingSuggestionStore | None = None,
+    routing_eval: RoutingEvalSetStore | None = None,
     model_config_store: ModelConfigStore | None = None,
     model_providers: Any | None = None,
     model_keys: Any | None = None,
@@ -4686,6 +4698,293 @@ def build_console_app(
         if status_filter is not None:
             signals = [item for item in signals if item.review_status == status_filter]
         return [item.model_dump(mode="json") for item in signals]
+
+    async def _apply_suggestion(
+        caller: Principal, suggestion: RoutingSuggestion
+    ) -> JSONResponse | None:
+        payload = suggestion.payload
+        if suggestion.kind == "add_label":
+            if terminology is None:
+                return JSONResponse({"error": "terminology_not_configured"}, status_code=404)
+            try:
+                scheme = await terminology.get(caller.tenant, str(payload["scheme_id"]))
+            except ConceptSchemeStoreUnavailable:
+                return JSONResponse({"error": "terminology_unavailable"}, status_code=503)
+            if scheme is None:
+                return JSONResponse({"error": "scheme_not_found"}, status_code=404)
+            dumped = scheme.model_dump(mode="json")
+            concept = next(
+                (c for c in dumped["concepts"] if c["concept_id"] == payload["concept_id"]),
+                None,
+            )
+            if concept is None:
+                return JSONResponse({"error": "concept_not_found"}, status_code=404)
+            value = str(payload["label"])
+            label_kind = str(payload.get("label_kind", "alt"))
+            language = str(payload.get("language", "zh"))
+            existing_labels = (
+                concept["pref_labels"] + concept["alt_labels"] + concept["hidden_labels"]
+            )
+            if any(item["value"].lower() == value.lower() for item in existing_labels):
+                return JSONResponse({"error": "label_exists"}, status_code=409)
+            if label_kind == "pref" and any(
+                item["language"] == language for item in concept["pref_labels"]
+            ):
+                return JSONResponse({"error": "label_exists"}, status_code=409)
+            key = {
+                "pref": "pref_labels",
+                "alt": "alt_labels",
+                "hidden": "hidden_labels",
+            }[label_kind]
+            concept[key].append({"value": value, "language": language})
+            try:
+                await terminology.put(caller.tenant, ConceptScheme.model_validate(dumped))
+            except (ValidationError, ConceptSchemeStoreUnavailable):
+                return JSONResponse({"error": "invalid_suggestion"}, status_code=409)
+            return None
+        if suggestion.kind in {"add_binding", "update_binding"}:
+            if terminology is None:
+                return JSONResponse({"error": "terminology_not_configured"}, status_code=404)
+            if bindings is None:
+                return JSONResponse({"error": "bindings_not_configured"}, status_code=404)
+            try:
+                binding = CapabilityBinding.model_validate(payload)
+            except ValidationError:
+                return JSONResponse({"error": "invalid_suggestion"}, status_code=409)
+            try:
+                schemes = await terminology.list(caller.tenant)
+            except ConceptSchemeStoreUnavailable:
+                return JSONResponse({"error": "terminology_unavailable"}, status_code=503)
+            try:
+                existing_bindings = await bindings.list(caller.tenant)
+            except CapabilityBindingStoreUnavailable:
+                return JSONResponse({"error": "bindings_unavailable"}, status_code=503)
+            concept_ids = {concept.concept_id for scheme in schemes for concept in scheme.concepts}
+            if tool_catalog is not None:
+                tool_ids = {tool.tool_id for tool in tool_catalog.tools}
+            else:
+                tool_ids = {item.tool_id for item in existing_bindings} | {binding.tool_id}
+            try:
+                validate_capability_bindings(
+                    [binding],
+                    concept_ids=concept_ids,
+                    tool_ids=tool_ids,
+                    require_agent_ref=True,
+                )
+            except ValueError:
+                return JSONResponse({"error": "invalid_suggestion"}, status_code=409)
+            if binding.agent_ref is None or binding.agent_ref.id not in agents:
+                return JSONResponse({"error": "invalid_suggestion"}, status_code=409)
+            found = any(item.capability_id == binding.capability_id for item in existing_bindings)
+            if suggestion.kind == "add_binding" and found:
+                return JSONResponse({"error": "binding_exists"}, status_code=409)
+            if suggestion.kind == "update_binding" and not found:
+                return JSONResponse({"error": "binding_not_found"}, status_code=404)
+            if suggestion.kind == "add_binding":
+                updated_bindings = [*existing_bindings, binding]
+            else:
+                updated_bindings = [
+                    binding if item.capability_id == binding.capability_id else item
+                    for item in existing_bindings
+                ]
+            try:
+                await bindings.replace(caller.tenant, updated_bindings)
+            except CapabilityBindingStoreUnavailable:
+                return JSONResponse({"error": "bindings_unavailable"}, status_code=503)
+            return None
+        if routing_eval is None:
+            return JSONResponse({"error": "routing_eval_not_configured"}, status_code=404)
+        try:
+            case = RoutingEvalCase.model_validate(payload)
+        except ValidationError:
+            return JSONResponse({"error": "invalid_suggestion"}, status_code=409)
+        try:
+            current = await routing_eval.current(caller.tenant, _EVAL_SUITE_ID)
+        except RoutingEvalSetStoreUnavailable:
+            return JSONResponse({"error": "routing_eval_unavailable"}, status_code=503)
+        cases = list(current.cases) if current is not None else []
+        if any(item.id == case.id for item in cases):
+            return JSONResponse({"error": "eval_case_exists"}, status_code=409)
+        version = (
+            str(int(current.version) + 1)
+            if current is not None and current.version.isdigit()
+            else "1"
+        )
+        try:
+            await routing_eval.save(
+                caller.tenant,
+                RoutingEvalSet(
+                    suite_id=_EVAL_SUITE_ID,
+                    version=version,
+                    cases=[*cases, case],
+                ),
+            )
+        except RoutingEvalSetStoreUnavailable:
+            return JSONResponse({"error": "routing_eval_unavailable"}, status_code=503)
+        return None
+
+    @app.post("/api/routing/suggestions/aggregate")
+    async def aggregate_suggestions(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "semantics.write")
+        if denied is not None:
+            return denied
+        if routing_feedback is None:
+            return JSONResponse({"error": "routing_feedback_not_configured"}, status_code=404)
+        if routing_suggestions is None:
+            return JSONResponse({"error": "routing_suggestions_not_configured"}, status_code=404)
+        try:
+            signals = await routing_feedback.list(caller.tenant)
+            existing = await routing_suggestions.list(caller.tenant)
+        except (RoutingFeedbackStoreUnavailable, RoutingSuggestionStoreUnavailable):
+            return JSONResponse({"error": "routing_suggestions_unavailable"}, status_code=503)
+        by_key: dict[str, RoutingSuggestion] = {}
+        for item in existing:
+            key = json.dumps(
+                {"kind": item.kind, "payload": item.payload},
+                sort_keys=True,
+                ensure_ascii=False,
+            )
+            by_key[key] = item
+        now = datetime.now(timezone.utc)
+        changed: list[RoutingSuggestion] = []
+        for signal in signals:
+            if signal.kind not in {"clarify_choice", "user_correction"}:
+                continue
+            agent = signal.chosen_agent or signal.expected_agent
+            if not agent:
+                continue
+            case = {
+                "id": f"fb-{signal.signal_id}",
+                "utterance": signal.utterance,
+                "expected_agent": agent,
+            }
+            key = json.dumps(
+                {"kind": "add_eval_case", "payload": case},
+                sort_keys=True,
+                ensure_ascii=False,
+            )
+            if key in by_key:
+                current = by_key[key]
+                if signal.signal_id not in current.evidence_signal_ids:
+                    updated = RoutingSuggestion.model_validate(
+                        {
+                            **current.model_dump(mode="json"),
+                            "evidence_signal_ids": [
+                                *current.evidence_signal_ids,
+                                signal.signal_id,
+                            ],
+                        }
+                    )
+                    by_key[key] = updated
+                    changed.append(updated)
+                continue
+            suggestion = RoutingSuggestion(
+                suggestion_id=uuid.uuid4().hex,
+                tenant=caller.tenant,
+                kind="add_eval_case",
+                payload=case,
+                evidence_signal_ids=[signal.signal_id],
+                created_at=now,
+            )
+            by_key[key] = suggestion
+            changed.append(suggestion)
+        try:
+            for item in changed:
+                await routing_suggestions.save(caller.tenant, item)
+            stored = await routing_suggestions.list(caller.tenant)
+        except RoutingSuggestionStoreUnavailable:
+            return JSONResponse({"error": "routing_suggestions_unavailable"}, status_code=503)
+        return [item.model_dump(mode="json") for item in stored]
+
+    @app.get("/api/routing/suggestions")
+    async def list_suggestions(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "semantics.write")
+        if denied is not None:
+            return denied
+        if routing_suggestions is None:
+            return JSONResponse({"error": "routing_suggestions_not_configured"}, status_code=404)
+        status_filter = request.query_params.get("status")
+        if status_filter is not None and status_filter not in _SUGGESTION_STATUSES:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        try:
+            items = await routing_suggestions.list(caller.tenant)
+        except RoutingSuggestionStoreUnavailable:
+            return JSONResponse({"error": "routing_suggestions_unavailable"}, status_code=503)
+        if status_filter is not None:
+            items = [item for item in items if item.status == status_filter]
+        return [item.model_dump(mode="json") for item in items]
+
+    @app.post("/api/routing/suggestions/{suggestion_id}/decide")
+    async def decide_suggestion(request: Request, suggestion_id: str) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "semantics.write")
+        if denied is not None:
+            return denied
+        if routing_suggestions is None:
+            return JSONResponse({"error": "routing_suggestions_not_configured"}, status_code=404)
+        if not _SUGGESTION_ID.fullmatch(suggestion_id):
+            return JSONResponse({"error": "suggestion_not_found"}, status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        if not isinstance(body, dict) or set(body) - {"decision", "note"}:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        decision = body.get("decision")
+        note = body.get("note")
+        if decision not in {"accept", "reject"} or (note is not None and not isinstance(note, str)):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        try:
+            suggestion = await routing_suggestions.get(caller.tenant, suggestion_id)
+        except RoutingSuggestionStoreUnavailable:
+            return JSONResponse({"error": "routing_suggestions_unavailable"}, status_code=503)
+        if suggestion is None:
+            return JSONResponse({"error": "suggestion_not_found"}, status_code=404)
+        if suggestion.status != "pending":
+            return JSONResponse({"error": "suggestion_not_pending"}, status_code=409)
+        now = datetime.now(timezone.utc)
+        if decision == "accept":
+            error = await _apply_suggestion(caller, suggestion)
+            if error is not None:
+                return error
+            next_status = "accepted"
+        else:
+            next_status = "rejected"
+        try:
+            updated = RoutingSuggestion.model_validate(
+                {
+                    **suggestion.model_dump(mode="json"),
+                    "status": next_status,
+                    "reviewer": caller.subject,
+                    "reviewed_at": now,
+                    "review_note": note,
+                }
+            )
+        except ValidationError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        try:
+            saved = await routing_suggestions.save(caller.tenant, updated)
+        except RoutingSuggestionStoreUnavailable:
+            return JSONResponse({"error": "routing_suggestions_unavailable"}, status_code=503)
+        await audit.emit(
+            AuditEvent(
+                event_id=uuid.uuid4().hex,
+                run_id=uuid.uuid4().hex,
+                trace_id=_trace_id(request),
+                tenant=caller.tenant,
+                principal=caller,
+                agent_ref=AgentRef(id="routing", version="0", digest="sha256:" + "0" * 64),
+                action="routing.suggestion.review",
+                target=f"{decision}:{suggestion.kind}",
+                args_hash=hash_json(body),
+                result_hash=hash_json(saved.model_dump(mode="json")),
+                status="ok",
+                timestamp=datetime.now(timezone.utc),
+            )
+        )
+        return saved.model_dump(mode="json")
 
     @app.post("/api/import/agent")
     async def import_agent(request: Request) -> Any:
@@ -7537,6 +7836,8 @@ def run_console(
     terminology: ConceptSchemeStore | None = None,
     bindings: CapabilityBindingStore | None = None,
     routing_feedback: RoutingFeedbackStore | None = None,
+    routing_suggestions: RoutingSuggestionStore | None = None,
+    routing_eval: RoutingEvalSetStore | None = None,
     model_config_store: ModelConfigStore | None = None,
     model_providers: Any | None = None,
     model_keys: Any | None = None,
@@ -7602,6 +7903,8 @@ def run_console(
         terminology=terminology,
         bindings=bindings,
         routing_feedback=routing_feedback,
+        routing_suggestions=routing_suggestions,
+        routing_eval=routing_eval,
         model_config_store=model_config_store,
         model_providers=model_providers,
         model_keys=model_keys,
