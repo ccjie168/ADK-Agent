@@ -124,7 +124,7 @@ def test_suggestion_store_corrupt_file_raises_unavailable(tmp_path):
         asyncio.run(store.list("local"))
 
 
-def test_eval_set_store_versions_and_rollback(tmp_path):
+def test_eval_set_store_versions(tmp_path):
     store = FileRoutingEvalSetStore(tmp_path / "eval")
     assert asyncio.run(store.current("local", "tenant-feedback")) is None
     case1 = RoutingEvalCase(id="c1", utterance="查订单", expected_agent="order-agent")

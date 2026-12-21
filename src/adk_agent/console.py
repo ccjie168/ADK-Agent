@@ -8,6 +8,7 @@ it in ``sessionStorage`` for the current tab only.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 import io
 import json
@@ -4738,9 +4739,13 @@ def build_console_app(
             }[label_kind]
             concept[key].append({"value": value, "language": language})
             try:
-                await terminology.put(caller.tenant, ConceptScheme.model_validate(dumped))
-            except (ValidationError, ConceptSchemeStoreUnavailable):
+                updated_scheme = ConceptScheme.model_validate(dumped)
+            except ValidationError:
                 return JSONResponse({"error": "invalid_suggestion"}, status_code=409)
+            try:
+                await terminology.put(caller.tenant, updated_scheme)
+            except ConceptSchemeStoreUnavailable:
+                return JSONResponse({"error": "terminology_unavailable"}, status_code=503)
             return None
         if suggestion.kind in {"add_binding", "update_binding"}:
             if terminology is None:
@@ -4805,11 +4810,12 @@ def build_console_app(
         cases = list(current.cases) if current is not None else []
         if any(item.id == case.id for item in cases):
             return JSONResponse({"error": "eval_case_exists"}, status_code=409)
-        version = (
-            str(int(current.version) + 1)
-            if current is not None and current.version.isdigit()
-            else "1"
-        )
+        if current is None:
+            version = "1"
+        elif current.version.isdigit():
+            version = str(int(current.version) + 1)
+        else:
+            version = f"{current.version}.1"
         try:
             await routing_eval.save(
                 caller.tenant,
@@ -4854,8 +4860,12 @@ def build_console_app(
             agent = signal.chosen_agent or signal.expected_agent
             if not agent:
                 continue
+            case_id = f"fb-{signal.signal_id}"
+            if len(case_id) > 64:
+                digest = hashlib.sha256(signal.signal_id.encode("utf-8")).hexdigest()[:24]
+                case_id = f"fb-{digest}"
             case = {
-                "id": f"fb-{signal.signal_id}",
+                "id": case_id,
                 "utterance": signal.utterance,
                 "expected_agent": agent,
             }
@@ -4945,13 +4955,7 @@ def build_console_app(
         if suggestion.status != "pending":
             return JSONResponse({"error": "suggestion_not_pending"}, status_code=409)
         now = datetime.now(timezone.utc)
-        if decision == "accept":
-            error = await _apply_suggestion(caller, suggestion)
-            if error is not None:
-                return error
-            next_status = "accepted"
-        else:
-            next_status = "rejected"
+        next_status = "accepted" if decision == "accept" else "rejected"
         try:
             updated = RoutingSuggestion.model_validate(
                 {
@@ -4968,6 +4972,14 @@ def build_console_app(
             saved = await routing_suggestions.save(caller.tenant, updated)
         except RoutingSuggestionStoreUnavailable:
             return JSONResponse({"error": "routing_suggestions_unavailable"}, status_code=503)
+        if decision == "accept":
+            error = await _apply_suggestion(caller, suggestion)
+            if error is not None:
+                try:
+                    await routing_suggestions.save(caller.tenant, suggestion)
+                except RoutingSuggestionStoreUnavailable:
+                    logger.exception("failed to revert routing suggestion after apply error")
+                return error
         await audit.emit(
             AuditEvent(
                 event_id=uuid.uuid4().hex,

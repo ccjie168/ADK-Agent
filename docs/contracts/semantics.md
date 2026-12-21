@@ -234,5 +234,5 @@ MVP 不引入 RLS。存储不可用（坏 DSN、驱动缺失）统一抛 `Concep
 - `tests/test_console_routing_feedback.py::test_post_feedback_uses_caller_tenant_and_audits`
 - `tests/test_routing_suggestions.py::test_suggestion_model_validates_kinds_and_payloads`
 - `tests/test_routing_suggestions.py::test_suggestion_store_roundtrip_and_isolation`
-- `tests/test_routing_suggestions.py::test_eval_set_store_versions_and_rollback`
+- `tests/test_routing_suggestions.py::test_eval_set_store_versions`
 - `tests/test_console_routing_suggestions.py::test_accept_eval_case_writes_new_version_and_audits`

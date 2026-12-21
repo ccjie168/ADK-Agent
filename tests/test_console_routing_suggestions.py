@@ -478,6 +478,88 @@ def test_accept_label_and_binding_suggestions(tmp_path):
     assert missing_binding.json() == {"error": "binding_not_found"}
 
 
+def test_decide_invalid_note_does_not_mutate_assets(tmp_path):
+    terminology, bindings, feedback, suggestions, routing_eval = _stores(tmp_path)
+    asyncio.run(
+        suggestions.add(
+            "local",
+            _suggestion(
+                "sug-label",
+                "add_label",
+                {
+                    "scheme_id": "products",
+                    "concept_id": "order",
+                    "label": "订货单",
+                },
+            ),
+        )
+    )
+    app = build_console_app(
+        _agents(),
+        auth_token="secret",
+        roles=["admin"],
+        terminology=terminology,
+        bindings=bindings,
+        routing_feedback=feedback,
+        routing_suggestions=suggestions,
+        routing_eval=routing_eval,
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/routing/suggestions/sug-label/decide",
+            json={"decision": "accept", "note": "x" * 501},
+            headers=AUTH,
+        )
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "invalid_request"}
+    scheme = asyncio.run(terminology.get("local", "products"))
+    assert scheme is not None
+    order = next(concept for concept in scheme.concepts if concept.concept_id == "order")
+    assert all(label.value != "订货单" for label in order.alt_labels)
+    stored = asyncio.run(suggestions.get("local", "sug-label"))
+    assert stored is not None
+    assert stored.status == "pending"
+
+
+def test_aggregate_long_signal_id_uses_safe_case_id(tmp_path):
+    terminology, bindings, feedback, suggestions, routing_eval = _stores(tmp_path)
+    asyncio.run(
+        feedback.add(
+            "local",
+            _signal("s" * 62, "clarify_choice", chosen_agent="order-agent"),
+        )
+    )
+    app = build_console_app(
+        _agents(),
+        auth_token="secret",
+        roles=["admin"],
+        terminology=terminology,
+        bindings=bindings,
+        routing_feedback=feedback,
+        routing_suggestions=suggestions,
+        routing_eval=routing_eval,
+    )
+    with TestClient(app) as client:
+        aggregated = client.post("/api/routing/suggestions/aggregate", headers=AUTH)
+        assert aggregated.status_code == 200
+        items = aggregated.json()
+        assert len(items) == 1
+        case_id = items[0]["payload"]["id"]
+        assert case_id.startswith("fb-")
+        assert len(case_id) <= 64
+        accepted = client.post(
+            f"/api/routing/suggestions/{items[0]['suggestion_id']}/decide",
+            json={"decision": "accept"},
+            headers=AUTH,
+        )
+        assert accepted.status_code == 200
+
+    current = asyncio.run(routing_eval.current("local", "tenant-feedback"))
+    assert current is not None
+    assert current.cases[0].id == case_id
+
+
 def test_console_parser_accepts_suggestion_flags():
     parser = cli._build_parser()
 

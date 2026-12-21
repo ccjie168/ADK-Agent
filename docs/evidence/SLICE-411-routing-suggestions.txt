@@ -46,12 +46,24 @@ $ PYTHONPATH=<base>/src .venv/Scripts/python.exe -m pytest -q \
 $ ./.venv/Scripts/python.exe -m pytest -q tests/test_routing_suggestions.py \
     tests/test_console_routing_suggestions.py tests/test_console_routing_feedback.py \
     tests/security/test_authz_matrix.py tests/core/test_contracts.py tests/test_console.py
-76 passed, 1 skipped（Postgres 用例因未设置 TEST_POSTGRES_URL 跳过）
+78 passed, 1 skipped（Postgres 用例因未设置 TEST_POSTGRES_URL 跳过）
+
+独立验证修复（验证代理首轮 FAIL，修复后复审）
+- 高：accept 先改资产再校验 review_note，note 超长时资产已变更但返回 400。修复为任何写入前
+  先校验更新后的建议并保存状态；采纳失败时回滚建议为 pending；新增回归用例
+  test_decide_invalid_note_does_not_mutate_assets。
+- 中：62+ 字符合法 feedback signal_id 生成的 fb-<id> 超过 64 字符导致聚合 500。修复为超长时用
+  sha256 前缀生成安全 case id；新增回归用例 test_aggregate_long_signal_id_uses_safe_case_id。
+- 中：add_label 的术语存储不可用被误映射为 409；改为 503 terminology_unavailable。
+- 低：评估集非数字版本不再回落 "1" 覆盖旧版本；测试更名 test_eval_set_store_versions（保留版本，
+  不做主动回滚）；规范补充工具目录未配置时不校验 tool_id。
+- 已知保留项：跨 store 无分布式事务；先保存建议后写资产，失败时回滚建议状态并依赖单次 store
+  原子写，最坏窗口记日志。
 
 全量门禁
 $ ./.venv/Scripts/python.exe scripts/check.py --fast
 [PASS] format / lint / types / layering / specs / test / secrets
-ALL PASS（3353 passed, 134 skipped; 覆盖率 81.22%）
+ALL PASS（3355 passed, 134 skipped; 覆盖率 81.21%）
 
 $ ./.venv/Scripts/python.exe scripts/check.py --full
 [PASS] format
@@ -63,4 +75,4 @@ $ ./.venv/Scripts/python.exe scripts/check.py --full
 [PASS] sast
 [PASS] deps
 [PASS] secrets
-ALL PASS（3353 passed, 134 skipped; 覆盖率 81.22%）
+ALL PASS（3355 passed, 134 skipped; 覆盖率 81.21%）

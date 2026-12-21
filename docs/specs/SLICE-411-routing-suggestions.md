@@ -27,7 +27,7 @@
    - `POST /api/routing/suggestions/{suggestion_id}/decide`：body `{"decision": "accept"|"reject",
      "note"?: str}`；拒绝只记录状态/审核人/时间/理由并写审计；采纳按 kind 写回：
      add_label 更新术语表 store（新增标签，重复标签 409 `label_exists`）；
-     add_binding/update_binding 更新绑定 store（校验概念/工具/已加载 Agent 与 agent_ref 必填；
+     add_binding/update_binding 更新绑定 store（校验概念/配置工具目录时的工具/已加载 Agent 与 agent_ref 必填；
      重复/缺失 409 `binding_exists` / 404 `binding_not_found`）；
      add_eval_case 以 suite_id `tenant-feedback` 追加新版本（重复 case id 409 `eval_case_exists`）；
      已处理建议再审 409 `suggestion_not_pending`；成功后写 `routing.suggestion.review` 审计
@@ -45,7 +45,7 @@
   -> `tests/test_routing_suggestions.py::test_suggestion_store_roundtrip_and_isolation`
   -> `tests/test_routing_suggestions.py::test_suggestion_store_corrupt_file_raises_unavailable`
 - [ ] 文件评估集存储保留多版本且 current 返回最新版本
-  -> `tests/test_routing_suggestions.py::test_eval_set_store_versions_and_rollback`
+  -> `tests/test_routing_suggestions.py::test_eval_set_store_versions`
 - [ ] Postgres 建议存储（设置 `TEST_POSTGRES_URL` 时）往返一致
   -> `tests/test_routing_suggestions.py::test_postgres_suggestion_store_roundtrip`
 - [ ] 聚合从反馈生成去重 add_eval_case 建议且不修改语义资产
@@ -53,9 +53,12 @@
 - [ ] 审核接口需要 `semantics.write`，支持状态过滤与 404/409 错误码
   -> `tests/test_console_routing_suggestions.py::test_suggestions_require_semantics_write_and_filter`
   -> `tests/test_console_routing_suggestions.py::test_decide_errors_and_not_pending`
-- [ ] 采纳 add_eval_case 写入评估集新版本并写审计；拒绝留痕不写资产
+- [ ] 采纳 add_eval_case 写入评估集新版本并写审计；拒绝留痕不写资产；审核输入非法或长
+  signal_id 时不产生部分写入
   -> `tests/test_console_routing_suggestions.py::test_accept_eval_case_writes_new_version_and_audits`
   -> `tests/test_console_routing_suggestions.py::test_reject_suggestion_records_note_and_audit`
+  -> `tests/test_console_routing_suggestions.py::test_decide_invalid_note_does_not_mutate_assets`
+  -> `tests/test_console_routing_suggestions.py::test_aggregate_long_signal_id_uses_safe_case_id`
 - [ ] 采纳 add_label 与 add_binding/update_binding 通过既有 store 落库并校验
   -> `tests/test_console_routing_suggestions.py::test_accept_label_and_binding_suggestions`
 - [ ] CLI 接受建议/评估集 store flag 且建议 flag 互斥
