@@ -5,6 +5,14 @@ from __future__ import annotations
 from .capability import CapabilityBinding, CapabilityId, validate_capability_bindings
 from .domain import DataDomain
 from .evaluation import RoutingEvalCase, RoutingEvalSet
+from .route_eval import (
+    RoutingEvalCaseResult,
+    RoutingEvalReport,
+    RoutingThresholds,
+    build_report,
+    capabilities_for_roles,
+    evaluate_routing,
+)
 from .routing import (
     RouteCandidate,
     RoutedCapability,
@@ -37,8 +45,14 @@ __all__ = [
     "RouteDecisionType",
     "RoutedCapability",
     "RoutingEvalCase",
+    "RoutingEvalCaseResult",
+    "RoutingEvalReport",
     "RoutingEvalSet",
+    "RoutingThresholds",
     "Term",
+    "build_report",
+    "capabilities_for_roles",
+    "evaluate_routing",
     "route_request",
     "validate_capability_bindings",
 ]

@@ -1,0 +1,74 @@
+SLICE-407 路由评估集与 route-eval（ADR-0065 切片 2）
+日期: 2026-12-21
+分支: slice-407-routing-eval
+基线: f4ca86b (SLICE-406 合并 #522)
+依据: docs/decisions/ADR-0065-intent-agent-routing.md（2026-12-21 用户确认 Accepted）
+
+红态（实现前，新增测试在基线 f4ca86b 上运行）
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_routing_eval_metrics.py \
+    tests/test_routing_eval_seed.py tests/test_cli_route_eval.py
+结果:
+- tests/test_routing_eval_metrics.py: ImportError: cannot import name 'RoutingThresholds'
+  from 'adk_agent.semantics'（收集失败）
+- 单独运行 tests/test_cli_route_eval.py: 4 failed（adk-agent: error: argument cmd:
+  invalid choice: 'route-eval'，退出码 2 而非 1）
+- tests/test_routing_eval_seed.py: 2 passed（种子文件模型校验本身在基线上即成立）
+
+种子评估集（examples/semantics/）
+- concept_scheme.json: 12 个概念（客服工单、订单、退款、合同审阅、条款风险、费用报销、发票、
+  入职、入职合同、采购询价、供应商、采购申请），含 broader 层级。
+- bindings.json: 12 条 CapabilityBinding，全部带 agent_ref（7 个 Agent），
+  合同与入职合同绑定带 data_classes=["confidential"] 与 required_capability="ops.read"。
+- routing_eval_set.json: suite_id=enterprise-services-routing, version=1.0.0, 60 条用例：
+  cs-01..16（16）、ct-01..11（11）、ex-01..11（11）、on-01..11（11）、pr-01..11（11），
+  覆盖客服工单、合同审阅、费用报销、员工入职、采购询价五个场景；ex-10/ex-11 带 roles=["business"]
+  与 data_classes=["public","internal"]。
+
+实现
+- src/adk_agent/semantics/route_eval.py: RoutingThresholds（默认 top-1 ≥ 0.85、top-k ≥ 0.95、
+  误路由 ≤ 0.02、澄清 ≤ 0.20、空命中/兜底 ≤ 0.10、top_k=3）；RoutingEvalCaseResult /
+  RoutingEvalReport；build_report 按决策计算指标（1e-9 容差，边界闭区间）；capabilities_for_roles
+  映射内建角色能力；evaluate_routing 以当前路由器（本切片为 route_request 子串基线）跑评估集。
+- src/adk_agent/cli.py: 新增 route-eval 子命令（--scheme/--bindings/--out/五项门槛/--top-k，继承
+  --json），未达标退出 1；--json 失败走既有错误信封（stdout 为空）。
+- src/adk_agent/semantics/__init__.py: 导出新类型与函数。
+- docs/contracts/cli.md、docs/contracts/semantics.md: 先记录 route-eval、指标/门槛语义与守护用例。
+- docs/PROGRESS.md: 记录 SLICE-406 合并与 SLICE-407 实现中。
+
+基线指标（route-eval 跑种子评估集，退出码 1）
+$ PYTHONUTF8=1 ./.venv/Scripts/python.exe -m adk_agent route-eval \
+    examples/semantics/routing_eval_set.json \
+    --scheme examples/semantics/concept_scheme.json \
+    --bindings examples/semantics/bindings.json
+total=60, single_count=60
+top1_hits=43, top1_rate=0.7167（门槛 ≥ 0.85 未达标）
+topk_hits=60, topk_recall=1.0
+misroutes=17, misroute_rate=0.2833（门槛 ≤ 0.02 未达标）
+clarifications=0, clarify_rate=0.0
+no_matches=0, nomatch_rate=0.0
+passed=false, failures=["top1_rate 0.7167 < 0.8500", "misroute_rate 0.2833 > 0.0200"]
+17 条误路由用例: cs-12, cs-13, cs-14, cs-16, ct-11, ex-09, ex-10, ex-11, on-03, on-04, on-05,
+on-08, on-09, on-10, on-11, pr-09, pr-10（否定句、pref/层级权重与数据分级治理场景被概念顺序击败）。
+
+定向测试
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_routing_eval_metrics.py \
+    tests/test_routing_eval_seed.py tests/test_cli_route_eval.py tests/test_cli_json_contract.py \
+    tests/core/test_contracts.py
+41 passed
+
+全量门禁
+$ ./.venv/Scripts/python.exe scripts/check.py --fast
+[PASS] format / lint / types / layering / specs / test / secrets
+ALL PASS（3296 passed, 132 skipped; 覆盖率 81.19%）
+
+$ ./.venv/Scripts/python.exe scripts/check.py --full
+[PASS] format
+[PASS] lint
+[PASS] types
+[PASS] layering
+[PASS] specs
+[PASS] test
+[PASS] sast
+[PASS] deps
+[PASS] secrets
+ALL PASS（3296 passed, 132 skipped; 覆盖率 81.19%）

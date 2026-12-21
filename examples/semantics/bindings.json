@@ -1,0 +1,137 @@
+[
+  {
+    "capability_id": "support.ticket",
+    "concept_id": "support_ticket",
+    "tool_id": "create_ticket",
+    "agent_ref": {
+      "id": "support-agent",
+      "version": "1.0.0",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "data_classes": ["public", "internal"]
+  },
+  {
+    "capability_id": "support.order",
+    "concept_id": "support_order",
+    "tool_id": "lookup_order",
+    "agent_ref": {
+      "id": "order-agent",
+      "version": "1.0.0",
+      "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "data_classes": ["public", "internal"]
+  },
+  {
+    "capability_id": "support.refund",
+    "concept_id": "support_refund",
+    "tool_id": "apply_refund",
+    "agent_ref": {
+      "id": "refund-agent",
+      "version": "1.0.0",
+      "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "data_classes": ["internal", "confidential"]
+  },
+  {
+    "capability_id": "contract.review",
+    "concept_id": "contract_review",
+    "tool_id": "review_contract",
+    "agent_ref": {
+      "id": "contract-agent",
+      "version": "1.0.0",
+      "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "data_classes": ["confidential"],
+    "required_capability": "ops.read"
+  },
+  {
+    "capability_id": "contract.clauses",
+    "concept_id": "contract_clause",
+    "tool_id": "scan_clauses",
+    "agent_ref": {
+      "id": "contract-agent",
+      "version": "1.0.0",
+      "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    "data_classes": ["confidential"],
+    "required_capability": "ops.read"
+  },
+  {
+    "capability_id": "expense.claim",
+    "concept_id": "expense_claim",
+    "tool_id": "submit_expense",
+    "agent_ref": {
+      "id": "expense-agent",
+      "version": "1.0.0",
+      "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    "data_classes": ["internal"]
+  },
+  {
+    "capability_id": "expense.invoice",
+    "concept_id": "expense_invoice",
+    "tool_id": "track_invoice",
+    "agent_ref": {
+      "id": "expense-agent",
+      "version": "1.0.0",
+      "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    "data_classes": ["internal"]
+  },
+  {
+    "capability_id": "onboarding.start",
+    "concept_id": "onboarding",
+    "tool_id": "start_onboarding",
+    "agent_ref": {
+      "id": "onboarding-agent",
+      "version": "1.0.0",
+      "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "data_classes": ["internal"]
+  },
+  {
+    "capability_id": "onboarding.contract",
+    "concept_id": "onboarding_contract",
+    "tool_id": "prepare_labor_contract",
+    "agent_ref": {
+      "id": "onboarding-agent",
+      "version": "1.0.0",
+      "digest": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "data_classes": ["confidential"],
+    "required_capability": "ops.read"
+  },
+  {
+    "capability_id": "procurement.inquiry",
+    "concept_id": "procurement_inquiry",
+    "tool_id": "request_quotes",
+    "agent_ref": {
+      "id": "procurement-agent",
+      "version": "1.0.0",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "data_classes": ["internal"]
+  },
+  {
+    "capability_id": "procurement.supplier",
+    "concept_id": "procurement_supplier",
+    "tool_id": "list_suppliers",
+    "agent_ref": {
+      "id": "procurement-agent",
+      "version": "1.0.0",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "data_classes": ["internal"]
+  },
+  {
+    "capability_id": "procurement.request",
+    "concept_id": "procurement_request",
+    "tool_id": "create_purchase_request",
+    "agent_ref": {
+      "id": "procurement-agent",
+      "version": "1.0.0",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "data_classes": ["internal"]
+  }
+]

@@ -1,0 +1,126 @@
+{
+  "scheme_id": "enterprise-services",
+  "concepts": [
+    {
+      "concept_id": "support_ticket",
+      "pref_labels": [{"value": "工单", "language": "zh"}],
+      "alt_labels": [
+        {"value": "投诉", "language": "zh"},
+        {"value": "报修单", "language": "zh"}
+      ],
+      "hidden_labels": [{"value": "报修", "language": "zh"}]
+    },
+    {
+      "concept_id": "support_order",
+      "pref_labels": [{"value": "订单", "language": "zh"}],
+      "alt_labels": [
+        {"value": "查订单", "language": "zh"},
+        {"value": "订单查询", "language": "zh"}
+      ],
+      "hidden_labels": [
+        {"value": "物流", "language": "zh"},
+        {"value": "快递", "language": "zh"}
+      ]
+    },
+    {
+      "concept_id": "support_refund",
+      "pref_labels": [{"value": "退款", "language": "zh"}],
+      "alt_labels": [
+        {"value": "退钱", "language": "zh"},
+        {"value": "申请退款", "language": "zh"}
+      ],
+      "hidden_labels": [{"value": "售后", "language": "zh"}]
+    },
+    {
+      "concept_id": "contract_review",
+      "pref_labels": [{"value": "合同审阅", "language": "zh"}],
+      "alt_labels": [
+        {"value": "审合同", "language": "zh"},
+        {"value": "合同", "language": "zh"}
+      ],
+      "hidden_labels": [{"value": "协议", "language": "zh"}]
+    },
+    {
+      "concept_id": "contract_clause",
+      "pref_labels": [{"value": "条款风险", "language": "zh"}],
+      "alt_labels": [
+        {"value": "合同风险", "language": "zh"},
+        {"value": "风险条款", "language": "zh"}
+      ],
+      "hidden_labels": [{"value": "违约条款", "language": "zh"}],
+      "broader": ["contract_review"]
+    },
+    {
+      "concept_id": "expense_claim",
+      "pref_labels": [{"value": "报销", "language": "zh"}],
+      "alt_labels": [
+        {"value": "费用报销", "language": "zh"},
+        {"value": "报账", "language": "zh"}
+      ],
+      "hidden_labels": [
+        {"value": "差旅费", "language": "zh"},
+        {"value": "费用", "language": "zh"}
+      ]
+    },
+    {
+      "concept_id": "expense_invoice",
+      "pref_labels": [{"value": "发票", "language": "zh"}],
+      "alt_labels": [
+        {"value": "开票", "language": "zh"},
+        {"value": "票据", "language": "zh"}
+      ],
+      "hidden_labels": [],
+      "broader": ["expense_claim"]
+    },
+    {
+      "concept_id": "onboarding",
+      "pref_labels": [{"value": "入职", "language": "zh"}],
+      "alt_labels": [
+        {"value": "入职手续", "language": "zh"},
+        {"value": "新员工", "language": "zh"}
+      ],
+      "hidden_labels": [
+        {"value": "报到", "language": "zh"},
+        {"value": "入职流程", "language": "zh"}
+      ]
+    },
+    {
+      "concept_id": "onboarding_contract",
+      "pref_labels": [{"value": "劳动合同", "language": "zh"}],
+      "alt_labels": [
+        {"value": "入职合同", "language": "zh"},
+        {"value": "签约", "language": "zh"}
+      ],
+      "hidden_labels": [{"value": "用工合同", "language": "zh"}],
+      "broader": ["onboarding"]
+    },
+    {
+      "concept_id": "procurement_inquiry",
+      "pref_labels": [{"value": "询价", "language": "zh"}],
+      "alt_labels": [
+        {"value": "采购询价", "language": "zh"},
+        {"value": "比价", "language": "zh"}
+      ],
+      "hidden_labels": [{"value": "报价", "language": "zh"}]
+    },
+    {
+      "concept_id": "procurement_supplier",
+      "pref_labels": [{"value": "供应商", "language": "zh"}],
+      "alt_labels": [
+        {"value": "供应商报价", "language": "zh"},
+        {"value": "供货商", "language": "zh"}
+      ],
+      "hidden_labels": [{"value": "厂商", "language": "zh"}],
+      "broader": ["procurement_inquiry"]
+    },
+    {
+      "concept_id": "procurement_request",
+      "pref_labels": [{"value": "采购申请", "language": "zh"}],
+      "alt_labels": [
+        {"value": "采购单", "language": "zh"},
+        {"value": "请购", "language": "zh"}
+      ],
+      "hidden_labels": [{"value": "采购", "language": "zh"}]
+    }
+  ]
+}
