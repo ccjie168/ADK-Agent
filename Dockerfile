@@ -17,7 +17,7 @@ RUN sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sou
     && apt-get update \
     && apt-get install -y --no-install-recommends \
         zlib1g libzstd1 libssl3t64 openssl openssl-provider-legacy \
-        libc6 libc-bin passwd login \
+        libc6 libc-bin passwd login login.defs \
     && rm -rf /var/lib/apt/lists/*
 
 # /data holds the SQLite session store; it must be writable by the app user.
