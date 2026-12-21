@@ -1,0 +1,107 @@
+{
+  "$defs": {
+    "RoutingEvalCase": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptable_agents": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Acceptable Agents",
+          "type": "array"
+        },
+        "data_classes": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "confidential",
+                  "internal",
+                  "public",
+                  "restricted"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data Classes"
+        },
+        "expected_agent": {
+          "minLength": 1,
+          "title": "Expected Agent",
+          "type": "string"
+        },
+        "expected_version": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Version"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "roles": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Roles",
+          "type": "array"
+        },
+        "utterance": {
+          "minLength": 1,
+          "title": "Utterance",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "utterance",
+        "expected_agent"
+      ],
+      "title": "RoutingEvalCase",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "cases": {
+      "items": {
+        "$ref": "#/$defs/RoutingEvalCase"
+      },
+      "minItems": 1,
+      "title": "Cases",
+      "type": "array"
+    },
+    "suite_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "title": "Suite Id",
+      "type": "string"
+    },
+    "version": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "suite_id",
+    "version",
+    "cases"
+  ],
+  "title": "RoutingEvalSet",
+  "type": "object"
+}

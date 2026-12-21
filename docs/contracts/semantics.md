@@ -45,14 +45,23 @@
 - 形状 `^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$`：小写字母开头，段内小写字母、数字与下划线，段间点分隔。
 - 它是术语与工具之间的锚点；与 A2A `skills`、MCP `tools/list` 的关联由 SLICE-220 定义。
 
-`CapabilityBinding` 把一个能力 id 显式绑定到概念与工具：
+`CapabilityBinding` 把一个能力 id 显式绑定到概念、工具与 Agent（ADR-0065）：
 
 - `capability_id`：dot-namespaced 能力 id。
 - `concept_id`：关联的术语层概念。
 - `tool_id`：关联的具体工具，对应 `tool_grants` 的 `tool_id` 或 A2A skill id。
+- `agent_ref`（可选，缺省 `None`）：目标 Agent 的 `AgentRef`（`id`、`version`、`digest`）。
+  为兼容 v0.2.0 的既有调用方允许缺省；新绑定导入路径要求必填。
+- `data_classes`（可选，缺省 `None`）：候选允许的数据分级列表（`DataClass`）；`None` 表示不限制。
+- `required_capability`（可选，缺省 `None`）：调用方必须具备的 RBAC 能力，形如
+  `^[a-z][a-z0-9_.-]{0,63}$`；缺失或不满足时该候选在治理过滤阶段被剔除。
 
-`validate_capability_bindings(bindings, concept_ids, tool_ids)` 做集合级校验：能力 id 唯一、概念引用
-存在、工具引用存在；任一悬空抛 `ValueError`。
+`validate_capability_bindings(bindings, *, concept_ids, tool_ids, agent_refs=None, require_agent_ref=False)`
+做集合级校验：能力 id 唯一、概念引用存在、工具引用存在；`require_agent_ref=True` 时拒绝缺少
+`agent_ref` 的绑定；给出 `agent_refs`（形如 `"id@version"`）时拒绝悬空的 `agent_ref`；任一违规抛
+`ValueError`。既有三参调用语义不变。
+
+契约 schema：`docs/contracts/capability_binding.schema.json`。
 
 ## 数据本体层
 
@@ -72,6 +81,20 @@
 （`pref_labels`/`alt_labels`/`hidden_labels`），命中的概念经 `CapabilityBinding` 映射到工具，返回按
 概念顺序排列的 `RoutedCapability` 列表，无命中返回空列表。只做映射，不执行工具。
 
+`RouteCandidate` 是候选：`capability_id`、`concept_id`、`tool_id`、可选 `agent_ref`、命中的
+`matched_label`、`score`（≥0）与 `reason`。`RouteDecision` 是一次路由决策，字段为 `decision`
+（`single` / `clarify` / `none` / `fallback`）、`candidates`、可选 `selected`、`reason`（非空）。约束：
+`single` 必须有 `selected` 且它在 `candidates` 中；`clarify` 至少两个候选且没有 `selected`；
+`none` / `fallback` 的 `selected` 必须为空。契约 schema：`docs/contracts/route_decision.schema.json`。
+
+## 路由评估集（ADR-0065）
+
+`RoutingEvalCase` 是一个标注样例：`id`、`utterance`（非空）、`expected_agent`、可选
+`expected_version`、`acceptable_agents`、`roles` 与可选 `data_classes`。
+`RoutingEvalSet` 含 `suite_id`、`version` 与非空 `cases`，`id` 在集合内唯一；JSON 形如
+`{"suite_id": "...", "version": "1.0.0", "cases": [...]}`。契约 schema：
+`docs/contracts/routing_eval_set.schema.json`。
+
 ## 存储
 
 `ConceptSchemeStore` 端口存整个 `ConceptScheme`，键是 `(tenant, scheme_id)`；`tenant` 是存储键，
@@ -85,6 +108,17 @@
 （`adk_terminology` 表，jsonb，`ON CONFLICT DO UPDATE`）。租户隔离靠应用层 `WHERE tenant` 过滤，
 MVP 不引入 RLS。存储不可用（坏 DSN、驱动缺失）统一抛 `ConceptSchemeStoreUnavailable`。
 
+`CapabilityBindingStore` 端口按租户存一份能力绑定列表：
+
+- `replace(tenant, bindings) -> list[CapabilityBinding]`：原子替换该租户全部绑定。
+- `list(tenant) -> list[CapabilityBinding]`：读取该租户绑定；缺失返回空列表。
+- `get(tenant, capability_id) -> CapabilityBinding | None`：按能力 id 查询，缺失返回 `None`。
+
+两个实现：文件后端（`<root>/<tenant>/bindings.json`，JSON 数组，`safe_join` 校验租户段，
+临时文件 + `os.replace` 原子写）与 Postgres 后端（`adk_capability_bindings` 表，主键 `tenant`，
+`bindings` 为 jsonb 数组，`ON CONFLICT (tenant) DO UPDATE`）。文件损坏、DSN 错误或驱动缺失统一抛
+`CapabilityBindingStoreUnavailable`，不返回部分数据。
+
 ## 分层边界
 
 - `adk_agent.semantics` 依赖 `adk_agent.core`；`core` 不得反向依赖 `semantics`（`.importlinter` 的
@@ -93,3 +127,12 @@ MVP 不引入 RLS。存储不可用（坏 DSN、驱动缺失）统一抛 `Concep
 ## 守护用例
 
 - `tests/test_semantics_model.py::test_scheme_rejects_cycle_in_broader`
+- `tests/test_semantic_capability_agent_ref.py::test_binding_accepts_agent_ref_and_governance_fields`
+- `tests/test_semantic_capability_agent_ref.py::test_binding_requires_agent_ref_when_required`
+- `tests/test_semantic_capability_agent_ref.py::test_binding_rejects_dangling_agent_ref`
+- `tests/test_semantic_routing_decision.py::test_route_decision_single_requires_matching_selected`
+- `tests/test_semantic_routing_decision.py::test_route_decision_clarify_requires_two_candidates`
+- `tests/test_routing_eval_model.py::test_routing_eval_set_rejects_duplicate_case_ids`
+- `tests/test_semantic_binding_store.py::test_binding_store_replace_and_get`
+- `tests/test_semantic_binding_store.py::test_binding_store_roundtrip_preserves_new_fields`
+- `tests/test_semantic_binding_store.py::test_binding_store_corrupt_file_raises_unavailable`

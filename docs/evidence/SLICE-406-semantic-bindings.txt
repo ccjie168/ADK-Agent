@@ -1,0 +1,62 @@
+SLICE-406 意图路由契约、模型与能力绑定存储（ADR-0065 切片 1）
+日期: 2026-12-21
+分支: slice-406-semantic-bindings
+基线: 480eff5 (SLICE-405 发布 v0.2.0)
+依据: docs/decisions/ADR-0065-intent-agent-routing.md（2026-12-21 用户确认 Accepted）
+
+红态（实现前，新增测试在基线 480eff5 上运行）
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_semantic_capability_agent_ref.py \
+    tests/test_semantic_routing_decision.py tests/test_routing_eval_model.py \
+    tests/test_semantic_binding_store.py
+结果: 3 个模块收集失败（红色）：
+- tests/test_semantic_routing_decision.py: ImportError: cannot import name 'RouteCandidate' from 'adk_agent.semantics'
+- tests/test_routing_eval_model.py: ImportError: cannot import name 'RoutingEvalCase' from 'adk_agent.semantics'
+- tests/test_semantic_binding_store.py: ModuleNotFoundError: No module named 'adk_agent.registry.bindings'
+（capability 测试在基线上因 extra=forbid 拒绝新字段而红，实现后转绿。）
+
+实现
+- src/adk_agent/semantics/capability.py: CapabilityBinding 增加 agent_ref（缺省 None）、
+  data_classes（缺省 None）、required_capability（模式 ^[a-z][a-z0-9_.-]{0,63}$）；
+  validate_capability_bindings 增加可选 agent_refs 与 require_agent_ref，校验悬空 agent 与必填。
+- src/adk_agent/semantics/routing.py: 新增 RouteCandidate、RouteDecision（single/clarify/none/fallback）
+  与模型约束；既有 route_request 行为不变。
+- src/adk_agent/semantics/evaluation.py: 新增 RoutingEvalCase、RoutingEvalSet（id 唯一、cases 非空）。
+- src/adk_agent/semantics/store.py: 新增 CapabilityBindingStore 端口与 CapabilityBindingStoreUnavailable。
+- src/adk_agent/registry/bindings.py: FileCapabilityBindingStore（<root>/<tenant>/bindings.json，
+  safe_join + 临时文件原子替换；损坏 JSON 统一抛 unavailable）。
+- src/adk_agent/registry/bindings_postgres.py: PostgresCapabilityBindingStore
+  （adk_capability_bindings 主键 tenant + bindings jsonb，ON CONFLICT DO UPDATE）。
+- src/adk_agent/semantics/__init__.py: 导出新类型。
+- scripts/export_contracts.py: 新增 capability_binding / route_decision / routing_eval_set 三份 schema。
+- docs/contracts/semantics.md: 更新能力层字段、路由决策、路由评估集、绑定存储与守护用例。
+- docs/decisions/ADR-0065-intent-agent-routing.md: Accepted（用户 2026-12-21 确认），补确认记录。
+
+定向测试
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_semantic_capability_agent_ref.py \
+    tests/test_semantic_routing_decision.py tests/test_routing_eval_model.py \
+    tests/test_semantic_binding_store.py tests/test_semantic_routing.py \
+    tests/test_capability_mapping.py tests/test_semantics_model.py tests/test_terminology_store.py \
+    tests/core/test_contracts.py
+53 passed, 2 skipped in 8.36s
+
+全量门禁
+$ ./.venv/Scripts/python.exe scripts/check.py --full
+[PASS] format
+[PASS] lint
+[PASS] types
+[PASS] layering
+[PASS] specs
+[PASS] test
+[PASS] sast
+[PASS] deps
+[PASS] secrets
+ALL PASS
+（3279 passed, 132 skipped; 覆盖率 81.15%）
+
+CI 分诊（PR #522）
+- 远端 gate 失败项：Trivy 镜像扫描命中 Debian 基础镜像 shadow 包 HIGH
+  CVE-2026-150246（login.defs / passwd，已修复版本 1:4.17.5-0+deb13u1），
+  与切片代码无关。按 SLICE-371 既有做法在 Dockerfile 的 apt-get install 中加入
+  passwd login login.defs 升级（Trivy 命中 login.defs 与 passwd 两个包），
+  不使用 .trivyignore 接受风险。
+- 其余检查（CodeQL、frontend-audit、browser-smoke）均为绿色。
