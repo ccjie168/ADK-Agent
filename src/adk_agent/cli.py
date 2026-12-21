@@ -4210,6 +4210,29 @@ def _build_parser() -> argparse.ArgumentParser:
         help="write the report JSON here (defaults to stdout)",
     )
 
+    p_route_eval = sub.add_parser(
+        "route-eval",
+        help="evaluate deterministic intent routing against an annotated suite",
+    )
+    p_route_eval.add_argument("suite", help="path to a RoutingEvalSet JSON file")
+    p_route_eval.add_argument("--scheme", required=True, help="path to a ConceptScheme JSON file")
+    p_route_eval.add_argument(
+        "--bindings",
+        required=True,
+        help="path to a CapabilityBinding list JSON file",
+    )
+    p_route_eval.add_argument(
+        "--out",
+        default=None,
+        help="write the report JSON here (also printed to stdout)",
+    )
+    p_route_eval.add_argument("--min-top1", type=float, default=0.85)
+    p_route_eval.add_argument("--min-topk-recall", type=float, default=0.95)
+    p_route_eval.add_argument("--max-misroute", type=float, default=0.02)
+    p_route_eval.add_argument("--max-clarify", type=float, default=0.20)
+    p_route_eval.add_argument("--max-nomatch", type=float, default=0.10)
+    p_route_eval.add_argument("--top-k", type=int, default=3)
+
     _add_json_flags(sub)
     return parser
 
@@ -7013,6 +7036,49 @@ def _run_cli(argv: list[str] | None = None) -> None:
                 print(f"wrote {args.out}")
         else:
             print(payload, end="")
+    elif args.cmd == "route-eval":
+        from .semantics import (
+            CapabilityBinding,
+            ConceptScheme,
+            RoutingEvalSet,
+            RoutingThresholds,
+            evaluate_routing,
+        )
+
+        try:
+            route_suite = RoutingEvalSet.model_validate_json(
+                Path(args.suite).read_text(encoding="utf-8")
+            )
+            route_scheme = ConceptScheme.model_validate_json(
+                Path(args.scheme).read_text(encoding="utf-8")
+            )
+            raw_route_bindings = json.loads(Path(args.bindings).read_text(encoding="utf-8"))
+            if not isinstance(raw_route_bindings, list):
+                raise ValueError("bindings must be a JSON array")
+            route_bindings = [CapabilityBinding.model_validate(item) for item in raw_route_bindings]
+            route_thresholds = RoutingThresholds(
+                min_top1=args.min_top1,
+                min_topk_recall=args.min_topk_recall,
+                max_misroute=args.max_misroute,
+                max_clarify=args.max_clarify,
+                max_nomatch=args.max_nomatch,
+                top_k=args.top_k,
+            )
+        except (OSError, ValueError) as exc:
+            print(f"route-eval failed: {type(exc).__name__}", file=sys.stderr)
+            raise SystemExit(1) from None
+        route_report = evaluate_routing(route_suite, route_scheme, route_bindings, route_thresholds)
+        route_payload = route_report.model_dump_json(indent=2) + "\n"
+        if args.out:
+            Path(args.out).write_text(route_payload, encoding="utf-8")
+        if route_report.passed:
+            print(route_payload, end="")
+        elif args.json:
+            print("route-eval failed: " + "; ".join(route_report.failures), file=sys.stderr)
+            raise SystemExit(1)
+        else:
+            print(route_payload, end="")
+            raise SystemExit(1)
     elif args.cmd == "new":
         _scaffold(args.name, args.template, args.tenant, json_mode=args.json)
 

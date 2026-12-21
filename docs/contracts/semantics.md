@@ -95,6 +95,27 @@
 `{"suite_id": "...", "version": "1.0.0", "cases": [...]}`。契约 schema：
 `docs/contracts/routing_eval_set.schema.json`。
 
+### 指标、门槛与 route-eval（SLICE-407）
+
+`RoutingThresholds` 默认门槛：`min_top1=0.85`、`min_topk_recall=0.95`、`max_misroute=0.02`、
+`max_clarify=0.20`、`max_nomatch=0.10`、`top_k=3`，比率在 `[0, 1]`、`top_k` 在 `[1, 20]`。
+`build_report(eval_set, decisions, thresholds=None)` 按与用例一一对齐的 `RouteDecision` 计算：
+
+- `top1_rate`：`single` 决策中选中 Agent 匹配 `expected_agent`（给定 `expected_version` 时校验
+  版本）或 `acceptable_agents` 的比例；无 `single` 时为 0。
+- `topk_recall`：按 Agent 去重后的前 k 个候选中包含期望/可接受 Agent 的用例比例（分母为总用例数）。
+- `misroute_rate`：`single` 且未选对的比例（分母总用例数）；`clarify` / `none` / `fallback` 不计误路由。
+- `clarify_rate`：`clarify` 比例；`nomatch_rate`：`none` / `fallback` 比例（分母总用例数）。
+- 门槛比较含 `1e-9` 容差，恰好等于门槛视为通过；`passed` 为全部通过，`failures` 逐条列出未达项。
+
+`evaluate_routing(eval_set, scheme, bindings, thresholds=None)` 用当前确定性路由器跑完评估集并返回
+`RoutingEvalReport`（含逐用例 `RoutingEvalCaseResult`）。CLI 入口为
+`adk-agent route-eval`（契约见 `docs/contracts/cli.md`）。五场景种子评估集、术语表与绑定位于
+`examples/semantics/`（`routing_eval_set.json`、`concept_scheme.json`、`bindings.json`，60 条用例、
+12 个概念、12 条绑定）。`capabilities_for_roles(roles)` 把内建角色名映射为控制台能力集合供评估用例使用
+（`admin` → 全部；`operator`/`ops`/`approver` → operator；`publisher`/`developer` → publisher；
+`business` → business；其余或空 → base）。
+
 ## 存储
 
 `ConceptSchemeStore` 端口存整个 `ConceptScheme`，键是 `(tenant, scheme_id)`；`tenant` 是存储键，
@@ -136,3 +157,7 @@ MVP 不引入 RLS。存储不可用（坏 DSN、驱动缺失）统一抛 `Concep
 - `tests/test_semantic_binding_store.py::test_binding_store_replace_and_get`
 - `tests/test_semantic_binding_store.py::test_binding_store_roundtrip_preserves_new_fields`
 - `tests/test_semantic_binding_store.py::test_binding_store_corrupt_file_raises_unavailable`
+- `tests/test_routing_eval_metrics.py::test_report_counts_top1_only_single_decisions`
+- `tests/test_routing_eval_metrics.py::test_report_thresholds_at_exact_boundary_pass`
+- `tests/test_routing_eval_seed.py::test_seed_scheme_and_bindings_validate`
+- `tests/test_routing_eval_seed.py::test_seed_eval_set_loads_and_covers_five_scenarios`
