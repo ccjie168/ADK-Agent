@@ -37,19 +37,33 @@ function parseEvent(block: string): SseEvent {
   return out;
 }
 
+interface RouteDecision {
+  candidates?: { agent_ref?: { id?: string } | null }[];
+}
+
 async function send() {
   const text = message.value.trim();
-  if (!text || !selectedAgent.value) return;
+  if (!text) return;
   message.value = "";
   log.value.push({ who: "you", text });
 
+  const payload = selectedAgent.value
+    ? { agent: selectedAgent.value, message: text }
+    : { message: text };
   const response = await apiFetch("/api/chat/stream", {
     method: "POST",
-    body: JSON.stringify({ agent: selectedAgent.value, message: text }),
+    body: JSON.stringify(payload),
   });
   if (!response.ok) {
-    const data = (await response.json()) as { error?: string };
-    log.value.push({ who: "system", text: data.error ?? `error ${response.status}` });
+    const data = (await response.json()) as { error?: string; decision?: RouteDecision };
+    const candidates = (data.decision?.candidates ?? [])
+      .map((item) => item.agent_ref?.id)
+      .filter((name): name is string => Boolean(name));
+    const suffix = candidates.length ? `: ${candidates.join(", ")}` : "";
+    log.value.push({
+      who: "system",
+      text: `${data.error ?? `error ${response.status}`}${suffix}`,
+    });
     return;
   }
 
@@ -67,8 +81,10 @@ async function send() {
       buffer = buffer.slice(index + 2);
       const event = parseEvent(block);
       if (event.name === "done") {
-        const reply = String((event.data as { reply?: string }).reply ?? "(empty)");
-        log.value.push({ who: "agent", text: reply });
+        const done = event.data as { reply?: string; agent?: string };
+        const reply = String(done.reply ?? "(empty)");
+        const agent = typeof done.agent === "string" ? done.agent : "";
+        log.value.push({ who: "agent", text: agent ? `[${agent}] ${reply}` : reply });
       } else if (event.name === "error") {
         const err = String((event.data as { error?: string }).error ?? "agent run failed");
         log.value.push({ who: "system", text: err });
@@ -81,7 +97,6 @@ onMounted(async () => {
   if (denied.value) return;
   try {
     agents.value = await getJson<AgentInfo[]>("/api/agents");
-    if (agents.value.length) selectedAgent.value = agents.value[0].name;
   } catch {
     agents.value = [];
   }
@@ -96,7 +111,7 @@ onMounted(async () => {
 
 <template>
   <div class="panel">
-    <PageHeader title="聊天" description="与已加载的 Agent 对话" />
+    <PageHeader title="聊天" description="与已加载的 Agent 对话（默认自动路由）" />
     <p v-if="denied" class="placeholder">无访问权限：需要 chat.run 能力，向管理员申请。</p>
     <template v-else>
       <div class="chat-log">
@@ -108,6 +123,7 @@ onMounted(async () => {
       </div>
       <div class="row chat-composer">
         <select v-model="selectedAgent">
+          <option value="">自动路由</option>
           <option v-for="agent in agents" :key="agent.name" :value="agent.name">
             {{ agent.name }}
           </option>

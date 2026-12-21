@@ -185,6 +185,23 @@ def _terminology_store(args: argparse.Namespace) -> Any:
     return None
 
 
+def _bindings_store(args: argparse.Namespace) -> Any:
+    """Build the capability binding store from ``--bindings-dir`` or ``--bindings-db``."""
+    from .registry.bindings import FileCapabilityBindingStore
+    from .registry.bindings_postgres import PostgresCapabilityBindingStore
+
+    directory = getattr(args, "bindings_dir", None)
+    url = getattr(args, "bindings_db", None)
+    if directory and url:
+        print("set exactly one of --bindings-dir or --bindings-db", file=sys.stderr)
+        raise SystemExit(1)
+    if directory:
+        return FileCapabilityBindingStore(directory)
+    if url:
+        return PostgresCapabilityBindingStore(url)
+    return None
+
+
 def _model_provider_store(args: argparse.Namespace) -> Any:
     """Build the model provider store from ``--model-providers-dir`` (ADR-0045)."""
     from .registry import FileModelProviderStore
@@ -3408,6 +3425,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Postgres URL for the terminology store",
     )
     p_console.add_argument(
+        "--bindings-dir",
+        default=None,
+        help="capability binding store directory for intent routing",
+    )
+    p_console.add_argument(
+        "--bindings-db",
+        default=None,
+        help="Postgres URL for the capability binding store",
+    )
+    p_console.add_argument(
         "--model-config-dir",
         default=None,
         help="directory for the global default model store (Model panel)",
@@ -5481,6 +5508,7 @@ def _run_cli(argv: list[str] | None = None) -> None:
             session_rls=session_rls,
             rag=rag_factory,
             terminology=_terminology_store(args),
+            bindings=_bindings_store(args),
             model_config_store=_model_config_store(args),
             model_providers=_model_provider_store(args),
             model_keys=_model_provider_keys(args),

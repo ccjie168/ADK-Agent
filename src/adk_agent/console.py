@@ -30,7 +30,7 @@ from .adapters.adk import BaseLlm
 from .approvals import HISTORY_STATUSES, ApprovalConflict, ApprovalExpired, ApprovalNotFound
 from .approvals_postgres import ApprovalInboxUnavailable
 from .audit import AuditQuery, AuditQueryUnavailable, ListAuditSink, query_events
-from .audit.hashing import hash_text
+from .audit.hashing import hash_json, hash_text
 from .auth import BearerAuthMiddleware, OidcAuthMiddleware, resolve_http_auth
 from .compose import (
     ComposeError,
@@ -77,6 +77,7 @@ from .core import (
     CredentialStore,
     CredentialStoreError,
     CredentialStoreUnavailable,
+    DataClass,
     EvalReportStore,
     GrantRequestConflict,
     GrantRequestExpired,
@@ -177,10 +178,15 @@ from .secretstore import (
 )
 from .semantics import (
     CapabilityBinding,
+    CapabilityBindingStore,
+    CapabilityBindingStoreUnavailable,
     ConceptScheme,
     ConceptSchemeStore,
     ConceptSchemeStoreUnavailable,
+    RouteDecision,
+    route_decision,
     route_request,
+    validate_capability_bindings,
 )
 from .tools import (
     OpenApiImportError,
@@ -203,6 +209,7 @@ _USER_ID = "console_user"
 _OPEN_PATHS = frozenset(
     {"/", "/healthz", "/guide", "/auth/config", "/auth/token", "/auth/callback"}
 )
+_ROUTING_DATA_CLASSES: tuple[DataClass, ...] = ("public", "internal", "confidential", "restricted")
 _TRACE_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 _SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
 _SAFE_TENANT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
@@ -3080,6 +3087,7 @@ def build_console_app(
     session_rls: bool = False,
     rag: Any | None = None,
     terminology: ConceptSchemeStore | None = None,
+    bindings: CapabilityBindingStore | None = None,
     model_config_store: ModelConfigStore | None = None,
     model_providers: Any | None = None,
     model_keys: Any | None = None,
@@ -3153,6 +3161,98 @@ def build_console_app(
             logger.exception("role store failed for tenant=%s", caller.tenant)
             return sorted(CAPABILITIES_BASE)
         return sorted(granted or CAPABILITIES_BASE)
+
+    def _principal_data_classes(caller: Principal) -> list[DataClass] | None:
+        raw = caller.attributes.get("data_classes")
+        if raw is None:
+            return None
+        allowed: list[DataClass] = []
+        for item in raw.split(","):
+            value = item.strip()
+            if value in _ROUTING_DATA_CLASSES:
+                allowed.append(cast(DataClass, value))
+        return allowed
+
+    async def _routing_decision(
+        caller: Principal, scheme: ConceptScheme, stored: list[CapabilityBinding], text: str
+    ) -> RouteDecision:
+        return route_decision(
+            text,
+            scheme,
+            stored,
+            capabilities=await _caps_for(caller),
+            data_classes=_principal_data_classes(caller),
+        )
+
+    async def _audit_routing_decision(
+        caller: Principal, request: Request, decision: RouteDecision, message: str
+    ) -> None:
+        selected = decision.selected
+        selected_ref = (
+            selected.agent_ref
+            if selected is not None and selected.agent_ref is not None
+            else AgentRef(id="routing", version="0", digest="sha256:" + "0" * 64)
+        )
+        if (
+            decision.decision == "single"
+            and selected is not None
+            and selected.agent_ref is not None
+        ):
+            target = f"single:{selected.agent_ref.id}"
+        else:
+            target = decision.decision
+        await audit.emit(
+            AuditEvent(
+                event_id=uuid.uuid4().hex,
+                run_id=uuid.uuid4().hex,
+                trace_id=_trace_id(request),
+                tenant=caller.tenant,
+                principal=caller,
+                agent_ref=selected_ref,
+                action="routing.decision",
+                target=target,
+                args_hash=hash_text(message),
+                result_hash=hash_json(decision.model_dump(mode="json")),
+                status="ok",
+                timestamp=datetime.now(timezone.utc),
+            )
+        )
+
+    async def _route_chat_agent(
+        request: Request, caller: Principal, raw_agent: Any, message: str
+    ) -> tuple[str | None, JSONResponse | None]:
+        if raw_agent is not None and not isinstance(raw_agent, str):
+            return None, JSONResponse({"error": "unknown agent"}, status_code=400)
+        if isinstance(raw_agent, str) and raw_agent:
+            return raw_agent, None
+        if terminology is None or bindings is None:
+            return None, JSONResponse({"error": "agent_required"}, status_code=400)
+        try:
+            schemes = await terminology.list(caller.tenant)
+            stored = await bindings.list(caller.tenant)
+        except (ConceptSchemeStoreUnavailable, CapabilityBindingStoreUnavailable):
+            return None, JSONResponse({"error": "routing_unavailable"}, status_code=503)
+        if not schemes:
+            decision = RouteDecision(decision="none", reason="no concept scheme configured")
+            await _audit_routing_decision(caller, request, decision, message)
+            return None, JSONResponse(
+                {"error": "no_agent_route", "decision": decision.model_dump(mode="json")},
+                status_code=400,
+            )
+        decision = await _routing_decision(caller, schemes[0], stored, message)
+        await _audit_routing_decision(caller, request, decision, message)
+        if decision.decision == "clarify":
+            return None, JSONResponse(
+                {"error": "agent_ambiguous", "decision": decision.model_dump(mode="json")},
+                status_code=409,
+            )
+        selected = decision.selected
+        if selected is None or decision.decision != "single" or selected.agent_ref is None:
+            return None, JSONResponse(
+                {"error": "no_agent_route", "decision": decision.model_dump(mode="json")},
+                status_code=400,
+            )
+        return selected.agent_ref.id, None
 
     async def _forbidden_if_missing(caller: Principal, capability: str) -> JSONResponse | None:
         if capability in await _caps_for(caller):
@@ -4350,6 +4450,40 @@ def build_console_app(
         routed = route_request(text, scheme, bindings)
         return [item.model_dump(mode="json") for item in routed]
 
+    @app.post("/api/semantics/decide")
+    async def decide_semantics(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "chat.run")
+        if denied is not None:
+            return denied
+        if terminology is None:
+            return JSONResponse({"error": "terminology_not_configured"}, status_code=404)
+        if bindings is None:
+            return JSONResponse({"error": "bindings_not_configured"}, status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        scheme_id = body.get("scheme_id")
+        text = body.get("text")
+        if not isinstance(scheme_id, str) or not isinstance(text, str) or not text.strip():
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        try:
+            scheme = await terminology.get(caller.tenant, scheme_id)
+        except ConceptSchemeStoreUnavailable:
+            return JSONResponse({"error": "terminology_unavailable"}, status_code=503)
+        if scheme is None:
+            return JSONResponse({"error": "scheme_not_found"}, status_code=404)
+        try:
+            stored = await bindings.list(caller.tenant)
+        except CapabilityBindingStoreUnavailable:
+            return JSONResponse({"error": "bindings_unavailable"}, status_code=503)
+        decision = await _routing_decision(caller, scheme, stored, text)
+        await _audit_routing_decision(caller, request, decision, text)
+        return decision.model_dump(mode="json")
+
     @app.post("/api/import/terminology")
     async def import_terminology(request: Request) -> Any:
         caller = _principal_for(request)
@@ -4387,6 +4521,69 @@ def build_console_app(
             )
         )
         return scheme.model_dump(mode="json")
+
+    @app.post("/api/import/bindings")
+    async def import_bindings(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "semantics.write")
+        if denied is not None:
+            return denied
+        if terminology is None:
+            return JSONResponse({"error": "terminology_not_configured"}, status_code=404)
+        if bindings is None:
+            return JSONResponse({"error": "bindings_not_configured"}, status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        if not isinstance(body, list):
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        try:
+            parsed = [CapabilityBinding.model_validate(item) for item in body]
+        except (ValidationError, TypeError):
+            return JSONResponse({"error": "invalid_binding"}, status_code=400)
+        try:
+            schemes = await terminology.list(caller.tenant)
+        except ConceptSchemeStoreUnavailable:
+            return JSONResponse({"error": "terminology_unavailable"}, status_code=503)
+        concept_ids = {concept.concept_id for scheme in schemes for concept in scheme.concepts}
+        if tool_catalog is not None:
+            tool_ids = {tool.tool_id for tool in tool_catalog.tools}
+        else:
+            tool_ids = {binding.tool_id for binding in parsed}
+        try:
+            validate_capability_bindings(
+                parsed,
+                concept_ids=concept_ids,
+                tool_ids=tool_ids,
+                require_agent_ref=True,
+            )
+        except ValueError:
+            return JSONResponse({"error": "invalid_binding"}, status_code=400)
+        if any(
+            binding.agent_ref is not None and binding.agent_ref.id not in agents
+            for binding in parsed
+        ):
+            return JSONResponse({"error": "invalid_binding"}, status_code=400)
+        try:
+            stored = await bindings.replace(caller.tenant, parsed)
+        except CapabilityBindingStoreUnavailable:
+            return JSONResponse({"error": "bindings_unavailable"}, status_code=503)
+        await audit.emit(
+            AuditEvent(
+                event_id=uuid.uuid4().hex,
+                run_id=uuid.uuid4().hex,
+                trace_id=_trace_id(request),
+                tenant=caller.tenant,
+                principal=caller,
+                agent_ref=AgentRef(id="bindings", version="0", digest="sha256:" + "0" * 64),
+                action="bindings.import",
+                target=caller.tenant,
+                status="ok",
+                timestamp=datetime.now(timezone.utc),
+            )
+        )
+        return [binding.model_dump(mode="json") for binding in stored]
 
     @app.post("/api/import/agent")
     async def import_agent(request: Request) -> Any:
@@ -4448,18 +4645,33 @@ def build_console_app(
             return JSONResponse({"error": "invalid_request"}, status_code=400)
         try:
             schemes = await terminology.list(caller.tenant)
-            bindings = [CapabilityBinding.model_validate(b) for b in raw_bindings]
+            if raw_bindings:
+                binding_list = [CapabilityBinding.model_validate(b) for b in raw_bindings]
+            elif bindings is not None:
+                binding_list = await bindings.list(caller.tenant)
+            else:
+                binding_list = []
         except ConceptSchemeStoreUnavailable:
             return JSONResponse({"error": "terminology_unavailable"}, status_code=503)
+        except CapabilityBindingStoreUnavailable:
+            return JSONResponse({"error": "bindings_unavailable"}, status_code=503)
         except ValidationError:
             return JSONResponse({"error": "invalid_binding"}, status_code=400)
         if not schemes:
-            return {"hits": [], "scheme_id": None}
+            decision = RouteDecision(decision="none", reason="no concept scheme configured")
+            return {
+                "hits": [],
+                "scheme_id": None,
+                "decision": decision.model_dump(mode="json"),
+            }
         scheme = schemes[0]
-        routed = route_request(text, scheme, bindings)
+        decision = await _routing_decision(caller, scheme, binding_list, text)
+        await _audit_routing_decision(caller, request, decision, text)
+        routed = route_request(text, scheme, binding_list)
         return {
             "hits": [item.model_dump(mode="json") for item in routed],
             "scheme_id": scheme.scheme_id,
+            "decision": decision.model_dump(mode="json"),
         }
 
     @app.get("/api/agents")
@@ -6968,12 +7180,14 @@ def build_console_app(
         if not isinstance(body, dict):
             return JSONResponse({"error": "expected a json object"}, status_code=400)
 
-        name = body.get("agent")
-        if not isinstance(name, str):
-            return JSONResponse({"error": "unknown agent"}, status_code=400)
         message = str(body.get("message") or "").strip()
         if not message:
             return JSONResponse({"error": "message is required"}, status_code=400)
+        name, route_error = await _route_chat_agent(request, caller, body.get("agent"), message)
+        if route_error is not None:
+            return route_error
+        if name is None:
+            return JSONResponse({"error": "unknown agent"}, status_code=400)
         runtime = runtimes.get(name)
         if runtime is None:
             return JSONResponse({"error": "unknown agent"}, status_code=400)
@@ -7024,6 +7238,7 @@ def build_console_app(
                 "reply": result.text,
                 "run_id": result.run_id,
                 "trace_id": result.trace_id,
+                "agent": name,
             }
         )
 
@@ -7040,12 +7255,14 @@ def build_console_app(
         if not isinstance(body, dict):
             return JSONResponse({"error": "expected a json object"}, status_code=400)
 
-        name = body.get("agent")
-        if not isinstance(name, str):
-            return JSONResponse({"error": "unknown agent"}, status_code=400)
         message = str(body.get("message") or "").strip()
         if not message:
             return JSONResponse({"error": "message is required"}, status_code=400)
+        name, route_error = await _route_chat_agent(request, caller, body.get("agent"), message)
+        if route_error is not None:
+            return route_error
+        if name is None:
+            return JSONResponse({"error": "unknown agent"}, status_code=400)
         runtime = runtimes.get(name)
         if runtime is None:
             return JSONResponse({"error": "unknown agent"}, status_code=400)
@@ -7107,6 +7324,7 @@ def build_console_app(
                             "reply": result.text,
                             "run_id": result.run_id,
                             "trace_id": result.trace_id,
+                            "agent": name,
                         },
                     )
                 finally:
@@ -7214,6 +7432,7 @@ def run_console(
     session_rls: bool = False,
     rag: Any | None = None,
     terminology: ConceptSchemeStore | None = None,
+    bindings: CapabilityBindingStore | None = None,
     model_config_store: ModelConfigStore | None = None,
     model_providers: Any | None = None,
     model_keys: Any | None = None,
@@ -7277,6 +7496,7 @@ def run_console(
         session_rls=session_rls,
         rag=rag,
         terminology=terminology,
+        bindings=bindings,
         model_config_store=model_config_store,
         model_providers=model_providers,
         model_keys=model_keys,
