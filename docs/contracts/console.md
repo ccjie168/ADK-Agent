@@ -50,6 +50,9 @@ OIDC 模式下，会话按 principal 的 `subject` 隔离。非 `admin` 身份�
   `/ask-ai?q=<query>`。原有指标卡、快捷操作、待办与最近活动保留在下方，视觉次之。
 - `/ask-ai` 读取 `?q=` 作为输入框预填并聚焦，不自动发送；`q` 只用于前端预填，
   提交仍走 `POST /api/ask-ai` 与既有授权。
+- `/chat` 的 Agent 下拉默认「自动路由」（空值）；发送时不带 `agent` 走意图路由，显式选择
+  Agent 时带 `agent`；路由歧义/失败在对话日志显示错误与候选 Agent。`/ask-ai` 在结果顶部显示
+  `decision` 摘要（路由到的 Agent、澄清候选或未路由原因），并保留完整响应 JSON。
 
 ## `GET /guide` -> HTML
 
@@ -204,10 +207,24 @@ Prometheus 文本格式 0.0.4。和其他 `/api/*` 一样需要 bearer token。
 
 ## `POST /api/chat`
 
-请求：`{agent, message, session_id?}`
-响应：`{session_id, reply, run_id, trace_id}`
+请求：`{agent?, message, session_id?}`
+响应：`{session_id, reply, run_id, trace_id, agent}`
 
 需要 `chat.run` 能力，缺少返回 403 `forbidden`，先于请求体解析。
+
+- 显式给出非空字符串 `agent` 时按该 Agent 运行，行为与之前一致，不写 `routing.decision` 审计。
+- `agent` 缺省、`null` 或空串时走确定性路由（ADR-0065）：取调用方租户第一个 `ConceptScheme` 与
+  `--bindings-dir` / `--bindings-db` 的绑定列表，用 `_caps_for(caller)` 与 OIDC `data_classes` 属性
+  （缺省不限制）作为治理上下文调用 `route_decision`。
+  - `single` → 用选中 `agent_ref.id` 运行，响应带 `agent`；
+  - `clarify` → 409 `{"error":"agent_ambiguous","decision": <RouteDecision>}`；
+  - `none` / `fallback` → 400 `{"error":"no_agent_route","decision": <RouteDecision>}`；
+  - 路由依赖（术语表或绑定 store）未配置 → 400 `{"error":"agent_required"}`；
+  - 路由 store 不可用 → 503 `{"error":"routing_unavailable"}`。
+- 路由仍受既有 runtime 查找、策略 `allowed` 与配额约束；拒绝/歧义/无路由不执行 Agent。
+- 每次路由决策（含 `clarify` / `none` / `fallback`）写一条 `routing.decision` 审计：`target` 为
+  `single:<agent_id>` 或决策类型，`args_hash = hash(utterance)`，`result_hash = hash(RouteDecision JSON)`，
+  `agent_ref` 为选中 Agent（无选中时用 `routing@0` 占位）；审计不含消息原文。
 
 租户配额用尽时返回 429 `{"error":"quota_exceeded"}`，并写一条 `agent.run` 的 `denied` 审计，`error_code` 是 `quota_exceeded`。配额在模型调用前检查，超限的请求不会触发模型。配额后端不可用返回 503 `{"error":"quota_unavailable"}`。
 
@@ -215,10 +232,10 @@ Prometheus 文本格式 0.0.4。和其他 `/api/*` 一样需要 bearer token。
 
 ## `POST /api/chat/stream`
 
-请求同 `/api/chat`。响应 `text/event-stream`。同样需要 `chat.run` 能力，缺少返回 403 `forbidden`，先于请求体解析。
+请求同 `/api/chat`。响应 `text/event-stream`。同样需要 `chat.run` 能力，缺少返回 403 `forbidden`，先于请求体解析。缺省 `agent` 时的路由、错误码（400/409/503 JSON，在建流前返回）与 `routing.decision` 审计规则同 `/api/chat`。
 
 - `event: progress`，数据是 `ProgressEvent`（见 `progress_event.schema.json`）。
-- `event: done`，数据是 `{session_id, reply, run_id, trace_id, dropped}`，`dropped` 总是存在。
+- `event: done`，数据是 `{session_id, reply, run_id, trace_id, dropped, agent}`，`dropped` 总是存在，`agent` 是实际运行的 Agent 名。
 - `event: error`，数据是 `{error}`，文案固定。丢弃过进度时额外带 `dropped`（正整数）。配额用尽时是 `{"error":"quota_exceeded"}`。
 - 每条流最多缓冲 `<sse-queue-size>` 条 `progress`。客户端读得慢时丢弃最旧的 `progress`，保留最新的和终结事件。`dropped` 是被丢掉的条数。
 - `progress` 事件可能因慢客户端缺失，终结事件 `done` / `error` 不会丢。
@@ -470,6 +487,14 @@ Prometheus 文本格式 0.0.4。和其他 `/api/*` 一样需要 bearer token。
 
 请求：`{scheme_id, text, bindings}`。`bindings` 是 `CapabilityBinding` 数组，由调用方随请求传入。用 `route_request` 做确定性路由回放，返回命中的 `RoutedCapability` 列表（需求 → 概念 → 能力 → 工具）。只做映射，不执行工具。字段缺失或非法返回 400 `invalid_request` / `invalid_binding`，`scheme_id` 不存在返回 404 `scheme_not_found`。
 
+## `POST /api/semantics/decide` -> `RouteDecision`
+
+请求：`{scheme_id, text}`。需要 `chat.run` 能力，缺少返回 403 `forbidden`，先于配置检查与请求体解析。用调用方租户的术语表与 `--bindings-dir` / `--bindings-db` 绑定列表，以及 `_caps_for(caller)` 与 OIDC `data_classes` 属性作为治理上下文调用 `route_decision`，返回 `RouteDecision` JSON 并写 `routing.decision` 审计（规则同 `/api/chat`）。未配置术语表返回 404 `terminology_not_configured`，未配置绑定返回 404 `bindings_not_configured`；store 不可用返回 503 `terminology_unavailable` / `bindings_unavailable`；`scheme_id` 不存在返回 404 `scheme_not_found`。
+
+## `POST /api/import/bindings` -> `[CapabilityBinding]`
+
+请求体是 `CapabilityBinding` JSON 数组。需要 `semantics.write` 能力（admin + operator），缺少返回 403 `forbidden`，先于配置检查与请求体解析。未配置术语表返回 404 `terminology_not_configured`，未配置绑定 store 返回 404 `bindings_not_configured`。校验：结构非法、`agent_ref` 缺失、概念不存在、已加载 Agent 不存在（按 `agent_ref.id` 匹配，版本与 digest 不参与加载侧校验）、或配置了工具目录而 `tool_id` 不在目录中，统一返回 400 `invalid_binding`；空数组合法（清空租户绑定）。校验通过后原子替换调用方租户绑定，返回绑定数组并写一条 `bindings.import` 审计。
+
 ## `POST /api/import/terminology` -> `ConceptScheme`
 
 请求体是 `ConceptScheme` JSON。校验后落到调用方租户的术语表 store，返回导入的 `ConceptScheme`，并写一条 `terminology.import` 审计。需要 `semantics.write` 能力（admin + operator），缺少返回 403 `forbidden`，先于配置检查与请求体解析。未配置返回 404 `terminology_not_configured`；结构非法返回 400 `invalid_scheme`。
@@ -478,9 +503,11 @@ Prometheus 文本格式 0.0.4。和其他 `/api/*` 一样需要 bearer token。
 
 请求体是 `AgentManifest` JSON。校验后走 registry publish（manifest-only，不含工件字节），返回 `{id, version}`，并写一条 `agent.import` 审计。需要 `registry.publish` 能力（publisher + admin），缺少返回 403 `forbidden`，先于配置检查与请求体解析。未配置返回 404 `registry_not_configured`；结构非法返回 400 `invalid_manifest`；跨租户且非 admin 返回 403 `tenant_forbidden`。
 
-## `POST /api/ask-ai` -> `{hits, scheme_id}`
+## `POST /api/ask-ai` -> `{hits, scheme_id, decision}`
 
-请求：`{text, bindings?}`。自动取第一个术语表，用 `route_request` 做确定性路由回放，返回 `hits`（命中的 `RoutedCapability` 列表）与 `scheme_id`。无术语表返回 `{hits: [], scheme_id: null}`；`bindings` 结构非法返回 400 `invalid_binding`。只映射不执行。
+请求：`{text, bindings?}`。自动取第一个术语表：`bindings` 非空时使用请求内绑定，缺省或为空数组且配置了绑定 store 时读取租户绑定列表。返回 `hits`（`route_request` 命中的 `RoutedCapability` 列表）、`scheme_id` 与 `decision`（`route_decision` 的 `RouteDecision`，含治理过滤，调用上下文同 `/api/chat`），并写 `routing.decision` 审计。无术语表返回 `{hits: [], scheme_id: null, decision: <none>}`；`bindings` 结构非法返回 400 `invalid_binding`；绑定 store 不可用返回 503 `bindings_unavailable`。只映射不执行。
+
+语义层绑定 store 由 `--bindings-dir` / `--bindings-db` 配置（互斥，同时给出进程退出 1），分别使用文件与 Postgres 后端。
 
 ## `GET /api/live` -> `text/event-stream`
 
@@ -1265,3 +1292,8 @@ MCP 登记也用这个端点，请求体是 `ConnectorSpec` 加一个可选信�
 - `tests/test_console_market.py::test_console_market_revocation_tamper_fails_closed`
 - `tests/test_market_install_lock.py::test_console_market_lock_timeout_maps_to_409`
 - `tests/test_market_install_lock.py::test_console_market_lock_unavailable_maps_to_503`
+- `tests/test_console_intent_routing.py::test_chat_without_agent_routes_to_bound_agent`
+- `tests/test_console_intent_routing.py::test_chat_ambiguous_route_returns_candidates`
+- `tests/test_console_intent_routing.py::test_semantics_decide_endpoint_applies_data_class_filter`
+- `tests/test_console_intent_routing.py::test_import_bindings_requires_semantics_write`
+- `tests/test_console_intent_routing.py::test_ask_ai_returns_decision_and_uses_stored_bindings`

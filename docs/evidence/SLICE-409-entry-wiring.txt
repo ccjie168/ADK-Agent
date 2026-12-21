@@ -1,0 +1,83 @@
+SLICE-409 入口接入与路由审计（ADR-0065 切片 4）
+日期: 2026-12-22
+分支: slice-409-entry-wiring
+基线: 93b5558 (SLICE-408 合并 #524)
+依据: docs/decisions/ADR-0065-intent-agent-routing.md（2026-12-21 用户确认 Accepted）
+
+红态（实现前，新增测试在基线 93b5558 上运行）
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_console_intent_routing.py
+结果: 12 failed, 1 passed
+- build_console_app 无 bindings 参数 / /api/semantics/decide 与 /api/import/bindings 不存在 /
+  缺省 agent 的 /api/chat 返回 400 unknown agent / ask-ai 不返回 decision /
+  CLI 无 --bindings-dir/--bindings-db 与 _bindings_store。
+（唯一通过的占位断言在实现前已删除，不计入最终测试集。）
+
+实现
+- src/adk_agent/cli.py:
+  * 新增 _bindings_store(args)：--bindings-dir 用 FileCapabilityBindingStore，
+    --bindings-db 用 PostgresCapabilityBindingStore，两者同时给出退出 1。
+  * console 子命令新增 --bindings-dir / --bindings-db，并把 bindings 传入 run_console。
+- src/adk_agent/console.py:
+  * build_console_app / run_console 新增 bindings: CapabilityBindingStore | None，run_console 透传。
+  * _principal_data_classes：从已鉴权 Principal.attributes["data_classes"] 解析已知 DataClass 集合；
+    缺省 None（不限制），未知值忽略（只可能更严格）。
+  * _routing_decision：route_decision(text, scheme, stored, capabilities=_caps_for(caller),
+    data_classes=...)，治理上下文只来自 Principal。
+  * _audit_routing_decision：写 routing.decision 审计，target=single:<agent_id> 或决策类型，
+    args_hash=hash(utterance)，result_hash=hash(RouteDecision JSON)，agent_ref 取选中 Agent 或
+    routing@0 占位，不落原文。
+  * _route_chat_agent：显式非空 agent 直接返回；缺省/null/空串时要求术语表与绑定 store 已配置
+    （否则 400 agent_required），store 不可用 503 routing_unavailable；first scheme + 租户绑定路由；
+    clarify → 409 agent_ambiguous + decision；none/fallback → 400 no_agent_route + decision；
+    single → 返回选中 agent_ref.id。每次决策写 routing.decision。
+  * /api/chat 与 /api/chat/stream：使用 _route_chat_agent；响应与 done 事件新增 agent 字段；
+    既有 runtime 查找、allowed 策略、配额与 kill switch 不变；显式 agent 不写 routing.decision。
+  * 新增 POST /api/semantics/decide：需要 chat.run；返回 RouteDecision 并写 routing.decision；
+    scheme_id 不存在 404 scheme_not_found，未配置/不可用返回 404/503 固定错误码。
+  * 新增 POST /api/import/bindings：需要 semantics.write；要求 agent_ref 必填、概念存在、
+    已加载 Agent 存在；配置 tool_catalog 时校验 tool_id；空数组允许清空；原子替换并写
+    bindings.import 审计；任何校验失败 400 invalid_binding。
+  * /api/ask-ai：bindings 为空/缺省且配置绑定 store 时读租户绑定；保留 hits/scheme_id 兼容，
+    新增 decision；写 routing.decision 审计；store 不可用 503 bindings_unavailable。
+- web/src/views/ChatView.vue：Agent 下拉新增默认「自动路由」（空值），不带 agent 发送；
+  done 事件显示实际 Agent，路由错误显示候选 Agent。web/src/views/AskAiView.vue：结果顶部
+  显示 decision 摘要（路由 Agent / 澄清候选 / 未路由原因）并保留完整 JSON。
+- web/dist 重新构建：vite build 产出 dist/assets/index-BvW5XJ2g.js（240.36 kB）并把
+  index.html 指向新文件（旧 index-GoGzHTMG.js 重命名）。
+- docs/contracts/console.md 先于代码记录新端点、入口路由、审计、Vue 行为与守护用例；
+  tests/security/test_authz_matrix.py 登记 /api/semantics/decide（chat.run）与
+  /api/import/bindings（semantics.write）。
+- docs/PROGRESS.md 记录 SLICE-408 合并与 SLICE-409 实现中。
+
+独立验证修复（验证代理首轮 PASS 但指出低风险缺口，已修复后复审）
+- `/api/ask-ai` 无术语表分支补写 routing.decision 审计（与 /api/chat 一致），新增回归用例
+  test_ask_ai_no_scheme_audits_routing_decision，替换原占位断言。
+- docs/contracts/semantics.md 补控制台接入契约指针；console.md 明确绑定导入按 agent_ref.id
+  匹配已加载 Agent（版本/digest 不参与加载侧校验）。
+- 已知保留项：/api/ask-ai 的 hits 仍由 route_request 给出（契约兼容字段），治理过滤只体现在
+  decision；调用方应按 decision 决定是否执行。
+
+定向测试
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_console.py \
+    tests/test_console_intent_routing.py tests/test_console_audit.py tests/test_console_stream.py \
+    tests/test_console_vue_chat.py tests/test_console_vue_askai.py \
+    tests/test_console_vue_semantics.py tests/test_console_vue_shell.py \
+    tests/test_console_vue_live_refresh.py tests/security/test_authz_matrix.py
+88 passed
+
+全量门禁
+$ ./.venv/Scripts/python.exe scripts/check.py --fast
+[PASS] format / lint / types / layering / specs / test / secrets
+ALL PASS（3327 passed, 132 skipped; 覆盖率 81.34%）
+
+$ ./.venv/Scripts/python.exe scripts/check.py --full
+[PASS] format
+[PASS] lint
+[PASS] types
+[PASS] layering
+[PASS] specs
+[PASS] test
+[PASS] sast
+[PASS] deps
+[PASS] secrets
+ALL PASS（3327 passed, 132 skipped; 覆盖率 81.35%）

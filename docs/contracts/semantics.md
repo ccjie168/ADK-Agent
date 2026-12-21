@@ -112,6 +112,10 @@
 `evaluate_routing` 使用 `route_decision`：用例 `roles` 非空时经 `capabilities_for_roles` 映射为能力
 集合，`roles=[]` 视为不限制（`capabilities=None`）；`data_classes` 作为调用方数据范围。
 
+控制台接入契约（`/api/chat` 与 `/api/chat/stream` 缺省 Agent 路由、`/api/semantics/decide`、
+`/api/import/bindings`、`/api/ask-ai` 的 `decision`、`routing.decision` 审计与
+`--bindings-dir`/`--bindings-db`）见 `docs/contracts/console.md`。
+
 ## 路由评估集（ADR-0065）
 
 `RoutingEvalCase` 是一个标注样例：`id`、`utterance`（非空）、`expected_agent`、可选
