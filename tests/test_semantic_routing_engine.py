@@ -128,6 +128,36 @@ def test_route_decision_ignores_negated_mentions():
     assert {c.agent_ref.id for c in second.candidates if c.agent_ref} == {"contract-agent"}
 
 
+def test_route_decision_still_honors_compound_bie_negation():
+    scheme = ConceptScheme(
+        scheme_id="s",
+        concepts=[_concept("contract", "合同"), _concept("expense", "报销")],
+    )
+    bindings = [
+        _binding("contract.review", "contract", "contract-agent"),
+        _binding("expense.submit", "expense", "expense-agent"),
+    ]
+
+    decision = route_decision("别审合同了，帮我报销", scheme, bindings)
+
+    _assert_single(decision, "expense-agent")
+
+
+def test_route_decision_negation_cues_ignore_common_bie_words():
+    scheme = ConceptScheme(scheme_id="s", concepts=[_concept("contract", "合同")])
+    bindings = [_binding("contract.review", "contract", "contract-agent")]
+
+    for utterance in (
+        "特别审查合同",
+        "请分别审核合同",
+        "特别查一下合同",
+        "帮我识别合同",
+        "别人的合同",
+    ):
+        decision = route_decision(utterance, scheme, bindings)
+        _assert_single(decision, "contract-agent")
+
+
 def test_route_decision_ignores_english_negation():
     scheme = ConceptScheme(
         scheme_id="s",
@@ -329,3 +359,19 @@ def test_route_decision_skips_binding_without_agent_ref():
     assert only_legacy.decision == "fallback"
     _assert_single(with_agent, "order-agent")
     assert [c.capability_id for c in with_agent.candidates] == ["order.lookup"]
+
+
+def test_route_decision_rejects_empty_data_classes_allowlist():
+    scheme = ConceptScheme(scheme_id="s", concepts=[_concept("claim", "报销")])
+    bindings = [_binding("claim.submit", "claim", "expense-agent", data_classes=[])]
+    domains = [DataDomain(concept_id="claim", sensitivity="restricted")]
+
+    restricted = route_decision(
+        "帮我报销", scheme, bindings, data_classes=["public"], domains=domains
+    )
+    unrestricted = route_decision("帮我报销", scheme, bindings, domains=domains)
+
+    assert restricted.decision == "fallback"
+    assert restricted.candidates == []
+    assert unrestricted.decision == "fallback"
+    assert unrestricted.candidates == []

@@ -34,9 +34,12 @@
   -> `tests/test_semantic_routing_engine.py::test_route_decision_prefers_pref_label_over_earlier_alt_concept`
 - [ ] 概念层级深度参与打分：更具体的子概念胜过父概念
   -> `tests/test_semantic_routing_engine.py::test_route_decision_prefers_specific_child_concept`
-- [ ] 中文与英文否定词抑制对应命中，非否定概念仍被选中
+- [ ] 中文与英文否定词抑制对应命中，非否定概念仍被选中；复合 `别*` 词生效，
+  常见含 `别` 词（特别/分别/识别/别人的）不误判为否定
   -> `tests/test_semantic_routing_engine.py::test_route_decision_ignores_negated_mentions`
   -> `tests/test_semantic_routing_engine.py::test_route_decision_ignores_english_negation`
+  -> `tests/test_semantic_routing_engine.py::test_route_decision_still_honors_compound_bie_negation`
+  -> `tests/test_semantic_routing_engine.py::test_route_decision_negation_cues_ignore_common_bie_words`
 - [ ] 两个不同 Agent 分数接近时返回 `clarify` 且无选中项；差距明显时 `single`
   -> `tests/test_semantic_routing_engine.py::test_route_decision_clarifies_on_close_scores`
   -> `tests/test_semantic_routing_engine.py::test_route_decision_single_when_score_gap_is_clear`
@@ -44,8 +47,10 @@
   -> `tests/test_semantic_routing_engine.py::test_route_decision_none_when_no_labels_match`
 - [ ] 治理过滤发生在决策之前：`required_capability` 不足时剔除候选
   -> `tests/test_semantic_routing_engine.py::test_route_decision_filters_by_required_capability_before_selection`
-- [ ] 治理过滤发生在决策之前：`data_classes` 无交集时剔除候选
+- [ ] 治理过滤发生在决策之前：`data_classes` 无交集时剔除候选；显式空允许列表
+  `data_classes: []` 始终剔除
   -> `tests/test_semantic_routing_engine.py::test_route_decision_filters_by_data_classes_before_selection`
+  -> `tests/test_semantic_routing_engine.py::test_route_decision_rejects_empty_data_classes_allowlist`
 - [ ] 全部候选被治理过滤时返回 `fallback`；无调用方上下文时按不限制处理
   -> `tests/test_semantic_routing_engine.py::test_route_decision_falls_back_when_governance_filters_all_candidates`
 - [ ] 绑定未声明 `data_classes` 时消费同概念 `DataDomain.sensitivity`；绑定显式声明时以绑定为准

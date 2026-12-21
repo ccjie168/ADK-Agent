@@ -41,7 +41,20 @@ $ ./.venv/Scripts/python.exe -m pytest -q tests/test_semantic_routing_engine.py 
     tests/test_routing_eval_seed_goals.py tests/test_routing_eval_metrics.py \
     tests/test_routing_eval_seed.py tests/test_cli_route_eval.py tests/test_semantic_routing.py \
     tests/test_semantic_routing_decision.py
-39 passed
+42 passed
+
+独立验证修复（验证代理首轮 FAIL，修复后复审）
+- 发现 1：绑定 data_classes=[]（显式空允许列表）曾被当作无限制，绕过 DataDomain 敏感度；
+  修复为显式空列表始终剔除候选，契约补记，新增回归用例
+  test_route_decision_rejects_empty_data_classes_allowlist。
+- 发现 2：复合别* 否定词的"别"前缀阻断检查只对单字别生效，且阻断集合缺 识/辨/鉴 等，
+  "特别审查合同/请分别审核合同/特别查一下合同/帮我识别合同/别人的合同"被误判为否定；
+  修复为移除单字别（只用复合别查/别审/别报修/别开发票/别报销/别提交，并对任何别* 词检查前缀
+  阻断字），扩充阻断字集合，契约同步；新增回归用例
+  test_route_decision_still_honors_compound_bie_negation 与
+  test_route_decision_negation_cues_ignore_common_bie_words。
+- 修复后 route-eval 种子集仍为 top-1 100% / top-k 100% / 误路由 0% / 澄清 0% / 空命中 0%，
+  passed=true，退出 0。
 
 评估集指标（route-eval 跑种子评估集，退出码 0）
 $ PYTHONUTF8=1 ./.venv/Scripts/python.exe -m adk_agent route-eval \
@@ -59,7 +72,7 @@ passed=true, failures=[]，全部 60 条 decision=single。
 全量门禁
 $ ./.venv/Scripts/python.exe scripts/check.py --fast
 [PASS] format / lint / types / layering / specs / test / secrets
-ALL PASS（3311 passed, 132 skipped; 覆盖率 81.31%）
+ALL PASS（3314 passed, 132 skipped; 覆盖率 81.31%）
 
 $ ./.venv/Scripts/python.exe scripts/check.py --full
 [PASS] format
@@ -71,4 +84,4 @@ $ ./.venv/Scripts/python.exe scripts/check.py --full
 [PASS] sast
 [PASS] deps
 [PASS] secrets
-ALL PASS（3311 passed, 132 skipped; 覆盖率 81.31%）
+ALL PASS（3314 passed, 132 skipped; 覆盖率 81.31%）

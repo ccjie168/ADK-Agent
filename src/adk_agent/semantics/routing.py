@@ -118,10 +118,9 @@ _CJK_NEGATIONS = (
     "不报",
     "没有",
     "没要",
-    "别",
 )
 _EN_NEGATION = re.compile(r"\b(?:do\s+not|don't|dont|not|without|no\s+need)\b")
-_BIE_BLOCKERS = frozenset("特区分告类个离派性级差")
+_BIE_BLOCKERS = frozenset("特区分告类个离派性级差识辨鉴送辞道永阔久临诀惜话拜")
 _CLARIFY_RATIO = 0.8
 
 
@@ -136,7 +135,7 @@ def _is_negated(normalized: str, start: int) -> bool:
         index = window.rfind(cue)
         if index < 0:
             continue
-        if cue == "别":
+        if cue.startswith("别"):
             before = window_start + index - 1
             if before >= 0 and normalized[before] in _BIE_BLOCKERS:
                 continue
@@ -241,6 +240,9 @@ def route_decision(
                 and capabilities is not None
                 and binding.required_capability not in capabilities
             ):
+                filtered += 1
+                continue
+            if binding.data_classes is not None and not binding.data_classes:
                 filtered += 1
                 continue
             required_classes = _effective_data_classes(binding, domains_by_concept)
