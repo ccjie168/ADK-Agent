@@ -96,7 +96,7 @@ def test_semantics_view_includes_inline_usage_guide():
 
     for token in (
         "使用说明",
-        "术语表 → 能力绑定 → 路由试算 → 对话/Ask AI 使用 → 反馈与建议审核 → 路由设置与评估",
+        "术语表 → 能力绑定 → 路由试算 → 对话/Ask AI 使用 → 反馈与建议人工审核 → 路由设置与评估",
         "REPLAY_EXAMPLES",
         "useReplayExample",
         "帮我查订单物流",
@@ -109,5 +109,6 @@ def test_semantics_view_includes_inline_usage_guide():
         "ops.read",
         "semantics.write",
         "人工接受",
+        "agent_ref.id 与当前已加载的 Agent 名称一致",
     ):
         assert token in src, token

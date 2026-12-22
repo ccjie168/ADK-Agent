@@ -101,7 +101,7 @@ const BINDING_EXAMPLE = `[
     "concept_id": "support_order",
     "tool_id": "lookup_order",
     "agent_ref": {
-      "id": "order_agent",
+      "id": "order-agent",
       "version": "1.0.0",
       "digest": "sha256:..."
     },
@@ -311,7 +311,7 @@ useLiveRefresh(refreshAll, { enabled: () => auth.hasCapability("ops.read") });
           语义层把自然语言意图转换为业务概念、能力与 Agent；按以下流程配置、使用与持续改进。
         </p>
         <p>
-          <strong>流程：</strong>术语表 → 能力绑定 → 路由试算 → 对话/Ask AI 使用 → 反馈与建议审核 → 路由设置与评估
+          <strong>流程：</strong>术语表 → 能力绑定 → 路由试算 → 对话/Ask AI 使用 → 反馈与建议人工审核 → 路由设置与评估
         </p>
         <ol>
           <li>
@@ -358,6 +358,10 @@ useLiveRefresh(refreshAll, { enabled: () => auth.hasCapability("ops.read") });
         <details>
           <summary>能力绑定 JSON 示例</summary>
           <pre class="policy-view">{{ BINDING_EXAMPLE }}</pre>
+          <p class="placeholder">
+            示例仅展示字段结构；实际导入前请确认 agent_ref.id 与当前已加载的 Agent 名称一致，
+            tool_id 与概念/工具目录匹配。
+          </p>
         </details>
       </section>
       <p v-if="error" class="login-msg">{{ error }}</p>
