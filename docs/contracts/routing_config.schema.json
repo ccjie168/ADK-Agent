@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "selector": {
+      "default": "off",
+      "enum": [
+        "clarify_only",
+        "off"
+      ],
+      "title": "Selector",
+      "type": "string"
+    }
+  },
+  "title": "RoutingConfig",
+  "type": "object"
+}

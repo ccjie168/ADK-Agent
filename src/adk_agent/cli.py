@@ -250,6 +250,60 @@ def _routing_eval_store(args: argparse.Namespace) -> Any:
     return FileRoutingEvalSetStore(directory) if directory else None
 
 
+def _routing_config_store(args: argparse.Namespace) -> Any:
+    """Build the routing config store from ``--routing-config-dir`` or ``-db``."""
+    from .registry.routing_config import FileRoutingConfigStore
+    from .registry.routing_config_postgres import PostgresRoutingConfigStore
+
+    directory = getattr(args, "routing_config_dir", None)
+    url = getattr(args, "routing_config_db", None)
+    if directory and url:
+        print(
+            "set exactly one of --routing-config-dir or --routing-config-db",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+    if directory:
+        return FileRoutingConfigStore(directory)
+    if url:
+        return PostgresRoutingConfigStore(url)
+    return None
+
+
+def _parse_selector_model(spec: str) -> tuple[str, str]:
+    text = spec.strip()
+    if not text:
+        raise ValueError("--selector-model must not be empty")
+    if ":" in text:
+        provider, model = text.split(":", 1)
+        if provider != "litellm" or not model.strip():
+            raise ValueError("--selector-model must be litellm:MODEL or a bare MODEL id")
+        return provider, model.strip()
+    return "litellm", text
+
+
+def _build_route_selector(args: argparse.Namespace) -> Any:
+    """Build the closed-candidate model selector when ``--selector-model`` is set."""
+    spec = getattr(args, "selector_model", None)
+    if not spec:
+        return None
+    from .core import ModelPolicy
+    from .models.gateway import PolicyModelGateway
+    from .models.service import build_providers
+    from .semantics import ModelRouteSelector
+
+    provider, model = _parse_selector_model(str(spec))
+    providers = build_providers([provider])
+    audit_sink = _audit_sink(args) if hasattr(args, "audit_file") else None
+    gateway = PolicyModelGateway(providers, audit=audit_sink)
+    return ModelRouteSelector(
+        gateway,
+        policy=ModelPolicy(provider_allowlist=[provider]),
+        provider=provider,
+        model=model,
+    )
+
+
 def _model_provider_store(args: argparse.Namespace) -> Any:
     """Build the model provider store from ``--model-providers-dir`` (ADR-0045)."""
     from .registry import FileModelProviderStore
@@ -3508,6 +3562,21 @@ def _build_parser() -> argparse.ArgumentParser:
         help="versioned routing eval set directory (ADR-0066)",
     )
     p_console.add_argument(
+        "--routing-config-dir",
+        default=None,
+        help="routing config store directory (ADR-0066)",
+    )
+    p_console.add_argument(
+        "--routing-config-db",
+        default=None,
+        help="Postgres URL for the routing config store",
+    )
+    p_console.add_argument(
+        "--routing-selector-model",
+        default=None,
+        help="model spec (litellm:MODEL or bare MODEL) enabling the routing selector",
+    )
+    p_console.add_argument(
         "--model-config-dir",
         default=None,
         help="directory for the global default model store (Model panel)",
@@ -4331,7 +4400,19 @@ def _build_parser() -> argparse.ArgumentParser:
     p_route_eval.add_argument("--max-misroute", type=float, default=0.02)
     p_route_eval.add_argument("--max-clarify", type=float, default=0.20)
     p_route_eval.add_argument("--max-nomatch", type=float, default=0.10)
+    p_route_eval.add_argument("--max-fallback-rate", type=float, default=0.30)
     p_route_eval.add_argument("--top-k", type=int, default=3)
+    p_route_eval.add_argument(
+        "--selector",
+        choices=["deterministic", "model"],
+        default="deterministic",
+    )
+    p_route_eval.add_argument(
+        "--selector-model",
+        default=None,
+        help="model spec (litellm:MODEL or bare MODEL) for --selector model",
+    )
+    _add_audit_args(p_route_eval)
 
     _add_json_flags(sub)
     return parser
@@ -5438,6 +5519,11 @@ def _run_cli(argv: list[str] | None = None) -> None:
 
         audit_query = _audit_query(args)
         audit_sink = _audit_sink(args)
+        try:
+            console_route_selector = _build_route_selector(args)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(1) from None
         artifact_trust = _artifact_trust(args)
         console_builder_keys = _builder_trust(args)
         artifact_store = _artifact_store(args)
@@ -5585,6 +5671,8 @@ def _run_cli(argv: list[str] | None = None) -> None:
             routing_feedback=_routing_feedback_store(args),
             routing_suggestions=_routing_suggestions_store(args),
             routing_eval=_routing_eval_store(args),
+            routing_config=_routing_config_store(args),
+            route_selector=console_route_selector,
             model_config_store=_model_config_store(args),
             model_providers=_model_provider_store(args),
             model_keys=_model_provider_keys(args),
@@ -7147,8 +7235,10 @@ def _run_cli(argv: list[str] | None = None) -> None:
             RoutingEvalSet,
             RoutingThresholds,
             evaluate_routing,
+            evaluate_routing_with_selector,
         )
 
+        route_selector = None
         try:
             route_suite = RoutingEvalSet.model_validate_json(
                 Path(args.suite).read_text(encoding="utf-8")
@@ -7166,12 +7256,33 @@ def _run_cli(argv: list[str] | None = None) -> None:
                 max_misroute=args.max_misroute,
                 max_clarify=args.max_clarify,
                 max_nomatch=args.max_nomatch,
+                max_fallback_rate=args.max_fallback_rate,
                 top_k=args.top_k,
             )
+            if args.selector == "model":
+                if not args.selector_model:
+                    raise ValueError("--selector-model is required when --selector model")
+                route_selector = _build_route_selector(args)
+                if route_selector is None:
+                    raise ValueError("--selector-model is required when --selector model")
         except (OSError, ValueError) as exc:
-            print(f"route-eval failed: {type(exc).__name__}", file=sys.stderr)
+            print(f"route-eval failed: {type(exc).__name__}: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
-        route_report = evaluate_routing(route_suite, route_scheme, route_bindings, route_thresholds)
+        if args.selector == "model":
+            route_report = asyncio.run(
+                evaluate_routing_with_selector(
+                    route_suite,
+                    route_scheme,
+                    route_bindings,
+                    route_thresholds,
+                    selector=route_selector,
+                    selector_mode="model",
+                )
+            )
+        else:
+            route_report = evaluate_routing(
+                route_suite, route_scheme, route_bindings, route_thresholds
+            )
         route_payload = route_report.model_dump_json(indent=2) + "\n"
         if args.out:
             Path(args.out).write_text(route_payload, encoding="utf-8")

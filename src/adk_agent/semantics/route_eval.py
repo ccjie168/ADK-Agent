@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Sequence
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..core import AgentRef, Invocation, Principal
 from ..core.roles import (
     CAPABILITIES_ALL,
     CAPABILITIES_BASE,
@@ -16,6 +19,7 @@ from ..core.roles import (
 from .capability import CapabilityBinding
 from .evaluation import RoutingEvalCase, RoutingEvalSet
 from .routing import RouteCandidate, RouteDecision, RouteDecisionType, route_decision
+from .selector import RouteSelector, route_with_selector
 from .terminology import ConceptScheme
 
 _EPS = 1e-9
@@ -29,6 +33,7 @@ class RoutingThresholds(BaseModel):
     max_misroute: float = Field(default=0.02, ge=0.0, le=1.0)
     max_clarify: float = Field(default=0.20, ge=0.0, le=1.0)
     max_nomatch: float = Field(default=0.10, ge=0.0, le=1.0)
+    max_fallback_rate: float = Field(default=0.30, ge=0.0, le=1.0)
     top_k: int = Field(default=3, ge=1, le=20)
 
 
@@ -69,6 +74,15 @@ class RoutingEvalReport(BaseModel):
     passed: bool
     failures: list[str]
     cases: list[RoutingEvalCaseResult]
+    selector_mode: Literal["deterministic", "model"] = "deterministic"
+    selector_calls: int = Field(default=0, ge=0)
+    selector_fallbacks: int = Field(default=0, ge=0)
+    selector_fallback_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    out_of_set_selections: int = Field(default=0, ge=0)
+    selector_input_tokens: int = Field(default=0, ge=0)
+    selector_output_tokens: int = Field(default=0, ge=0)
+    selector_cost_usd: float = Field(default=0.0, ge=0.0)
+    selector_latency_ms: float = Field(default=0.0, ge=0.0)
 
 
 def capabilities_for_roles(roles: Sequence[str]) -> list[str]:
@@ -141,6 +155,15 @@ def build_report(
     eval_set: RoutingEvalSet,
     decisions: Sequence[RouteDecision],
     thresholds: RoutingThresholds | None = None,
+    *,
+    selector_mode: Literal["deterministic", "model"] = "deterministic",
+    selector_calls: int = 0,
+    selector_fallbacks: int = 0,
+    out_of_set_selections: int = 0,
+    selector_input_tokens: int = 0,
+    selector_output_tokens: int = 0,
+    selector_cost_usd: float = 0.0,
+    selector_latency_ms: float = 0.0,
 ) -> RoutingEvalReport:
     """Compute routing metrics from decisions aligned with the eval set cases."""
     thresholds = thresholds if thresholds is not None else RoutingThresholds()
@@ -162,6 +185,7 @@ def build_report(
     misroute_rate = misroutes / total if total else 0.0
     clarify_rate = clarifications / total if total else 0.0
     nomatch_rate = no_matches / total if total else 0.0
+    fallback_rate = selector_fallbacks / selector_calls if selector_calls else 0.0
 
     failures: list[str] = []
     if top1_rate + _EPS < thresholds.min_top1:
@@ -174,6 +198,12 @@ def build_report(
         failures.append(f"clarify_rate {clarify_rate:.4f} > {thresholds.max_clarify:.4f}")
     if nomatch_rate - _EPS > thresholds.max_nomatch:
         failures.append(f"nomatch_rate {nomatch_rate:.4f} > {thresholds.max_nomatch:.4f}")
+    if out_of_set_selections > 0:
+        failures.append(f"selector_out_of_set {out_of_set_selections} > 0")
+    if fallback_rate - _EPS > thresholds.max_fallback_rate:
+        failures.append(
+            f"selector_fallback_rate {fallback_rate:.4f} > {thresholds.max_fallback_rate:.4f}"
+        )
 
     return RoutingEvalReport(
         suite_id=eval_set.suite_id,
@@ -194,6 +224,15 @@ def build_report(
         passed=not failures,
         failures=failures,
         cases=results,
+        selector_mode=selector_mode,
+        selector_calls=selector_calls,
+        selector_fallbacks=selector_fallbacks,
+        selector_fallback_rate=fallback_rate,
+        out_of_set_selections=out_of_set_selections,
+        selector_input_tokens=selector_input_tokens,
+        selector_output_tokens=selector_output_tokens,
+        selector_cost_usd=selector_cost_usd,
+        selector_latency_ms=selector_latency_ms,
     )
 
 
@@ -220,6 +259,68 @@ def evaluate_routing(
     return build_report(eval_set, decisions, thresholds)
 
 
+async def evaluate_routing_with_selector(
+    eval_set: RoutingEvalSet,
+    scheme: ConceptScheme,
+    bindings: Sequence[CapabilityBinding],
+    thresholds: RoutingThresholds | None = None,
+    *,
+    selector: RouteSelector | None = None,
+    selector_mode: Literal["deterministic", "model"] = "model",
+    tenant: str = "eval",
+) -> RoutingEvalReport:
+    decisions: list[RouteDecision] = []
+    calls = fallbacks = out_of_set = 0
+    input_tokens = output_tokens = 0
+    cost_usd = 0.0
+    latency_ms = 0.0
+    principal = Principal(tenant=tenant, subject="route-eval", kind="service")
+    agent_ref = AgentRef(id="routing", version="0", digest="sha256:" + "0" * 64)
+    active_selector = selector if selector_mode == "model" else None
+    for case in eval_set.cases:
+        capabilities = capabilities_for_roles(case.roles) if case.roles else None
+        invocation = Invocation(
+            run_id=uuid.uuid4().hex,
+            trace_id=uuid.uuid4().hex,
+            principal=principal,
+            agent_ref=agent_ref,
+            input="",
+        )
+        selection = await route_with_selector(
+            case.utterance,
+            scheme,
+            bindings,
+            selector=active_selector,
+            capabilities=capabilities,
+            data_classes=case.data_classes,
+            invocation=invocation,
+        )
+        decisions.append(selection.decision)
+        if selection.selector_attempted:
+            calls += 1
+            if selection.fallback:
+                fallbacks += 1
+            if selection.out_of_set:
+                out_of_set += 1
+            input_tokens += selection.input_tokens
+            output_tokens += selection.output_tokens
+            cost_usd += selection.cost_usd
+            latency_ms += selection.latency_ms
+    return build_report(
+        eval_set,
+        decisions,
+        thresholds,
+        selector_mode=selector_mode,
+        selector_calls=calls,
+        selector_fallbacks=fallbacks,
+        out_of_set_selections=out_of_set,
+        selector_input_tokens=input_tokens,
+        selector_output_tokens=output_tokens,
+        selector_cost_usd=cost_usd,
+        selector_latency_ms=latency_ms,
+    )
+
+
 __all__ = [
     "RoutingEvalCaseResult",
     "RoutingEvalReport",
@@ -227,4 +328,5 @@ __all__ = [
     "build_report",
     "capabilities_for_roles",
     "evaluate_routing",
+    "evaluate_routing_with_selector",
 ]

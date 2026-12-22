@@ -83,9 +83,11 @@
 
 `RouteCandidate` 是候选：`capability_id`、`concept_id`、`tool_id`、可选 `agent_ref`、命中的
 `matched_label`、`score`（≥0）与 `reason`。`RouteDecision` 是一次路由决策，字段为 `decision`
-（`single` / `clarify` / `none` / `fallback`）、`candidates`、可选 `selected`、`reason`（非空）。约束：
-`single` 必须有 `selected` 且它在 `candidates` 中；`clarify` 至少两个候选且没有 `selected`；
-`none` / `fallback` 的 `selected` 必须为空。契约 schema：`docs/contracts/route_decision.schema.json`。
+（`single` / `clarify` / `none` / `fallback`）、`candidates`、可选 `selected`、`reason`（非空），
+以及可选 `selector`（`deterministic` / `model`，缺省 `deterministic`）与 `model_alias`（可空，仅
+`selector="model"` 时允许）。约束：`single` 必须有 `selected` 且它在 `candidates` 中；`clarify`
+至少两个候选且没有 `selected`；`none` / `fallback` 的 `selected` 必须为空。契约 schema：
+`docs/contracts/route_decision.schema.json`。
 
 ### 强化路由与治理过滤（SLICE-408）
 
@@ -180,6 +182,55 @@ schema：`docs/contracts/routing_suggestion.schema.json`。
 JSON 数组；`current(tenant, suite_id)` 返回版本号最大者，`save(tenant, eval_set)` 追加或覆盖同
 `suite_id`+`version`），供 `add_eval_case` 采纳生成新版本并保留旧版本。
 
+### 约束模型选择器（ADR-0066 / SLICE-412）
+
+`governance_filter(scheme, bindings, *, capabilities=None, data_classes=None, domains=()) -> list[CapabilityBinding]`
+返回通过治理过滤（`agent_ref` 非空、`required_capability`、绑定 `data_classes` 与 `DataDomain` 敏感级）
+的绑定，供选择器在 `none` 场景构造封闭候选；`binding_data_classes(binding, domains)` 返回绑定的有效
+数据分级集合。
+
+`RoutingConfig` 是租户路由配置：`selector`（`off` / `clarify_only`，缺省 `off`；schema：
+`docs/contracts/routing_config.schema.json`）。`RoutingConfigStore`
+端口按租户读写：`get(tenant) -> RoutingConfig`（未设置返回缺省 `off`）与
+`put(tenant, config) -> RoutingConfig`。文件后端 `<root>/<tenant>/routing_config.json`（原子写）与
+Postgres 后端 `adk_routing_config`（主键 `tenant`，`payload` jsonb，`updated_at` timestamptz）；
+损坏/不可用统一抛 `RoutingConfigStoreUnavailable`。
+
+`RouteSelection` 是路由结果与选择器元数据：`decision`（`RouteDecision`）、`selector_attempted`、
+`fallback`、`out_of_set`、`model_alias`、`input_tokens`、`output_tokens`、`cost_usd`、`latency_ms`。
+`RouteSelector` 端口方法
+`select(text, scheme, bindings, deterministic, *, capabilities=None, data_classes=None, domains=(), invocation=None) -> RouteSelection`。
+`route_with_selector(text, scheme, bindings, *, selector=None, capabilities=None, data_classes=None,
+domains=(), invocation=None) -> RouteSelection` 先做确定性路由，仅当确定性结果为 `clarify` 或 `none`
+且传入 `selector` 时调用选择器。
+
+`ModelRouteSelector(gateway, *, policy, provider=None, model=None, alias=None, timeout_s=3.0,
+max_candidates=50, data_classes=None)`：
+
+- 调用 `gateway.complete(invocation, request, policy, alias=..., data_classes=...)`，复用
+  `PolicyModelGateway` 的 provider allowlist、模型允许清单、预算与 `model.call` 审计；`alias` 为空时
+  用 `provider:model` 直接调用，`model_alias` 取别名或 `provider:model`；
+- 封闭候选：`clarify` 取确定性候选；`none` 取 `governance_filter` 结果按 Agent 去重，为空或超过
+  `max_candidates` 时跳过模型并返回确定性结果；`restricted`/`confidential` 有效分级候选默认剔除，
+  仅当模型别名候选的 `allowed_data_classes` 显式允许该分级时保留（`allowed_data_classes` 为空按
+  既有 `resolve_candidates` 语义视为允许全部）；
+- 系统提示固定；用户文本作为 JSON 数据字段 `utterance`，候选只含 `capability_id`、概念首选标签
+  `concept_labels` 与 `agent_id`；不发送工具 id、密钥或凭据；
+- 模型输出必须是 JSON：紧凑对象 `{"decision": "single", "capability_id": "...", "reason": "..."}`
+  或 `{"decision": "clarify", "capability_ids": [...], "reason": "..."}` 或
+  `{"decision": "none", "reason": "..."}`，也接受完整 `RouteDecision` JSON（候选需在封闭集合内）。
+  校验通过后构造并校验 `RouteDecision`（`selector="model"`、`model_alias`）；出现候选外 id 记
+  `out_of_set` 并回退；非法 JSON、未知字段、未知决策、超时（`timeout_s`）或网关异常回退确定性结果
+  （`fallback=True`），不重试、不改候选集。
+
+`RoutingThresholds` 增加 `max_fallback_rate=0.30`。`RoutingEvalReport` 增加 `selector_mode`、
+`selector_calls`、`selector_fallbacks`、`selector_fallback_rate`、`out_of_set_selections`、
+`selector_input_tokens`、`selector_output_tokens`、`selector_cost_usd`、`selector_latency_ms`
+（确定性模式为 0）。`out_of_set_selections > 0` 或模型模式 `selector_fallback_rate` 超门槛即失败。
+`evaluate_routing_with_selector(eval_set, scheme, bindings, thresholds=None, *, selector,
+selector_mode="model", tenant="eval")` 为异步评估入口。扩展评估集
+`examples/semantics/routing_eval_set_model.json` 覆盖同义改写、歧义澄清、无命中、否定与治理拒绝场景。
+
 ## 存储
 
 `ConceptSchemeStore` 端口存整个 `ConceptScheme`，键是 `(tenant, scheme_id)`；`tenant` 是存储键，
@@ -236,3 +287,10 @@ MVP 不引入 RLS。存储不可用（坏 DSN、驱动缺失）统一抛 `Concep
 - `tests/test_routing_suggestions.py::test_suggestion_store_roundtrip_and_isolation`
 - `tests/test_routing_suggestions.py::test_eval_set_store_versions`
 - `tests/test_console_routing_suggestions.py::test_accept_eval_case_writes_new_version_and_audits`
+- `tests/test_routing_selector.py::test_routing_config_default_off_and_model_validation`
+- `tests/test_routing_selector.py::test_selector_rejects_out_of_set_selection_and_falls_back`
+- `tests/test_routing_selector.py::test_selector_none_candidates_are_governance_filtered_and_deduped`
+- `tests/test_routing_eval_selector.py::test_evaluate_routing_with_model_selector_reports_latency_cost_and_fallback`
+- `tests/test_routing_model_eval_set.py::test_model_eval_set_loads_and_covers_scenarios`
+- `tests/test_console_routing_selector.py::test_put_and_get_routing_config_requires_caps_and_audits`
+- `tests/test_console_routing_selector.py::test_chat_selector_fallback_audits_fallback_count`

@@ -117,6 +117,19 @@
       "title": "Decision",
       "type": "string"
     },
+    "model_alias": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Model Alias"
+    },
     "reason": {
       "minLength": 1,
       "title": "Reason",
@@ -132,6 +145,15 @@
         }
       ],
       "default": null
+    },
+    "selector": {
+      "default": "deterministic",
+      "enum": [
+        "deterministic",
+        "model"
+      ],
+      "title": "Selector",
+      "type": "string"
     }
   },
   "required": [

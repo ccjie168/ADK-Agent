@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .capability import CapabilityBinding, CapabilityId, validate_capability_bindings
+from .config import RoutingConfig, SelectorMode
 from .domain import DataDomain
 from .evaluation import RoutingEvalCase, RoutingEvalSet
 from .feedback import (
@@ -19,20 +20,33 @@ from .route_eval import (
     build_report,
     capabilities_for_roles,
     evaluate_routing,
+    evaluate_routing_with_selector,
 )
 from .routing import (
     RouteCandidate,
     RoutedCapability,
     RouteDecision,
     RouteDecisionType,
+    binding_data_classes,
+    governance_filter,
     route_decision,
     route_request,
+)
+from .selector import (
+    SENSITIVE_DATA_CLASSES,
+    ModelRouteSelector,
+    RouteSelection,
+    RouteSelector,
+    RoutingModelGateway,
+    route_with_selector,
 )
 from .store import (
     CapabilityBindingStore,
     CapabilityBindingStoreUnavailable,
     ConceptSchemeStore,
     ConceptSchemeStoreUnavailable,
+    RoutingConfigStore,
+    RoutingConfigStoreUnavailable,
     RoutingEvalSetStore,
     RoutingEvalSetStoreUnavailable,
     RoutingFeedbackStore,
@@ -59,10 +73,16 @@ __all__ = [
     "FeedbackReviewStatus",
     "FeedbackSource",
     "MappingKind",
+    "ModelRouteSelector",
     "RouteCandidate",
     "RouteDecision",
     "RouteDecisionType",
+    "RouteSelection",
+    "RouteSelector",
     "RoutedCapability",
+    "RoutingConfig",
+    "RoutingConfigStore",
+    "RoutingConfigStoreUnavailable",
     "RoutingEvalCase",
     "RoutingEvalCaseResult",
     "RoutingEvalSetStore",
@@ -70,19 +90,26 @@ __all__ = [
     "RoutingFeedbackSignal",
     "RoutingFeedbackStore",
     "RoutingFeedbackStoreUnavailable",
+    "RoutingModelGateway",
     "RoutingSuggestion",
     "RoutingSuggestionStore",
     "RoutingSuggestionStoreUnavailable",
+    "SENSITIVE_DATA_CLASSES",
+    "SelectorMode",
     "SuggestionKind",
     "SuggestionStatus",
     "RoutingEvalReport",
     "RoutingEvalSet",
     "RoutingThresholds",
     "Term",
+    "binding_data_classes",
     "build_report",
     "capabilities_for_roles",
     "evaluate_routing",
+    "evaluate_routing_with_selector",
+    "governance_filter",
     "route_decision",
     "route_request",
+    "route_with_selector",
     "validate_capability_bindings",
 ]

@@ -152,3 +152,102 @@ def test_cli_route_eval_json_failure_is_an_envelope(tmp_path, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert json.loads(captured.err)["error"]["code"] == "cli_failed"
+
+
+def test_cli_route_eval_model_mode_requires_model_config(tmp_path, capsys):
+    suite, scheme, bindings = _write_inputs(tmp_path, "帮我查订单", "order-agent")
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main(
+            [
+                "route-eval",
+                str(suite),
+                "--scheme",
+                str(scheme),
+                "--bindings",
+                str(bindings),
+                "--selector",
+                "model",
+            ]
+        )
+
+    assert raised.value.code == 1
+    assert "--selector-model" in capsys.readouterr().err
+
+
+def test_cli_route_eval_model_mode_reports_selector_metrics(tmp_path, capsys, monkeypatch):
+    from adk_agent.core import AgentRef
+    from adk_agent.semantics import RouteCandidate, RouteDecision, RouteSelection
+
+    class FakeSelector:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def select(
+            self,
+            text,
+            scheme,
+            bindings,
+            deterministic,
+            *,
+            capabilities=None,
+            data_classes=None,
+            domains=(),
+            invocation=None,
+        ):
+            self.calls += 1
+            binding = bindings[0]
+            candidate = RouteCandidate(
+                capability_id=binding.capability_id,
+                concept_id=binding.concept_id,
+                tool_id=binding.tool_id,
+                agent_ref=binding.agent_ref
+                or AgentRef(id="order-agent", version="1.0.0", digest="sha256:" + "a" * 64),
+                matched_label="订单",
+            )
+            return RouteSelection(
+                decision=RouteDecision(
+                    decision="single",
+                    candidates=[candidate],
+                    selected=candidate,
+                    reason="model picked",
+                    selector="model",
+                    model_alias="litellm:fake-model",
+                ),
+                selector_attempted=True,
+                model_alias="litellm:fake-model",
+                input_tokens=3,
+                output_tokens=2,
+                cost_usd=0.01,
+                latency_ms=4.0,
+            )
+
+    fake = FakeSelector()
+    monkeypatch.setattr(cli, "_build_route_selector", lambda args: fake)
+    suite, scheme, bindings = _write_inputs(tmp_path, "帮我订火星机票", "order-agent")
+
+    cli.main(
+        [
+            "route-eval",
+            str(suite),
+            "--scheme",
+            str(scheme),
+            "--bindings",
+            str(bindings),
+            "--selector",
+            "model",
+            "--selector-model",
+            "litellm:fake-model",
+        ]
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert fake.calls == 1
+    assert payload["passed"] is True
+    assert payload["selector_mode"] == "model"
+    assert payload["selector_calls"] == 1
+    assert payload["selector_fallbacks"] == 0
+    assert payload["out_of_set_selections"] == 0
+    assert payload["selector_cost_usd"] == 0.01
+    assert payload["selector_latency_ms"] == 4.0
+    assert payload["top1_rate"] == 1.0
