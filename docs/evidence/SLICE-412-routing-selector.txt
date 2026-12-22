@@ -83,7 +83,7 @@ $ ./.venv/Scripts/python.exe -m pytest -q tests/test_routing_selector.py \
     tests/test_routing_eval_selector.py tests/test_routing_model_eval_set.py \
     tests/test_console_routing_selector.py tests/test_cli_route_eval.py \
     tests/security/test_authz_matrix.py
-40 passed, 1 skipped（Postgres 用例因未设置 TEST_POSTGRES_URL 跳过）
+41 passed, 1 skipped（Postgres 用例因未设置 TEST_POSTGRES_URL 跳过）
 
 全量门禁
 $ ./.venv/Scripts/python.exe scripts/check.py --full
