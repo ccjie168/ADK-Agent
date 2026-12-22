@@ -56,8 +56,9 @@ OIDC 模式下，会话按 principal 的 `subject` 隔离。非 `admin` 身份�
   并保留完整响应 JSON。`/chat` 与 `/ask-ai` 在澄清/未路由结果与收到回复后提供反馈入口，可提交
   `clarify_choice` / `user_correction` / `negative_feedback` 到 `POST /api/routing/feedback`
   （`source` 分别为 `console_chat` / `ask_ai`）。`/semantics` 提供能力绑定查看/导入、路由试算、
-  反馈与建议审核、路由 `selector` 设置，写操作按 `semantics.write` 门控；`/import` 支持
-  「能力绑定」类型。
+  反馈与建议审核、路由 `selector` 设置，写操作按 `semantics.write` 门控；页面顶部提供只读使用
+  说明（六步流程、权限说明、可折叠的路由试算示例与能力绑定 JSON 示例，示例按钮只填充试算输入，
+  不自动发请求）；`/import` 支持「能力绑定」类型。
 
 ## `GET /guide` -> HTML
 

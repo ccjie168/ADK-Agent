@@ -1,0 +1,67 @@
+SLICE-414 语义层页内使用说明与试算示例（用户请求）
+日期: 2026-12-22
+分支: slice-414-semantics-guide
+基线: 4fc1cb8 (SLICE-413 收口与 ADR-0066 交付记录)
+依据: 用户 2026-12-22 会话请求“做使用说明”
+
+红态（实现前在工作区运行）
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_console_routing_ui.py
+2 failed：
+- test_semantics_view_includes_inline_usage_guide：SemanticsView.vue 不含“使用说明”、
+  REPLAY_EXAMPLES、useReplayExample、<details> 示例区与示例文本；
+- test_built_bundle_includes_routing_ui_entries：构建产物不含示例文本“帮我查订单物流”
+  （旧包侧栏/导航已有“使用说明”字样，但指南示例文本缺失）。
+
+实现
+- web/src/views/SemanticsView.vue: `/semantics` 顶部新增只读“使用说明”区：
+  * 流程说明：术语表 → 能力绑定 → 路由试算 → 对话/Ask AI 使用 → 反馈与建议人工审核 → 路由设置与评估；
+  * 六步说明（术语表、能力绑定与 data_classes/required_capability、路由试算只填充不自动请求、
+    对话/Ask AI 反馈、反馈只生成建议且人工接受才写回、selector 默认 off / clarify_only 与 route-eval 门槛）；
+  * 权限说明：查看需要 ops.read；导入绑定、审核建议与修改路由设置需要 semantics.write；
+  * 可折叠“路由试算示例”（订单查询/歧义澄清/无命中按钮，点击只填充输入框，不自动发请求）；
+  * 可折叠“能力绑定 JSON 示例”（静态示例，无密钥、无 v-html；agent_ref.id 与仓库
+    examples/semantics/bindings.json 一致，并注明导入前需与已加载 Agent 名称一致）。
+- 既有术语表、能力绑定、路由试算、反馈与建议、路由设置区块、权限门控和 live refresh 不变。
+- docs/contracts/console.md: Vue 页面说明补充顶部只读使用说明与示例填充行为。
+- docs/specs/SLICE-414-semantics-guide.md 与 docs/PROGRESS.md 记录切片。
+- web/dist 重建：最终产物 index-DAo8xdFp.js，索引 index.html 指向新产物，旧 index-CcamrlTd.js 移除。
+
+构建
+$ cd web && npm run build
+110 modules transformed; dist/assets/index-DAo8xdFp.js 255.14 kB (gzip 82.41 kB); built in 254ms
+
+浏览器验证（Playwright，无头全新上下文，演示实例 127.0.0.1:8001）
+$ node C:/Users/Jie/AppData/Local/Temp/adk-sem-demo/verify414.cjs
+{"guide":1,"details":2,"filled":"帮我查订单物流"}
+确认使用说明标题存在、2 个可折叠示例存在、点击“订单查询”示例按钮后试算输入框填充
+“帮我查订单物流”，未自动发送请求。
+
+定向测试
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_console_routing_ui.py \
+    tests/test_console_routing_selector.py tests/test_console_vue_semantics.py \
+    tests/test_console_vue_import.py tests/test_console_vue_askai.py \
+    tests/test_console_vue_chat.py tests/test_console_vue_pages.py \
+    tests/test_console_vue_live_refresh.py tests/test_console_vue_phone_layout.py \
+    tests/test_console_governance_guidance.py tests/test_console_vue_command_palette.py \
+    tests/test_console_intent_routing.py tests/security/test_authz_matrix.py
+80 passed
+
+独立验证修复（验证代理首轮 FAIL：3 个低危一致性项，修复后复审）
+- 流程文本与规格对齐：流程标签改为“反馈与建议人工审核”，同步测试与证据。
+- 红态证据更正：旧构建包侧栏/导航已含“使用说明”字样，红态失败源于指南示例文本
+  “帮我查订单物流”缺失，而非“使用说明”。
+- 能力绑定 JSON 示例的 agent_ref.id 改为仓库种子一致的 order-agent，并增加提示：
+  示例仅展示字段结构，导入前需确认 agent_ref.id 与已加载 Agent 名称一致。
+
+全量门禁
+$ ./.venv/Scripts/python.exe scripts/check.py --full
+[PASS] format
+[PASS] lint
+[PASS] types
+[PASS] layering
+[PASS] specs
+[PASS] test
+[PASS] sast
+[PASS] deps
+[PASS] secrets
+ALL PASS（3392 passed, 135 skipped; 覆盖率 81.23%；测试耗时 362.44s）

@@ -85,5 +85,30 @@ def test_built_bundle_includes_routing_ui_entries():
         "/api/routing/feedback",
         "/api/bindings",
         "/api/semantics/decide",
+        "使用说明",
+        "帮我查订单物流",
     ):
         assert token in text, token
+
+
+def test_semantics_view_includes_inline_usage_guide():
+    src = _read("src", "views", "SemanticsView.vue")
+
+    for token in (
+        "使用说明",
+        "术语表 → 能力绑定 → 路由试算 → 对话/Ask AI 使用 → 反馈与建议人工审核 → 路由设置与评估",
+        "REPLAY_EXAMPLES",
+        "useReplayExample",
+        "帮我查订单物流",
+        "我要查订单和退款",
+        "今天天气怎么样",
+        "能力绑定 JSON 示例",
+        "required_capability",
+        "<details",
+        "route-eval",
+        "ops.read",
+        "semantics.write",
+        "人工接受",
+        "agent_ref.id 与当前已加载的 Agent 名称一致",
+    ):
+        assert token in src, token
