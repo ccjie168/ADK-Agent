@@ -1,8 +1,8 @@
 # 项目进度登记
 
 更新日期: 2026-12-22
-分支: slice-413-routing-ui（master `b4a054e`；SLICE-412 已合并 #529）
-代码基线: `b4a054e` feat: 封闭候选集模型选择器与路由配置（SLICE-412） (#529)
+分支: master（`3da4155`；SLICE-413 已合并 #530，ADR-0066 四切片交付完毕）
+代码基线: `3da4155` feat: 控制台 Vue 路由语义层检查与更新入口（SLICE-413） (#530)
 状态: 进行中（生态市场 v1）；M6 Enterprise Trust Chain 已收口；ADR-0031、0033、0035、0036、0037、0038 交付；ADR-0038（语义层）MVP 五个切片（SLICE-217 到 221）已全部交付闭环；ADR-0039（控制台全平台能力总览与 Ask AI 入口）MVP 七个切片（SLICE-222 到 228）已全部交付闭环；ADR-0040（全局默认模型）MVP 已关闭；ADR-0041（控制台 Vue 产品化）阶段 0 已收口（SLICE-236 脚手架 + SLICE-237 路由/Pinia/鉴权流 + SLICE-238 总览 + SLICE-239 注册表 + SLICE-240 工具目录 + SLICE-241 工具授权 + SLICE-242 审批 + SLICE-243 审计 + SLICE-244 模型 + SLICE-245 配额 + SLICE-246 检索 + SLICE-247 语义层 + SLICE-248 连接器 + SLICE-249 凭据 + SLICE-250 对端 + SLICE-251 运行 + SLICE-252 会话 + SLICE-253 计划 + SLICE-254 策略 + SLICE-255 导入 + SLICE-256 Ask AI + SLICE-257 Chat 全部交付）；阶段 1（用户/角色/授权 + 统一登录）已收口（SLICE-258 角色定义 store、SLICE-259 用户绑定 store、SLICE-260 能力解析运行时化、SLICE-261 角色/用户管理接口、SLICE-262 用户绑定并入能力解析、SLICE-263 用户/角色管理面板已交付；**阶段 1 收口**）；阶段 2（Agent 中心总览）已收口；阶段 3（安全合规聚合视图）已收口；阶段 4（MCP/API 生态展示）已收口；阶段 5（Agent 开发向导 + 页面一键发布，ADR-0043）已收口（SLICE-280 compose 后端、SLICE-281 向导）；ADR-0044（载入侧构建签名）已交付（SLICE-291）；ADR-0045 四个切片全部交付：方案 A 记录（SLICE-296）、方案 B 只写密钥（SLICE-297）、运行时解析（SLICE-298）与控制台「模型」页表单和手册（SLICE-299）；ADR-0050（业务化控制台）、ADR-0051（业务控制台）与 ADR-0052（安全测试补齐）已全部交付（SLICE-326 到 335）；ADR-0053（浏览器端到端冒烟）与 ADR-0054（插件隔离）已确认 Accepted（2026-12-01）；ADR-0056（控制台 MCP 登记）已确认 Accepted（2026-12-03），由 SLICE-363 实现；ADR-0057（配置版本与关联发布，FR-014）已确认 Accepted（2026-12-03），由 SLICE-365 起的切片实现；ADR-0058（运行时服务的 release 钉）已确认 Accepted（2026-12-04），由 SLICE-369 起的切片实现；ADR-0059（生态市场 v1）已确认 Accepted（2026-12-07），由 SLICE-374 起的切片实现。
 
 ## 本次暂停交接
@@ -340,7 +340,7 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
 ### ADR-0066 路由反馈闭环与封闭候选集模型选择器（2026-12-22 Accepted）
 
 依据 `docs/decisions/ADR-0066-routing-feedback-and-model-selector.md`（用户 2026-12-22 确认）。
-这是当前唯一执行顺序；本轮四个切片连续执行：
+这是当前唯一执行顺序；本轮四个切片全部交付闭环：
 
 - SLICE-410 反馈模型、存储与检查接口 — 已合并 `d47a965`（#527）：`RoutingFeedbackSignal`、
   文件/Postgres `RoutingFeedbackStore`、`POST/GET /api/routing/feedback`、`GET /api/bindings`、
@@ -351,8 +351,13 @@ adk-agent restore --archive ./backup.tar.gz --dest ./restored
 - SLICE-412 模型选择器与门禁 — 已合并 `b4a054e`（#529）：`RouteSelector`/`ModelRouteSelector`、`RouteDecision.selector/model_alias`、
   `RoutingConfig` 与 `GET/PUT /api/routing/config`、`route-eval --selector model`、扩展评估集；证据
   `docs/evidence/SLICE-412-routing-selector.txt`。
-- SLICE-413 控制台与 Vue 检查/更新入口 — 实现中：语义层页能力绑定查看/导入、路由试算、反馈与建议审核、
-  `selector` 设置；导入页能力绑定类型；对话/Ask AI 反馈入口与 selector/回退展示；`web/dist` 重建。
+- SLICE-413 控制台与 Vue 检查/更新入口 — 已合并 `3da4155`（#530）：语义层页能力绑定查看/导入、
+  路由试算、反馈与建议审核、`selector` 设置；导入页能力绑定类型；对话/Ask AI 反馈入口与
+  selector/回退展示（`/api/ask-ai` 增加 `selector_fallback`）；`web/dist` 重建为
+  `assets/index-CcamrlTd.js`；证据 `docs/evidence/SLICE-413-routing-ui.txt`。
+
+ADR-0066 切片 1–4 已全部交付闭环；当前缺口清单为空，下一项需用户确认方向（可另立 ADR 或按
+`优先级待办（2026-12-12 成熟度评估产出）` 剩余项选择）。
 
 ### ADR-0065 意图到 Agent 语义路由（2026-12-21 Accepted）— 第一阶段已交付闭环
 
