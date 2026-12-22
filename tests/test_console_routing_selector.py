@@ -352,3 +352,29 @@ def test_decide_and_ask_ai_use_selector_when_enabled(tmp_path):
     assert selector.calls == ["报销这张合同", "报销这张合同"]
     assert len(decisions) == 2
     assert all(event["model_alias"] == "fake-selector" for event in decisions)
+
+
+def test_ask_ai_reports_selector_fallback_flag(tmp_path):
+    fallback = FakeSelector(mode="fallback")
+    fallback_app = _app(tmp_path / "fallback", selector="clarify_only", fake_selector=fallback)
+    with TestClient(fallback_app) as client:
+        failed_over = client.post(
+            "/api/ask-ai",
+            json={"text": "报销这张合同", "bindings": []},
+            headers=AUTH,
+        )
+    assert failed_over.status_code == 200
+    assert failed_over.json()["decision"]["selector"] == "deterministic"
+    assert failed_over.json()["selector_fallback"] is True
+
+    picked = FakeSelector()
+    picked_app = _app(tmp_path / "picked", selector="clarify_only", fake_selector=picked)
+    with TestClient(picked_app) as client:
+        selected = client.post(
+            "/api/ask-ai",
+            json={"text": "报销这张合同", "bindings": []},
+            headers=AUTH,
+        )
+    assert selected.status_code == 200
+    assert selected.json()["decision"]["selector"] == "model"
+    assert selected.json()["selector_fallback"] is False

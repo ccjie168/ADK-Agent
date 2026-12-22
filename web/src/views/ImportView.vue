@@ -33,18 +33,19 @@ async function runImport() {
 
 <template>
   <div class="panel">
-    <PageHeader title="导入" description="导入术语表或 Agent 清单" />
+    <PageHeader title="导入" description="导入术语表、能力绑定或 Agent 清单" />
     <p v-if="denied" class="placeholder">无访问权限：需要 runs.read 能力，向管理员申请。</p>
     <template v-else>
       <div class="row">
         <select v-model="kind">
           <option value="terminology">术语表</option>
+          <option value="bindings">能力绑定</option>
           <option value="agent">Agent 定义</option>
         </select>
         <input
           v-model="payload"
           class="grow"
-          placeholder="粘贴 JSON（ConceptScheme 或 manifest）"
+          placeholder="粘贴 JSON（ConceptScheme、CapabilityBinding 数组或 manifest）"
           autocomplete="off"
         />
         <button class="primary" @click="runImport">Import</button>

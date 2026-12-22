@@ -52,7 +52,12 @@ OIDC 模式下，会话按 principal 的 `subject` 隔离。非 `admin` 身份�
   提交仍走 `POST /api/ask-ai` 与既有授权。
 - `/chat` 的 Agent 下拉默认「自动路由」（空值）；发送时不带 `agent` 走意图路由，显式选择
   Agent 时带 `agent`；路由歧义/失败在对话日志显示错误与候选 Agent。`/ask-ai` 在结果顶部显示
-  `decision` 摘要（路由到的 Agent、澄清候选或未路由原因），并保留完整响应 JSON。
+  `decision` 摘要（路由到的 Agent、澄清候选或未路由原因、`selector`、`model_alias` 与回退标记），
+  并保留完整响应 JSON。`/chat` 与 `/ask-ai` 在澄清/未路由结果与收到回复后提供反馈入口，可提交
+  `clarify_choice` / `user_correction` / `negative_feedback` 到 `POST /api/routing/feedback`
+  （`source` 分别为 `console_chat` / `ask_ai`）。`/semantics` 提供能力绑定查看/导入、路由试算、
+  反馈与建议审核、路由 `selector` 设置，写操作按 `semantics.write` 门控；`/import` 支持
+  「能力绑定」类型。
 
 ## `GET /guide` -> HTML
 
@@ -503,9 +508,9 @@ Prometheus 文本格式 0.0.4。和其他 `/api/*` 一样需要 bearer token。
 
 请求体是 `AgentManifest` JSON。校验后走 registry publish（manifest-only，不含工件字节），返回 `{id, version}`，并写一条 `agent.import` 审计。需要 `registry.publish` 能力（publisher + admin），缺少返回 403 `forbidden`，先于配置检查与请求体解析。未配置返回 404 `registry_not_configured`；结构非法返回 400 `invalid_manifest`；跨租户且非 admin 返回 403 `tenant_forbidden`。
 
-## `POST /api/ask-ai` -> `{hits, scheme_id, decision}`
+## `POST /api/ask-ai` -> `{hits, scheme_id, decision, selector_fallback}`
 
-请求：`{text, bindings?}`。自动取第一个术语表：`bindings` 非空时使用请求内绑定，缺省或为空数组且配置了绑定 store 时读取租户绑定列表。返回 `hits`（`route_request` 命中的 `RoutedCapability` 列表）、`scheme_id` 与 `decision`（`route_decision` 的 `RouteDecision`，含治理过滤，调用上下文同 `/api/chat`），并写 `routing.decision` 审计。无术语表返回 `{hits: [], scheme_id: null, decision: <none>}`；`bindings` 结构非法返回 400 `invalid_binding`；绑定 store 不可用返回 503 `bindings_unavailable`。只映射不执行。
+请求：`{text, bindings?}`。自动取第一个术语表：`bindings` 非空时使用请求内绑定，缺省或为空数组且配置了绑定 store 时读取租户绑定列表。返回 `hits`（`route_request` 命中的 `RoutedCapability` 列表）、`scheme_id`、`decision`（带可选模型选择器的 `RouteDecision`，含治理过滤与 `selector`/`model_alias`，调用上下文同 `/api/chat`）与 `selector_fallback`（模型选择器尝试后回退到确定性结果时为 `true`，未调用或模型采纳时为 `false`），并写 `routing.decision` 审计。无术语表返回 `{hits: [], scheme_id: null, decision: <none>, selector_fallback: false}`；`bindings` 结构非法返回 400 `invalid_binding`；绑定 store 不可用返回 503 `bindings_unavailable`。只映射不执行。
 
 语义层绑定 store 由 `--bindings-dir` / `--bindings-db` 配置（互斥，同时给出进程退出 1），分别使用文件与 Postgres 后端。
 
@@ -1382,3 +1387,8 @@ MCP 登记也用这个端点，请求体是 `ConnectorSpec` 加一个可选信�
 - `tests/test_console_routing_selector.py::test_chat_clarify_only_uses_selector_and_audits_model_fields`
 - `tests/test_console_routing_selector.py::test_chat_selector_fallback_audits_fallback_count`
 - `tests/test_console_routing_selector.py::test_decide_and_ask_ai_use_selector_when_enabled`
+- `tests/test_console_routing_selector.py::test_ask_ai_reports_selector_fallback_flag`
+- `tests/test_console_routing_ui.py::test_semantics_view_has_bindings_replay_review_and_config_entries`
+- `tests/test_console_routing_ui.py::test_import_view_supports_bindings_kind`
+- `tests/test_console_routing_ui.py::test_chat_and_ask_ai_offer_feedback_and_selector_display`
+- `tests/test_console_routing_ui.py::test_built_bundle_includes_routing_ui_entries`
