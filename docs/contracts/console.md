@@ -538,6 +538,27 @@ store 返回 404 `routing_feedback_not_configured`，存储不可用返回 503 `
 反馈列表。未配置反馈 store 返回 404 `routing_feedback_not_configured`，存储不可用返回 503
 `routing_feedback_unavailable`。
 
+### 路由建议（SLICE-411）
+
+控制台以 `--routing-suggestions-dir` / `--routing-suggestions-db`（互斥）配置
+`RoutingSuggestionStore`，以 `--routing-eval-dir` 配置 `FileRoutingEvalSetStore`。以下端点均需要
+`semantics.write` 能力，缺少返回 403 `forbidden`，先于配置检查与请求体解析：
+
+- `POST /api/routing/suggestions/aggregate` -> `[RoutingSuggestion]`：读取租户反馈（需要反馈 store），
+  对 `clarify_choice` / `user_correction` 且带 `chosen_agent` 或 `expected_agent` 的信号生成
+  `add_eval_case`（id=`fb-<signal_id>`、utterance、expected_agent），按 kind+payload 去重并合并
+  evidence signal ids；不修改语义资产。反馈/建议 store 未配置 404、不可用 503。
+- `GET /api/routing/suggestions?status=pending|accepted|rejected` -> `[RoutingSuggestion]`：按写入
+  顺序返回；非法状态 400 `invalid_request`；未配置 404、不可用 503。
+- `POST /api/routing/suggestions/{suggestion_id}/decide`：body `{"decision": "accept"|"reject",
+  "note"?: str}`，返回更新后的建议。`suggestion_not_found` 404、`suggestion_not_pending` 409。
+  拒绝只记录状态/审核人/时间/理由；采纳按 kind 通过既有存储落库：`add_label` 写术语表
+  （重复标签 409 `label_exists`，scheme/concept 缺失 404 `scheme_not_found` / `concept_not_found`），
+  `add_binding`/`update_binding` 写绑定 store（重复/缺失 409 `binding_exists` / 404
+  `binding_not_found`），`add_eval_case` 写 `tenant-feedback` 评估集新版本（重复 case 409
+  `eval_case_exists`）。采纳/拒绝均写 `routing.suggestion.review` 审计（`target=<decision>:<kind>`，
+  `args_hash=hash(请求体)`，`result_hash=hash(建议 JSON)`）。
+
 ## `GET /api/live` -> `text/event-stream`
 
 SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 时间戳>}`），客户端断开即停止。tick 只含时间戳，不含业务数据；业务数据仍由各 `/api/*` 按能力查询。
@@ -1329,3 +1350,6 @@ MCP 登记也用这个端点，请求体是 `ConnectorSpec` 加一个可选信�
 - `tests/test_console_routing_feedback.py::test_post_feedback_uses_caller_tenant_and_audits`
 - `tests/test_console_routing_feedback.py::test_get_feedback_requires_semantics_write_and_filters`
 - `tests/test_console_routing_feedback.py::test_get_bindings_lists_tenant_bindings`
+- `tests/test_console_routing_suggestions.py::test_aggregate_creates_deduped_eval_suggestions`
+- `tests/test_console_routing_suggestions.py::test_accept_eval_case_writes_new_version_and_audits`
+- `tests/test_console_routing_suggestions.py::test_accept_label_and_binding_suggestions`

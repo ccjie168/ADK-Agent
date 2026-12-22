@@ -162,6 +162,24 @@
 `adk_routing_feedback`（主键 `(tenant, signal_id)`，`payload` jsonb，`created_at` timestamptz）。
 文件损坏、DSN 错误或驱动缺失统一抛 `RoutingFeedbackStoreUnavailable`。
 
+### 路由建议与人工审核（ADR-0066 / SLICE-411）
+
+`RoutingSuggestion`：`suggestion_id`（安全标识）、`tenant`、`kind`（`add_label` / `add_binding` /
+`update_binding` / `add_eval_case`）、`payload`、`evidence_signal_ids`、`status`（`pending` /
+`accepted` / `rejected`，缺省 `pending`）、可选 `reviewer`、带时区 `created_at`、可选带时区
+`reviewed_at`、可选 `review_note`。payload 按 kind 校验：`add_label` 需含 `scheme_id`、`concept_id`、
+`label`（可选 `label_kind` 为 `pref`/`alt`/`hidden` 缺省 `alt`、`language` 缺省 `zh`）；
+`add_binding`/`update_binding` 校验为 `CapabilityBinding`；`add_eval_case` 校验为 `RoutingEvalCase`。
+schema：`docs/contracts/routing_suggestion.schema.json`。
+
+`RoutingSuggestionStore` 端口按租户保存建议：`add`、`save`（upsert）、`list`、`get`。文件后端
+`<root>/<tenant>/suggestions.json` 与 Postgres 后端 `adk_routing_suggestions`（主键
+`(tenant, suggestion_id)`，payload jsonb）；损坏/不可用统一抛 `RoutingSuggestionStoreUnavailable`。
+
+`FileRoutingEvalSetStore` 按租户保存多版本 `RoutingEvalSet`（`<root>/<tenant>/eval_sets.json`，
+JSON 数组；`current(tenant, suite_id)` 返回版本号最大者，`save(tenant, eval_set)` 追加或覆盖同
+`suite_id`+`version`），供 `add_eval_case` 采纳生成新版本并保留旧版本。
+
 ## 存储
 
 `ConceptSchemeStore` 端口存整个 `ConceptScheme`，键是 `(tenant, scheme_id)`；`tenant` 是存储键，
@@ -214,3 +232,7 @@ MVP 不引入 RLS。存储不可用（坏 DSN、驱动缺失）统一抛 `Concep
 - `tests/test_routing_feedback.py::test_feedback_store_add_list_tenant_isolation`
 - `tests/test_routing_feedback.py::test_feedback_store_corrupt_file_raises_unavailable`
 - `tests/test_console_routing_feedback.py::test_post_feedback_uses_caller_tenant_and_audits`
+- `tests/test_routing_suggestions.py::test_suggestion_model_validates_kinds_and_payloads`
+- `tests/test_routing_suggestions.py::test_suggestion_store_roundtrip_and_isolation`
+- `tests/test_routing_suggestions.py::test_eval_set_store_versions`
+- `tests/test_console_routing_suggestions.py::test_accept_eval_case_writes_new_version_and_audits`

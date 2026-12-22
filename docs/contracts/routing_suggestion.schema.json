@@ -1,0 +1,102 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "evidence_signal_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Evidence Signal Ids",
+      "type": "array"
+    },
+    "kind": {
+      "enum": [
+        "add_binding",
+        "add_eval_case",
+        "add_label",
+        "update_binding"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "payload": {
+      "additionalProperties": true,
+      "title": "Payload",
+      "type": "object"
+    },
+    "review_note": {
+      "anyOf": [
+        {
+          "maxLength": 500,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Review Note"
+    },
+    "reviewed_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reviewed At"
+    },
+    "reviewer": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reviewer"
+    },
+    "status": {
+      "default": "pending",
+      "enum": [
+        "accepted",
+        "pending",
+        "rejected"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "suggestion_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "title": "Suggestion Id",
+      "type": "string"
+    },
+    "tenant": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Tenant",
+      "type": "string"
+    }
+  },
+  "required": [
+    "suggestion_id",
+    "tenant",
+    "kind",
+    "payload",
+    "created_at"
+  ],
+  "title": "RoutingSuggestion",
+  "type": "object"
+}

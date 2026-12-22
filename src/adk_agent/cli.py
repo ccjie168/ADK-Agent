@@ -222,6 +222,34 @@ def _routing_feedback_store(args: argparse.Namespace) -> Any:
     return None
 
 
+def _routing_suggestions_store(args: argparse.Namespace) -> Any:
+    """Build the routing suggestion store from ``--routing-suggestions-dir`` or ``-db``."""
+    from .registry.routing_suggestions import FileRoutingSuggestionStore
+    from .registry.routing_suggestions_postgres import PostgresRoutingSuggestionStore
+
+    directory = getattr(args, "routing_suggestions_dir", None)
+    url = getattr(args, "routing_suggestions_db", None)
+    if directory and url:
+        print(
+            "set exactly one of --routing-suggestions-dir or --routing-suggestions-db",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+    if directory:
+        return FileRoutingSuggestionStore(directory)
+    if url:
+        return PostgresRoutingSuggestionStore(url)
+    return None
+
+
+def _routing_eval_store(args: argparse.Namespace) -> Any:
+    """Build the versioned routing eval set store from ``--routing-eval-dir``."""
+    from .registry.routing_eval_sets import FileRoutingEvalSetStore
+
+    directory = getattr(args, "routing_eval_dir", None)
+    return FileRoutingEvalSetStore(directory) if directory else None
+
+
 def _model_provider_store(args: argparse.Namespace) -> Any:
     """Build the model provider store from ``--model-providers-dir`` (ADR-0045)."""
     from .registry import FileModelProviderStore
@@ -3465,6 +3493,21 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Postgres URL for the routing feedback store",
     )
     p_console.add_argument(
+        "--routing-suggestions-dir",
+        default=None,
+        help="routing suggestion store directory (ADR-0066)",
+    )
+    p_console.add_argument(
+        "--routing-suggestions-db",
+        default=None,
+        help="Postgres URL for the routing suggestion store",
+    )
+    p_console.add_argument(
+        "--routing-eval-dir",
+        default=None,
+        help="versioned routing eval set directory (ADR-0066)",
+    )
+    p_console.add_argument(
         "--model-config-dir",
         default=None,
         help="directory for the global default model store (Model panel)",
@@ -5540,6 +5583,8 @@ def _run_cli(argv: list[str] | None = None) -> None:
             terminology=_terminology_store(args),
             bindings=_bindings_store(args),
             routing_feedback=_routing_feedback_store(args),
+            routing_suggestions=_routing_suggestions_store(args),
+            routing_eval=_routing_eval_store(args),
             model_config_store=_model_config_store(args),
             model_providers=_model_provider_store(args),
             model_keys=_model_provider_keys(args),
