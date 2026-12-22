@@ -5182,6 +5182,7 @@ def build_console_app(
                 "hits": [],
                 "scheme_id": None,
                 "decision": decision.model_dump(mode="json"),
+                "selector_fallback": False,
             }
         scheme = schemes[0]
         selection = await _routing_selection(caller, request, scheme, binding_list, text)
@@ -5192,6 +5193,7 @@ def build_console_app(
             "hits": [item.model_dump(mode="json") for item in routed],
             "scheme_id": scheme.scheme_id,
             "decision": decision.model_dump(mode="json"),
+            "selector_fallback": selection.fallback,
         }
 
     @app.get("/api/agents")

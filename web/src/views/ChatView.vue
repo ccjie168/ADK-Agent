@@ -20,12 +20,36 @@ interface SseEvent {
   data: Record<string, unknown>;
 }
 
+interface RouteDecision {
+  decision?: string;
+  reason?: string;
+  candidates?: { agent_ref?: { id?: string } | null }[];
+  selected?: { agent_ref?: { id?: string } | null } | null;
+  selector?: string;
+  model_alias?: string | null;
+}
+
+interface FeedbackOutcome {
+  utterance: string;
+  decision: RouteDecision | null;
+}
+
+const FEEDBACK_KINDS = [
+  { value: "clarify_choice", label: "澄清选择" },
+  { value: "user_correction", label: "纠正路由" },
+  { value: "negative_feedback", label: "负反馈" },
+];
+
 const auth = useAuthStore();
 const route = useRoute();
 const agents = ref<AgentInfo[]>([]);
 const selectedAgent = ref("");
 const message = ref("");
 const log = ref<LogLine[]>([]);
+const lastOutcome = ref<FeedbackOutcome | null>(null);
+const feedbackKind = ref("negative_feedback");
+const feedbackAgent = ref("");
+const feedbackMsg = ref("");
 const denied = computed(() => !auth.hasCapability("chat.run"));
 
 function parseEvent(block: string): SseEvent {
@@ -37,8 +61,31 @@ function parseEvent(block: string): SseEvent {
   return out;
 }
 
-interface RouteDecision {
-  candidates?: { agent_ref?: { id?: string } | null }[];
+async function submitFeedback() {
+  const outcome = lastOutcome.value;
+  if (!outcome?.utterance.trim()) return;
+  const body: Record<string, unknown> = {
+    utterance: outcome.utterance,
+    kind: feedbackKind.value,
+    source: "console_chat",
+  };
+  if (outcome.decision) body.decision_snapshot = outcome.decision;
+  if (feedbackKind.value === "clarify_choice" && feedbackAgent.value) {
+    body.chosen_agent = feedbackAgent.value;
+  }
+  if (feedbackKind.value === "user_correction" && feedbackAgent.value) {
+    body.expected_agent = feedbackAgent.value;
+  }
+  const response = await apiFetch("/api/routing/feedback", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  if (response.ok) {
+    feedbackMsg.value = "反馈已提交";
+  } else {
+    const data = (await response.json()) as { error?: string };
+    feedbackMsg.value = `反馈失败：${data.error ?? response.status}`;
+  }
 }
 
 async function send() {
@@ -64,6 +111,8 @@ async function send() {
       who: "system",
       text: `${data.error ?? `error ${response.status}`}${suffix}`,
     });
+    lastOutcome.value = { utterance: text, decision: data.decision ?? null };
+    feedbackMsg.value = "";
     return;
   }
 
@@ -85,6 +134,8 @@ async function send() {
         const reply = String(done.reply ?? "(empty)");
         const agent = typeof done.agent === "string" ? done.agent : "";
         log.value.push({ who: "agent", text: agent ? `[${agent}] ${reply}` : reply });
+        lastOutcome.value = { utterance: text, decision: null };
+        feedbackMsg.value = "";
       } else if (event.name === "error") {
         const err = String((event.data as { error?: string }).error ?? "agent run failed");
         log.value.push({ who: "system", text: err });
@@ -121,6 +172,23 @@ onMounted(async () => {
         </div>
         <p v-if="log.length === 0" class="placeholder">开始对话…</p>
       </div>
+      <section v-if="lastOutcome">
+        <div class="row">
+          <select v-model="feedbackKind" aria-label="反馈类型">
+            <option v-for="item in FEEDBACK_KINDS" :key="item.value" :value="item.value">
+              {{ item.label }}
+            </option>
+          </select>
+          <select v-model="feedbackAgent" aria-label="选择正确 Agent">
+            <option value="">不指定 Agent</option>
+            <option v-for="agent in agents" :key="agent.name" :value="agent.name">
+              {{ agent.name }}
+            </option>
+          </select>
+          <button class="secondary" @click="submitFeedback">提交反馈</button>
+        </div>
+        <p v-if="feedbackMsg" class="placeholder">{{ feedbackMsg }}</p>
+      </section>
       <div class="row chat-composer">
         <select v-model="selectedAgent">
           <option value="">自动路由</option>

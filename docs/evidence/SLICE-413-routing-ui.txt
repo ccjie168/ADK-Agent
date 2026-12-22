@@ -1,0 +1,60 @@
+SLICE-413 控制台 Vue 检查与更新入口（ADR-0066 切片 4）
+日期: 2026-12-22
+分支: slice-413-routing-ui
+基线: b4a054e (SLICE-412 合并 #529)
+依据: docs/decisions/ADR-0066-routing-feedback-and-model-selector.md §5（2026-12-22 用户确认 Accepted）
+
+红态（实现前在工作区运行）
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_console_routing_ui.py
+4 failed：语义层页缺 /api/bindings、/api/import/bindings、/api/semantics/decide、
+/api/routing/feedback、/api/routing/suggestions、/api/routing/config 与 semantics.write 入口；
+导入页无 bindings 选项；聊天/Ask AI 无反馈与 selector/回退展示；构建产物不含新路由入口。
+
+实现
+- web/src/views/SemanticsView.vue: 保留术语表只读列表；新增能力绑定表格（GET /api/bindings）
+  与 JSON 粘贴导入（POST /api/import/bindings，semantics.write 门控）；路由试算选择 scheme_id、
+  调用 POST /api/semantics/decide 展示 decision/selector/model_alias/候选/score/reason；反馈与建议
+  列表（GET /api/routing/feedback、GET /api/routing/suggestions）、聚合按钮
+  （POST /api/routing/suggestions/aggregate）与接受/拒绝按钮
+  （POST /api/routing/suggestions/{id}/decide，可填审核备注）；路由设置
+  （GET/PUT /api/routing/config，off/clarify_only）；写操作按 semantics.write 显示；
+  保持 ops.read 门控与 useLiveRefresh 实时刷新及 EmptyState 引导。
+- web/src/views/ImportView.vue: 新增「能力绑定」类型（value=bindings），复用
+  POST /api/import/bindings。
+- web/src/views/AskAiView.vue: 结果显示 selector、model_alias 与 selector_fallback 回退标记；
+  提供反馈表单（clarify_choice / user_correction / negative_feedback，选择正确 Agent），提交
+  POST /api/routing/feedback（source=ask_ai，带 utterance 与可用 decision_snapshot）。
+- web/src/views/ChatView.vue: 澄清/未路由错误与收到回复后提供同样的反馈表单（source=console_chat），
+  保留自动路由下拉与 chat-composer 手机安全区布局。
+- src/adk_agent/console.py: /api/ask-ai 响应新增 selector_fallback（模型选择器尝试后回退为 true，
+  无术语表分支固定 false）；契约 docs/contracts/console.md 先更新，并补充 Vue 入口说明与守护用例。
+- web/dist: npm run build 重建，产物为 index-Bb9ZZvqX.js，移除旧 index-BvW5XJ2g.js。
+- docs/contracts/console.md: ask-ai 响应字段 /api/ask-ai -> {hits, scheme_id, decision,
+  selector_fallback} 与 Vue UI 行为说明；docs/PROGRESS.md 记录 SLICE-412 合并与 SLICE-413 实现中。
+
+构建
+$ cd web && npm run build
+110 modules transformed; dist/assets/index-Bb9ZZvqX.js 251.59 kB (gzip 80.76 kB); built in 413ms
+
+定向测试
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_console_routing_ui.py \
+    tests/test_console_routing_selector.py tests/test_console_vue_semantics.py \
+    tests/test_console_vue_import.py tests/test_console_vue_askai.py \
+    tests/test_console_vue_chat.py tests/test_console_vue_pages.py \
+    tests/test_console_vue_live_refresh.py tests/test_console_vue_phone_layout.py \
+    tests/test_console_governance_guidance.py tests/test_console_vue_command_palette.py \
+    tests/test_console_intent_routing.py tests/security/test_authz_matrix.py
+79 passed
+
+全量门禁
+$ ./.venv/Scripts/python.exe scripts/check.py --full
+[PASS] format
+[PASS] lint
+[PASS] types
+[PASS] layering
+[PASS] specs
+[PASS] test
+[PASS] sast
+[PASS] deps
+[PASS] secrets
+ALL PASS（3391 passed, 135 skipped; 覆盖率 81.23%；测试耗时 403.21s）
