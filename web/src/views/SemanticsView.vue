@@ -89,6 +89,31 @@ const configMsg = ref("");
 const denied = computed(() => !auth.hasCapability("ops.read"));
 const canWrite = computed(() => auth.hasCapability("semantics.write"));
 
+const REPLAY_EXAMPLES = [
+  { label: "订单查询", text: "帮我查订单物流" },
+  { label: "歧义澄清", text: "我要查订单和退款" },
+  { label: "无命中", text: "今天天气怎么样" },
+];
+
+const BINDING_EXAMPLE = `[
+  {
+    "capability_id": "support.order",
+    "concept_id": "support_order",
+    "tool_id": "lookup_order",
+    "agent_ref": {
+      "id": "order_agent",
+      "version": "1.0.0",
+      "digest": "sha256:..."
+    },
+    "data_classes": ["public", "internal"],
+    "required_capability": null
+  }
+]`;
+
+function useReplayExample(example: string) {
+  replayText.value = example;
+}
+
 function schemeLabel(scheme: ConceptScheme): string {
   return `${scheme.scheme_id} (${scheme.concepts.length} 概念)`;
 }
@@ -280,6 +305,61 @@ useLiveRefresh(refreshAll, { enabled: () => auth.hasCapability("ops.read") });
     <PageHeader title="语义层" description="术语表、能力绑定、路由试算、反馈审核与选择器设置" />
     <p v-if="denied" class="placeholder">无访问权限：需要 ops.read 能力，向管理员申请。</p>
     <template v-else>
+      <section class="usage-guide">
+        <h3>使用说明</h3>
+        <p class="placeholder">
+          语义层把自然语言意图转换为业务概念、能力与 Agent；按以下流程配置、使用与持续改进。
+        </p>
+        <p>
+          <strong>流程：</strong>术语表 → 能力绑定 → 路由试算 → 对话/Ask AI 使用 → 反馈与建议审核 → 路由设置与评估
+        </p>
+        <ol>
+          <li>
+            <strong>术语表</strong>：定义业务概念与标签（首选/别名/隐藏词），是意图识别基础；本页只读
+            查看，更新通过导入或审核建议写回。
+          </li>
+          <li>
+            <strong>能力绑定</strong>：把概念绑定到工具和 Agent，声明 data_classes 与
+            required_capability；导入为租户级原子替换，导入前确认 Agent 已加载。
+          </li>
+          <li>
+            <strong>路由试算</strong>：选择术语表并输入需求，查看 decision、候选、score 与 reason；
+            点击下方示例按钮只填充文本，仍需点“试算”。
+          </li>
+          <li>
+            <strong>对话/Ask AI 使用</strong>：聊天默认自动路由；澄清或未路由时选择/纠正 Agent 或提交
+            负反馈；Ask AI 显示 selector、model_alias 与回退标记。
+          </li>
+          <li>
+            <strong>反馈与建议审核</strong>：反馈只生成待审核建议；只有人工接受后才写回术语表、能力
+            绑定或评估集，拒绝保留记录与备注。
+          </li>
+          <li>
+            <strong>路由设置与评估</strong>：selector 默认 off，clarify_only 仅在 clarify/none 调用
+            封闭候选模型选择器；调整后用 route-eval 跑评估集，越界与回退率受门槛约束。
+          </li>
+        </ol>
+        <p class="placeholder">
+          权限：查看本页需要 ops.read；导入绑定、审核建议与修改路由设置需要 semantics.write。
+        </p>
+        <details>
+          <summary>路由试算示例</summary>
+          <div class="row">
+            <button
+              v-for="example in REPLAY_EXAMPLES"
+              :key="example.text"
+              class="secondary"
+              @click="useReplayExample(example.text)"
+            >
+              {{ example.label }}：{{ example.text }}
+            </button>
+          </div>
+        </details>
+        <details>
+          <summary>能力绑定 JSON 示例</summary>
+          <pre class="policy-view">{{ BINDING_EXAMPLE }}</pre>
+        </details>
+      </section>
       <p v-if="error" class="login-msg">{{ error }}</p>
       <section>
         <h3>术语表</h3>
