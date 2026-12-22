@@ -186,6 +186,11 @@ from .semantics import (
     ConceptSchemeStore,
     ConceptSchemeStoreUnavailable,
     RouteDecision,
+    RouteSelection,
+    RouteSelector,
+    RoutingConfig,
+    RoutingConfigStore,
+    RoutingConfigStoreUnavailable,
     RoutingEvalCase,
     RoutingEvalSet,
     RoutingEvalSetStore,
@@ -196,8 +201,8 @@ from .semantics import (
     RoutingSuggestion,
     RoutingSuggestionStore,
     RoutingSuggestionStoreUnavailable,
-    route_decision,
     route_request,
+    route_with_selector,
     validate_capability_bindings,
 )
 from .tools import (
@@ -3118,6 +3123,8 @@ def build_console_app(
     routing_feedback: RoutingFeedbackStore | None = None,
     routing_suggestions: RoutingSuggestionStore | None = None,
     routing_eval: RoutingEvalSetStore | None = None,
+    routing_config: RoutingConfigStore | None = None,
+    route_selector: RouteSelector | None = None,
     model_config_store: ModelConfigStore | None = None,
     model_providers: Any | None = None,
     model_keys: Any | None = None,
@@ -3203,19 +3210,47 @@ def build_console_app(
                 allowed.append(cast(DataClass, value))
         return allowed
 
-    async def _routing_decision(
-        caller: Principal, scheme: ConceptScheme, stored: list[CapabilityBinding], text: str
-    ) -> RouteDecision:
-        return route_decision(
+    async def _routing_selection(
+        caller: Principal,
+        request: Request,
+        scheme: ConceptScheme,
+        stored: list[CapabilityBinding],
+        text: str,
+    ) -> RouteSelection:
+        active_selector: RouteSelector | None = None
+        if route_selector is not None and routing_config is not None:
+            try:
+                config = await routing_config.get(caller.tenant)
+            except RoutingConfigStoreUnavailable:
+                logger.exception("routing config read failed for tenant=%s", caller.tenant)
+                config = RoutingConfig()
+            if config.selector == "clarify_only":
+                active_selector = route_selector
+        invocation = None
+        if active_selector is not None:
+            invocation = Invocation(
+                run_id=uuid.uuid4().hex,
+                trace_id=_trace_id(request),
+                principal=caller,
+                agent_ref=AgentRef(id="routing", version="0", digest="sha256:" + "0" * 64),
+                input=text,
+            )
+        return await route_with_selector(
             text,
             scheme,
             stored,
+            selector=active_selector,
             capabilities=await _caps_for(caller),
             data_classes=_principal_data_classes(caller),
+            invocation=invocation,
         )
 
     async def _audit_routing_decision(
-        caller: Principal, request: Request, decision: RouteDecision, message: str
+        caller: Principal,
+        request: Request,
+        decision: RouteDecision,
+        message: str,
+        selection: RouteSelection | None = None,
     ) -> None:
         selected = decision.selected
         selected_ref = (
@@ -3231,6 +3266,11 @@ def build_console_app(
             target = f"single:{selected.agent_ref.id}"
         else:
             target = decision.decision
+        model_alias = decision.model_alias
+        fallback_count = 0
+        if selection is not None and selection.selector_attempted:
+            model_alias = selection.model_alias or model_alias
+            fallback_count = 1 if selection.fallback else 0
         await audit.emit(
             AuditEvent(
                 event_id=uuid.uuid4().hex,
@@ -3244,6 +3284,8 @@ def build_console_app(
                 args_hash=hash_text(message),
                 result_hash=hash_json(decision.model_dump(mode="json")),
                 status="ok",
+                model_alias=model_alias,
+                fallback_count=fallback_count,
                 timestamp=datetime.now(timezone.utc),
             )
         )
@@ -3269,8 +3311,9 @@ def build_console_app(
                 {"error": "no_agent_route", "decision": decision.model_dump(mode="json")},
                 status_code=400,
             )
-        decision = await _routing_decision(caller, schemes[0], stored, message)
-        await _audit_routing_decision(caller, request, decision, message)
+        selection = await _routing_selection(caller, request, schemes[0], stored, message)
+        decision = selection.decision
+        await _audit_routing_decision(caller, request, decision, message, selection)
         if decision.decision == "clarify":
             return None, JSONResponse(
                 {"error": "agent_ambiguous", "decision": decision.model_dump(mode="json")},
@@ -3324,6 +3367,13 @@ def build_console_app(
     policy_store = FilePolicyStore(policy_file) if policy_file else None
     policy_engine = RolePolicyEngine(policy_store.load()) if policy_store else None
     audit = audit_sink if audit_sink is not None else ListAuditSink()
+    selector_gateway = getattr(route_selector, "gateway", None)
+    if (
+        selector_gateway is not None
+        and getattr(selector_gateway, "audit", None) is None
+        and hasattr(selector_gateway, "audit")
+    ):
+        selector_gateway.audit = audit
     if remote_secrets is not None:
         secrets = remote_secrets
     elif credentials is not None:
@@ -4524,8 +4574,9 @@ def build_console_app(
             stored = await bindings.list(caller.tenant)
         except CapabilityBindingStoreUnavailable:
             return JSONResponse({"error": "bindings_unavailable"}, status_code=503)
-        decision = await _routing_decision(caller, scheme, stored, text)
-        await _audit_routing_decision(caller, request, decision, text)
+        selection = await _routing_selection(caller, request, scheme, stored, text)
+        decision = selection.decision
+        await _audit_routing_decision(caller, request, decision, text, selection)
         return decision.model_dump(mode="json")
 
     @app.post("/api/import/terminology")
@@ -4998,6 +5049,60 @@ def build_console_app(
         )
         return saved.model_dump(mode="json")
 
+    @app.get("/api/routing/config")
+    async def get_routing_config(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "ops.read")
+        if denied is not None:
+            return denied
+        if routing_config is None:
+            return JSONResponse({"error": "routing_config_not_configured"}, status_code=404)
+        try:
+            config = await routing_config.get(caller.tenant)
+        except RoutingConfigStoreUnavailable:
+            return JSONResponse({"error": "routing_config_unavailable"}, status_code=503)
+        return config.model_dump(mode="json")
+
+    @app.put("/api/routing/config")
+    async def put_routing_config(request: Request) -> Any:
+        caller = _principal_for(request)
+        denied = await _forbidden_if_missing(caller, "semantics.write")
+        if denied is not None:
+            return denied
+        if routing_config is None:
+            return JSONResponse({"error": "routing_config_not_configured"}, status_code=404)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        if not isinstance(body, dict) or set(body) - {"selector"}:
+            return JSONResponse({"error": "invalid_request"}, status_code=400)
+        try:
+            config = RoutingConfig.model_validate(body)
+        except ValidationError:
+            return JSONResponse({"error": "invalid_routing_config"}, status_code=400)
+        try:
+            saved = await routing_config.put(caller.tenant, config)
+        except RoutingConfigStoreUnavailable:
+            return JSONResponse({"error": "routing_config_unavailable"}, status_code=503)
+        await audit.emit(
+            AuditEvent(
+                event_id=uuid.uuid4().hex,
+                run_id=uuid.uuid4().hex,
+                trace_id=_trace_id(request),
+                tenant=caller.tenant,
+                principal=caller,
+                agent_ref=AgentRef(id="routing", version="0", digest="sha256:" + "0" * 64),
+                action="routing.config.update",
+                target=f"selector:{saved.selector}",
+                args_hash=hash_json(body),
+                result_hash=hash_json(saved.model_dump(mode="json")),
+                status="ok",
+                timestamp=datetime.now(timezone.utc),
+            )
+        )
+        return saved.model_dump(mode="json")
+
     @app.post("/api/import/agent")
     async def import_agent(request: Request) -> Any:
         caller = _principal_for(request)
@@ -5079,8 +5184,9 @@ def build_console_app(
                 "decision": decision.model_dump(mode="json"),
             }
         scheme = schemes[0]
-        decision = await _routing_decision(caller, scheme, binding_list, text)
-        await _audit_routing_decision(caller, request, decision, text)
+        selection = await _routing_selection(caller, request, scheme, binding_list, text)
+        decision = selection.decision
+        await _audit_routing_decision(caller, request, decision, text, selection)
         routed = route_request(text, scheme, binding_list)
         return {
             "hits": [item.model_dump(mode="json") for item in routed],
@@ -7850,6 +7956,8 @@ def run_console(
     routing_feedback: RoutingFeedbackStore | None = None,
     routing_suggestions: RoutingSuggestionStore | None = None,
     routing_eval: RoutingEvalSetStore | None = None,
+    routing_config: RoutingConfigStore | None = None,
+    route_selector: RouteSelector | None = None,
     model_config_store: ModelConfigStore | None = None,
     model_providers: Any | None = None,
     model_keys: Any | None = None,
@@ -7917,6 +8025,8 @@ def run_console(
         routing_feedback=routing_feedback,
         routing_suggestions=routing_suggestions,
         routing_eval=routing_eval,
+        routing_config=routing_config,
+        route_selector=route_selector,
         model_config_store=model_config_store,
         model_providers=model_providers,
         model_keys=model_keys,

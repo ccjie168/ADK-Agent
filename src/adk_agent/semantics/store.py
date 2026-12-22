@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Protocol
 
 from .capability import CapabilityBinding
+from .config import RoutingConfig
 from .evaluation import RoutingEvalSet
 from .feedback import RoutingFeedbackSignal
 from .suggestion import RoutingSuggestion
@@ -65,11 +66,22 @@ class RoutingEvalSetStore(Protocol):
     async def current(self, tenant: str, suite_id: str) -> RoutingEvalSet | None: ...
 
 
+class RoutingConfigStoreUnavailable(Exception):
+    """The routing config store cannot be reached or written."""
+
+
+class RoutingConfigStore(Protocol):
+    async def get(self, tenant: str) -> RoutingConfig: ...
+    async def put(self, tenant: str, config: RoutingConfig) -> RoutingConfig: ...
+
+
 __all__ = [
     "CapabilityBindingStore",
     "CapabilityBindingStoreUnavailable",
     "ConceptSchemeStore",
     "ConceptSchemeStoreUnavailable",
+    "RoutingConfigStore",
+    "RoutingConfigStoreUnavailable",
     "RoutingEvalSetStore",
     "RoutingEvalSetStoreUnavailable",
     "RoutingFeedbackStore",

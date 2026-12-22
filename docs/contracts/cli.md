@@ -98,13 +98,14 @@
 - 调用抛异常的用例记为失败，`error` 是异常类名。
 - 给了 `--out` 写入文件并输出 `wrote <path>`，否则报告 JSON 写 stdout。
 
-## `adk-agent route-eval <suite> --scheme FILE --bindings FILE [--out FILE] [--min-top1 F] [--min-topk-recall F] [--max-misroute F] [--max-clarify F] [--max-nomatch F] [--top-k N]`
+## `adk-agent route-eval <suite> --scheme FILE --bindings FILE [--out FILE] [--selector deterministic|model] [--selector-model SPEC] [--routing-selector-budget-usd F] [--max-fallback-rate F] [--min-top1 F] [--min-topk-recall F] [--max-misroute F] [--max-clarify F] [--max-nomatch F] [--top-k N] [--audit-file FILE | --audit-url URL | --audit-db URL]`
 
-按 `RoutingEvalSet` 评估当前确定性路由器的意图到 Agent 路由质量（ADR-0065）。
+按 `RoutingEvalSet` 评估意图到 Agent 路由质量（ADR-0065 / ADR-0066）。
 
 - 三个输入分别是 `RoutingEvalSet`、`ConceptScheme`、`CapabilityBinding` 数组的 JSON 文件，均按模型校验；非法输入写 stderr 并退出 1（`--json` 下为错误信封）。
-- 门槛默认：`--min-top1 0.85`、`--min-topk-recall 0.95`、`--max-misroute 0.02`、`--max-clarify 0.20`、`--max-nomatch 0.10`、`--top-k 3`；比率门槛取值须在 `[0, 1]`，`--top-k` 在 `[1, 20]`，越界即模型校验失败退出 1。
+- 门槛默认：`--min-top1 0.85`、`--min-topk-recall 0.95`、`--max-misroute 0.02`、`--max-clarify 0.20`、`--max-nomatch 0.10`、`--max-fallback-rate 0.30`、`--top-k 3`；比率门槛取值须在 `[0, 1]`，`--top-k` 在 `[1, 20]`，越界即模型校验失败退出 1。
 - 指标：top-1 命中率只在 `single` 决策中统计选对比例；top-k 召回按去重后的候选 Agent 前 k 个计算；误路由是 `single` 且未选中期望/可接受 Agent；澄清是 `clarify`；空命中/兜底是 `none` / `fallback`。比率分母分别是 `single` 数或用例总数；边界值按闭区间判定（恰好等于门槛通过）。
+- `--selector deterministic`（默认）只跑确定性路由器；`--selector model` 启用封闭候选集模型选择器，必须显式给 `--selector-model SPEC`（`litellm:MODEL` 或裸 `MODEL`，经既有 LiteLLM 通道），缺失或格式非法退出 1。模型模式复用五项门槛并额外要求 `out_of_set_selections == 0` 且 `selector_fallback_rate <= --max-fallback-rate`；报告记录 `selector_calls`、`selector_fallbacks`、`selector_fallback_rate`、`out_of_set_selections`、`selector_input_tokens`、`selector_output_tokens`、`selector_cost_usd` 与 `selector_latency_ms`。`--routing-selector-budget-usd F`（默认 `0.05`，须为正数）设置租户预算上限，经 `BudgetTracker` 由 `PolicyModelGateway` 执行。模型调用通过既有 `PolicyModelGateway` 写 `model.call` 审计，审计后端由 `--audit-file` / `--audit-url` / `--audit-db`（或 `AUDIT_DATABASE_URL`）选择。CI 默认只跑确定性模式。
 - 输出 `RoutingEvalReport` JSON 到 stdout（含各指标计数与比率、`thresholds`、`passed`、`failures` 与逐用例结果 `cases`）；给 `--out` 时同时写文件。已通过时退出 0。
 - 任一门槛未达标退出 1。未给 `--json` 时仍把报告 JSON 写 stdout 便于排查；`--json` 下失败只输出既有错误信封到 stderr，stdout 为空。
 

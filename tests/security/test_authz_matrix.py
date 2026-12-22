@@ -87,6 +87,8 @@ MATRIX = [
     ("POST", r"/api/routing/suggestions/aggregate", "semantics.write"),
     ("GET", r"/api/routing/suggestions", "semantics.write"),
     ("POST", r"/api/routing/suggestions/\{[^}]+\}/decide", "semantics.write"),
+    ("GET", r"/api/routing/config", "ops.read"),
+    ("PUT", r"/api/routing/config", "semantics.write"),
     ("GET", r"/api/scenarios", "runs.read"),
     ("POST", r"/api/scenarios/\{[^}]+\}/connectors/\{[^}]+\}/provision", "registry.compose"),
     ("POST", r"/api/scenarios/\{[^}]+\}/instantiate", "registry.compose"),

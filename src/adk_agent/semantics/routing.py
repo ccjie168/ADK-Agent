@@ -47,6 +47,8 @@ class RouteDecision(BaseModel):
     candidates: list[RouteCandidate] = Field(default_factory=list)
     selected: RouteCandidate | None = None
     reason: str = Field(min_length=1)
+    selector: Literal["deterministic", "model"] = "deterministic"
+    model_alias: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _valid_decision(self) -> RouteDecision:
@@ -59,6 +61,10 @@ class RouteDecision(BaseModel):
             raise ValueError("selected is only valid for a single decision")
         if self.decision == "clarify" and len(self.candidates) < 2:
             raise ValueError("clarify decision requires at least two candidates")
+        if self.selector == "deterministic" and self.model_alias is not None:
+            raise ValueError("model_alias is only valid when selector is model")
+        if self.selector == "model" and self.model_alias is None:
+            raise ValueError("model selector decision requires model_alias")
         return self
 
 
@@ -200,6 +206,68 @@ def _effective_data_classes(
     return set(domains_by_concept.get(binding.concept_id, set()))
 
 
+def _domains_by_concept(domains: Sequence[DataDomain]) -> dict[str, set[DataClass]]:
+    mapping: dict[str, set[DataClass]] = defaultdict(set)
+    for domain in domains:
+        mapping[domain.concept_id].add(domain.sensitivity)
+    return mapping
+
+
+def binding_data_classes(
+    binding: CapabilityBinding, domains: Sequence[DataDomain] = ()
+) -> set[DataClass]:
+    """Effective data classes for a binding: explicit list, else its concept domains."""
+    return _effective_data_classes(binding, _domains_by_concept(domains))
+
+
+def _binding_allowed(
+    binding: CapabilityBinding,
+    *,
+    capabilities: Collection[str] | None,
+    permitted_classes: set[DataClass] | None,
+    domains_by_concept: dict[str, set[DataClass]],
+) -> bool:
+    if binding.agent_ref is None:
+        return False
+    if (
+        binding.required_capability is not None
+        and capabilities is not None
+        and binding.required_capability not in capabilities
+    ):
+        return False
+    if binding.data_classes is not None and not binding.data_classes:
+        return False
+    required_classes = _effective_data_classes(binding, domains_by_concept)
+    return not (
+        required_classes
+        and permitted_classes is not None
+        and not (required_classes & permitted_classes)
+    )
+
+
+def governance_filter(
+    scheme: ConceptScheme,
+    bindings: Sequence[CapabilityBinding],
+    *,
+    capabilities: Collection[str] | None = None,
+    data_classes: Collection[DataClass] | None = None,
+    domains: Sequence[DataDomain] = (),
+) -> list[CapabilityBinding]:
+    """Return bindings that pass first-stage governance filters for a routing request."""
+    domains_by_concept = _domains_by_concept(domains)
+    permitted_classes = set(data_classes) if data_classes is not None else None
+    return [
+        binding
+        for binding in bindings
+        if _binding_allowed(
+            binding,
+            capabilities=capabilities,
+            permitted_classes=permitted_classes,
+            domains_by_concept=domains_by_concept,
+        )
+    ]
+
+
 def route_decision(
     text: str,
     scheme: ConceptScheme,
@@ -212,9 +280,7 @@ def route_decision(
     """Route text to bound agents through normalization, scoring, and governance filters."""
     normalized = _normalize(text)
     depths = _concept_depths(scheme)
-    domains_by_concept: dict[str, set[DataClass]] = defaultdict(set)
-    for domain in domains:
-        domains_by_concept[domain.concept_id].add(domain.sensitivity)
+    domains_by_concept = _domains_by_concept(domains)
     bindings_by_concept: dict[str, list[CapabilityBinding]] = defaultdict(list)
     for binding in bindings:
         bindings_by_concept[binding.concept_id].append(binding)
@@ -232,24 +298,11 @@ def route_decision(
         depth = depths.get(concept.concept_id, 0)
         score = weight + 0.5 * depth + 0.1 * hits
         for binding in bindings_by_concept.get(concept.concept_id, []):
-            if binding.agent_ref is None:
-                filtered += 1
-                continue
-            if (
-                binding.required_capability is not None
-                and capabilities is not None
-                and binding.required_capability not in capabilities
-            ):
-                filtered += 1
-                continue
-            if binding.data_classes is not None and not binding.data_classes:
-                filtered += 1
-                continue
-            required_classes = _effective_data_classes(binding, domains_by_concept)
-            if (
-                required_classes
-                and permitted_classes is not None
-                and not (required_classes & permitted_classes)
+            if not _binding_allowed(
+                binding,
+                capabilities=capabilities,
+                permitted_classes=permitted_classes,
+                domains_by_concept=domains_by_concept,
             ):
                 filtered += 1
                 continue
@@ -316,6 +369,8 @@ __all__ = [
     "RouteDecision",
     "RouteDecisionType",
     "RoutedCapability",
+    "binding_data_classes",
+    "governance_filter",
     "route_decision",
     "route_request",
 ]

@@ -559,6 +559,31 @@ store 返回 404 `routing_feedback_not_configured`，存储不可用返回 503 `
   `eval_case_exists`）。采纳/拒绝均写 `routing.suggestion.review` 审计（`target=<decision>:<kind>`，
   `args_hash=hash(请求体)`，`result_hash=hash(建议 JSON)`）。
 
+### 路由配置与模型选择器（SLICE-412）
+
+控制台以 `--routing-config-dir` / `--routing-config-db`（互斥，同时给出进程退出 1）配置
+`RoutingConfigStore`，以 `--routing-selector-model SPEC`（`litellm:MODEL` 或裸 `MODEL`）启用
+`ModelRouteSelector`（复用既有 `LiteLlmProvider` 通道、`ModelPolicy(provider_allowlist=["litellm"],
+budget_usd=...)`、`PolicyModelGateway` 与进程内 `BudgetTracker` 按租户预算上限及 `model.call` 审计，
+单次超时 3 秒）。`--routing-selector-budget-usd FLOAT` 设置每个租户的预算上限，默认 `0.05`；非正数
+或非法 `--routing-selector-model` 规格在启动时退出 1。
+
+- `GET /api/routing/config` -> `RoutingConfig`：需要 `ops.read`，缺少返回 403 `forbidden`，先于配置
+  检查；未配置 `--routing-config-dir` / `--routing-config-db` 返回 404 `routing_config_not_configured`，
+  存储不可用返回 503 `routing_config_unavailable`。未保存过返回缺省 `{"selector":"off"}`。
+- `PUT /api/routing/config`：需要 `semantics.write`，缺少返回 403 `forbidden`，先于配置检查与请求体
+  解析；body 为 `RoutingConfig` JSON（仅 `selector`：`off` / `clarify_only`），非对象或未知字段
+  400 `invalid_request`，非法取值 400 `invalid_routing_config`；未配置/不可用错误码同上；成功后返回
+  配置 JSON 并写 `routing.config.update` 审计（`target=selector:<selector>`，
+  `args_hash=hash(请求体)`，`result_hash=hash(配置 JSON)`）。
+
+路由行为：`/api/chat`、`/api/chat/stream`、`/api/semantics/decide`、`/api/ask-ai` 共用带选择器的
+路由入口。仅当租户配置为 `clarify_only`、注入了 `--routing-selector-model` 且确定性结果为
+`clarify` 或 `none` 时调用选择器；`off`、未配置、确定性 `single`/`fallback` 或配置 store 读取失败
+时不调用，结果与第一阶段一致。返回与错误响应中的 `decision` 携带 `selector` 与 `model_alias`；
+`routing.decision` 审计的 `result_hash` 覆盖含 `selector` 的完整决策 JSON，模型尝试后回退记
+`model_alias` 与 `fallback_count=1`，模型采纳记 `model_alias`；模型调用另写 `model.call` 审计。
+
 ## `GET /api/live` -> `text/event-stream`
 
 SSE 流，每 5 秒推一个 `tick` 事件（`event: tick`，`data: {"ts": <iso 时间戳>}`），客户端断开即停止。tick 只含时间戳，不含业务数据；业务数据仍由各 `/api/*` 按能力查询。
@@ -1353,3 +1378,7 @@ MCP 登记也用这个端点，请求体是 `ConnectorSpec` 加一个可选信�
 - `tests/test_console_routing_suggestions.py::test_aggregate_creates_deduped_eval_suggestions`
 - `tests/test_console_routing_suggestions.py::test_accept_eval_case_writes_new_version_and_audits`
 - `tests/test_console_routing_suggestions.py::test_accept_label_and_binding_suggestions`
+- `tests/test_console_routing_selector.py::test_put_and_get_routing_config_requires_caps_and_audits`
+- `tests/test_console_routing_selector.py::test_chat_clarify_only_uses_selector_and_audits_model_fields`
+- `tests/test_console_routing_selector.py::test_chat_selector_fallback_audits_fallback_count`
+- `tests/test_console_routing_selector.py::test_decide_and_ask_ai_use_selector_when_enabled`

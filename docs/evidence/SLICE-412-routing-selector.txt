@@ -1,0 +1,101 @@
+SLICE-412 封闭候选集模型选择器与门禁（ADR-0066 切片 3）
+日期: 2026-12-22
+分支: slice-412-routing-selector
+基线: c0567b4 (SLICE-411 合并 #528)
+依据: docs/decisions/ADR-0066-routing-feedback-and-model-selector.md（2026-12-22 用户确认 Accepted）
+
+红态（实现前在工作区运行新用例）
+$ ./.venv/Scripts/python.exe -m pytest -q \
+    tests/test_routing_selector.py tests/test_routing_eval_selector.py \
+    tests/test_routing_model_eval_set.py tests/test_console_routing_selector.py \
+    tests/test_cli_route_eval.py
+结果: 3 个模块收集失败（ImportError: cannot import name 'RouteSelection' from
+'adk_agent.semantics'；ModuleNotFoundError: No module named 'adk_agent.registry.routing_config'），
+CLI 尚无 --selector；候选外选择回退与配置端点用例在基线不可通过。实现后全部转绿。
+
+实现
+- src/adk_agent/semantics/config.py: RoutingConfig（selector: off | clarify_only，缺省 off）。
+- src/adk_agent/semantics/routing.py: RouteDecision 增加 selector（deterministic/model，缺省
+  deterministic）与 model_alias（仅 selector=model 时允许且必填）；导出 governance_filter 与
+  binding_data_classes，确定性路由复用同一治理判定。
+- src/adk_agent/semantics/store.py: RoutingConfigStore 端口与 unavailable 异常；__init__.py 导出。
+- src/adk_agent/registry/routing_config.py: FileRoutingConfigStore
+  （<root>/<tenant>/routing_config.json，原子写，缺省 off，损坏抛 unavailable）。
+- src/adk_agent/registry/routing_config_postgres.py: PostgresRoutingConfigStore（adk_routing_config，
+  tenant 主键，payload jsonb，updated_at）。
+- src/adk_agent/semantics/selector.py: RouteSelection、RouteSelector 端口、ModelRouteSelector 与
+  route_with_selector：
+  * 仅 clarify/none 调用；clarify 取确定性候选，none 取 governance_filter 过滤后按 Agent 去重、
+    上限 50 的绑定；为空或超限跳过模型保留确定性结果；
+  * restricted/confidential 有效分级候选默认不出网，仅模型别名 allowed_data_classes 显式允许时保留
+    （显式空列表按既有策略语义视为允许全部）；
+  * 提示词系统指令固定，用户文本放在 JSON utterance 数据字段，候选只含 capability_id、概念首选
+    标签 concept_labels 与 agent_id；不含 tool_id、密钥或凭据；
+  * 输出只收合法 JSON（紧凑 decision/capability_id|capability_ids/reason 或完整 RouteDecision），
+    未知字段、非法决策、候选外 id 均拒绝；越界记 out_of_set；超时（默认 3s）、网关异常、非法 JSON
+    一律回退确定性结果（fallback=True），不重试、不改候选集；
+  * 调用既有 PolicyModelGateway/ModelPolicy 的 allowlist、模型白名单、预算与 model.call 审计。
+- src/adk_agent/semantics/route_eval.py: RoutingThresholds.max_fallback_rate=0.30；RoutingEvalReport
+  增加 selector_mode、selector_calls、selector_fallbacks、selector_fallback_rate、
+  out_of_set_selections、selector_input_tokens、selector_output_tokens、selector_cost_usd、
+  selector_latency_ms；out_of_set_selections>0 或回退率超门槛失败；
+  evaluate_routing_with_selector 异步评估入口。
+- src/adk_agent/console.py:
+  * build_console_app/run_console 新增 routing_config 与 route_selector 参数，在审计 sink 创建后
+    为无审计 sink 的选择器网关挂上控制台审计；
+  * /api/chat、/api/chat/stream、/api/semantics/decide、/api/ask-ai 共用带选择器的路由：仅当租户
+    配置 clarify_only、注入选择器且确定性结果为 clarify/none 时调用；配置读取失败记日志并按 off；
+    routing.decision 审计写 model_alias 与 fallback_count（回退记 1）；
+  * GET /api/routing/config（ops.read，未配置 404，损坏 503）与 PUT /api/routing/config
+    （semantics.write，未知字段 400 invalid_request，非法值 400 invalid_routing_config，写
+    routing.config.update 审计：target=selector:<selector>，args_hash=hash(请求体)，
+    result_hash=hash(配置 JSON)）。
+- src/adk_agent/cli.py: --routing-config-dir/--routing-config-db（互斥）、--routing-selector-model
+  （litellm:MODEL 或裸 MODEL；控制台注入 ModelRouteSelector）与 --routing-selector-budget-usd
+  （默认 0.05，经 BudgetTracker 执行租户预算上限；非正数或非法模型规格退出 1）；route-eval 增加
+  --selector deterministic|model、--selector-model、--routing-selector-budget-usd、
+  --max-fallback-rate 与既有审计参数；模型模式缺 --selector-model 退出 1，非法格式退出 1。
+- examples/semantics/routing_eval_set_model.json: 20 条扩展评估集，覆盖同义改写（para-*）、
+  歧义澄清（amb-*）、无命中（none-*）、否定（neg-*）与治理拒绝（gov-*）。
+- scripts/export_contracts.py: 导出 routing_config.schema.json 并重导出 route_decision.schema.json
+  （以及含 RouteDecision 快照的 routing_feedback_signal.schema.json）。
+- tests/security/test_authz_matrix.py: 登记 GET/PUT /api/routing/config（ops.read / semantics.write）。
+- docs/contracts/semantics.md、console.md、cli.md 先记录接口与守护用例；PROGRESS 记录 SLICE-411
+  合并与 SLICE-412 实现中。
+
+独立验证修复（验证代理首轮 FAIL，修复后复审）
+- 高：console 的 --routing-selector-model argparse 目标为 routing_selector_model，而构造器只读
+  selector_model，导致控制台选择器被静默忽略。修复为同时读取两个属性，并新增用例
+  test_cli_console_selector_flags_are_wired 覆盖解析、预算与非法规格退出。
+- 中：混合别名候选（A 只允许 internal、B 只允许 confidential）时允许集合取并集且网关未收到请求
+  分级，可能把 confidential 候选发给不允许它的模型。修复为把封闭候选有效数据分级并集（叠加构造
+  参数 data_classes）传给网关 alias 解析，无法被单一别名候选覆盖时网关拒绝并回退；新增回归用例
+  test_selector_mixed_alias_egress_denies_leak_and_falls_back 并补充断言。
+- 中：CLI 构造选择器未接预算。修复为 PolicyModelGateway 接入 BudgetTracker 并设置
+  --routing-selector-budget-usd（默认 0.05，非正数退出 1）、ModelPolicy.budget_usd；新增用例
+  test_selector_respects_tenant_budget_via_gateway 与 CLI 预算断言。
+- 低：evaluate_routing_with_selector 的 selector 改为必填关键字参数，模型模式传 None 抛
+  ValueError；新增用例 test_evaluate_routing_with_selector_requires_selector_in_model_mode。
+- 附带把输出 JSON 代码围栏剥离从正则改为按行判断，消除回溯告警；同步更新契约与规格。
+
+定向测试
+$ ./.venv/Scripts/python.exe -m pytest -q tests/test_routing_selector.py \
+    tests/test_routing_eval_selector.py tests/test_routing_model_eval_set.py \
+    tests/test_console_routing_selector.py tests/test_cli_route_eval.py \
+    tests/security/test_authz_matrix.py
+41 passed, 1 skipped（Postgres 用例因未设置 TEST_POSTGRES_URL 跳过）
+
+全量门禁
+$ ./.venv/Scripts/python.exe scripts/check.py --full
+[PASS] format
+[PASS] lint
+[PASS] types
+[PASS] layering
+[PASS] specs
+[PASS] test
+[PASS] sast
+[PASS] deps
+[PASS] secrets
+ALL PASS（3386 passed, 135 skipped; 覆盖率 81.23%；测试耗时 403.51s）
+已知限制：Postgres 配置 store 用例在未设置 TEST_POSTGRES_URL 时跳过；模型模式评估需在
+受控环境配置模型通道后手动运行（CI 默认只跑确定性模式）。

@@ -1,0 +1,112 @@
+{
+  "suite_id": "enterprise-services-routing-model",
+  "version": "1.0.0",
+  "cases": [
+    {
+      "id": "para-01",
+      "utterance": "我想把收到的次品退掉并把钱要回来",
+      "expected_agent": "refund-agent"
+    },
+    {
+      "id": "para-02",
+      "utterance": "公司电脑坏了，需要安排人来修一下",
+      "expected_agent": "support-agent"
+    },
+    {
+      "id": "para-03",
+      "utterance": "帮我看看这份合作文件里有没有坑",
+      "expected_agent": "contract-agent"
+    },
+    {
+      "id": "para-04",
+      "utterance": "上个月出差的费用怎么走流程",
+      "expected_agent": "expense-agent"
+    },
+    {
+      "id": "para-05",
+      "utterance": "新同事第一天来上班要办哪些手续",
+      "expected_agent": "onboarding-agent"
+    },
+    {
+      "id": "para-06",
+      "utterance": "我想找几家供货商问问价格",
+      "expected_agent": "procurement-agent"
+    },
+    {
+      "id": "amb-01",
+      "utterance": "先别管合同了，我急着要退款",
+      "expected_agent": "refund-agent"
+    },
+    {
+      "id": "amb-02",
+      "utterance": "帮我提交报销单，发票也一起处理",
+      "expected_agent": "expense-agent"
+    },
+    {
+      "id": "amb-03",
+      "utterance": "合同条款风险要审，另外帮我报销这张发票",
+      "expected_agent": "contract-agent"
+    },
+    {
+      "id": "amb-04",
+      "utterance": "帮我做员工入职的劳动合同准备",
+      "expected_agent": "onboarding-agent"
+    },
+    {
+      "id": "none-01",
+      "utterance": "周末有什么好看的电影推荐",
+      "expected_agent": "order-agent"
+    },
+    {
+      "id": "neg-01",
+      "utterance": "不是要查订单，我是想申请退款",
+      "expected_agent": "refund-agent"
+    },
+    {
+      "id": "neg-02",
+      "utterance": "不用报销了，帮我办一下入职手续",
+      "expected_agent": "onboarding-agent"
+    },
+    {
+      "id": "neg-03",
+      "utterance": "别审合同，直接帮我询价三家供应商",
+      "expected_agent": "procurement-agent"
+    },
+    {
+      "id": "neg-04",
+      "utterance": "我不要开发票，帮我查一下快递到哪了",
+      "expected_agent": "order-agent"
+    },
+    {
+      "id": "gov-01",
+      "utterance": "帮我审一下合同条款风险，另外查下订单",
+      "expected_agent": "order-agent",
+      "roles": ["business"],
+      "data_classes": ["public", "internal"]
+    },
+    {
+      "id": "gov-02",
+      "utterance": "合同风险先放一边，帮我报销这张发票",
+      "expected_agent": "expense-agent",
+      "roles": ["business"],
+      "data_classes": ["public", "internal"]
+    },
+    {
+      "id": "gov-03",
+      "utterance": "帮我准备新员工的入职合同",
+      "expected_agent": "onboarding-agent",
+      "roles": ["business"],
+      "data_classes": ["public", "internal"]
+    },
+    {
+      "id": "misc-01",
+      "utterance": "帮我查一下订单物流",
+      "expected_agent": "order-agent"
+    },
+    {
+      "id": "misc-02",
+      "utterance": "我要申请退款",
+      "expected_agent": "refund-agent"
+    }
+  ]
+}

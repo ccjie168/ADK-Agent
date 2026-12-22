@@ -44,6 +44,7 @@ from adk_agent.identity.oidc import OidcConfig  # noqa: E402
 from adk_agent.semantics import (  # noqa: E402
     CapabilityBinding,
     RouteDecision,
+    RoutingConfig,
     RoutingEvalSet,
     RoutingFeedbackSignal,
     RoutingSuggestion,
@@ -81,6 +82,7 @@ SCHEMAS: dict[str, type[BaseModel]] = {
     "market_revocations.schema.json": MarketRevocations,
     "capability_binding.schema.json": CapabilityBinding,
     "route_decision.schema.json": RouteDecision,
+    "routing_config.schema.json": RoutingConfig,
     "routing_eval_set.schema.json": RoutingEvalSet,
     "routing_feedback_signal.schema.json": RoutingFeedbackSignal,
     "routing_suggestion.schema.json": RoutingSuggestion,
