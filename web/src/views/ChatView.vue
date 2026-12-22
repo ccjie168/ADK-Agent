@@ -40,6 +40,16 @@ const FEEDBACK_KINDS = [
   { value: "negative_feedback", label: "负反馈" },
 ];
 
+function resetFeedbackForm() {
+  feedbackKind.value = "negative_feedback";
+  feedbackAgent.value = "";
+  feedbackMsg.value = "";
+}
+
+function syncFeedbackKind() {
+  if (feedbackKind.value === "negative_feedback") feedbackAgent.value = "";
+}
+
 const auth = useAuthStore();
 const route = useRoute();
 const agents = ref<AgentInfo[]>([]);
@@ -81,6 +91,8 @@ async function submitFeedback() {
     body: JSON.stringify(body),
   });
   if (response.ok) {
+    feedbackKind.value = "negative_feedback";
+    feedbackAgent.value = "";
     feedbackMsg.value = "反馈已提交";
   } else {
     const data = (await response.json()) as { error?: string };
@@ -112,7 +124,7 @@ async function send() {
       text: `${data.error ?? `error ${response.status}`}${suffix}`,
     });
     lastOutcome.value = { utterance: text, decision: data.decision ?? null };
-    feedbackMsg.value = "";
+    resetFeedbackForm();
     return;
   }
 
@@ -135,7 +147,7 @@ async function send() {
         const agent = typeof done.agent === "string" ? done.agent : "";
         log.value.push({ who: "agent", text: agent ? `[${agent}] ${reply}` : reply });
         lastOutcome.value = { utterance: text, decision: null };
-        feedbackMsg.value = "";
+        resetFeedbackForm();
       } else if (event.name === "error") {
         const err = String((event.data as { error?: string }).error ?? "agent run failed");
         log.value.push({ who: "system", text: err });
@@ -174,12 +186,16 @@ onMounted(async () => {
       </div>
       <section v-if="lastOutcome">
         <div class="row">
-          <select v-model="feedbackKind" aria-label="反馈类型">
+          <select v-model="feedbackKind" aria-label="反馈类型" @change="syncFeedbackKind">
             <option v-for="item in FEEDBACK_KINDS" :key="item.value" :value="item.value">
               {{ item.label }}
             </option>
           </select>
-          <select v-model="feedbackAgent" aria-label="选择正确 Agent">
+          <select
+            v-model="feedbackAgent"
+            aria-label="选择正确 Agent"
+            :disabled="feedbackKind === 'negative_feedback'"
+          >
             <option value="">不指定 Agent</option>
             <option v-for="agent in agents" :key="agent.name" :value="agent.name">
               {{ agent.name }}

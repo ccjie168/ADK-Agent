@@ -10,6 +10,11 @@ $ ./.venv/Scripts/python.exe -m pytest -q tests/test_console_routing_ui.py
 /api/routing/feedback、/api/routing/suggestions、/api/routing/config 与 semantics.write 入口；
 导入页无 bindings 选项；聊天/Ask AI 无反馈与 selector/回退展示；构建产物不含新路由入口。
 
+$ ./.venv/Scripts/python.exe -m pytest -q \
+    tests/test_console_routing_selector.py::test_ask_ai_reports_selector_fallback_flag
+（基线 b4a054e 临时只读 worktree）
+1 failed：KeyError: 'selector_fallback'（基线 /api/ask-ai 响应尚无回退标记字段）。
+
 实现
 - web/src/views/SemanticsView.vue: 保留术语表只读列表；新增能力绑定表格（GET /api/bindings）
   与 JSON 粘贴导入（POST /api/import/bindings，semantics.write 门控）；路由试算选择 scheme_id、
@@ -28,13 +33,26 @@ $ ./.venv/Scripts/python.exe -m pytest -q tests/test_console_routing_ui.py
   保留自动路由下拉与 chat-composer 手机安全区布局。
 - src/adk_agent/console.py: /api/ask-ai 响应新增 selector_fallback（模型选择器尝试后回退为 true，
   无术语表分支固定 false）；契约 docs/contracts/console.md 先更新，并补充 Vue 入口说明与守护用例。
-- web/dist: npm run build 重建，产物为 index-Bb9ZZvqX.js，移除旧 index-BvW5XJ2g.js。
+- web/dist: npm run build 重建，最终产物为 index-DFl0yjm0.js，移除旧 index-BvW5XJ2g.js。
 - docs/contracts/console.md: ask-ai 响应字段 /api/ask-ai -> {hits, scheme_id, decision,
   selector_fallback} 与 Vue UI 行为说明；docs/PROGRESS.md 记录 SLICE-412 合并与 SLICE-413 实现中。
 
 构建
 $ cd web && npm run build
-110 modules transformed; dist/assets/index-Bb9ZZvqX.js 251.59 kB (gzip 80.76 kB); built in 413ms
+110 modules transformed; dist/assets/index-DFl0yjm0.js 252.20 kB (gzip 80.97 kB); built in 316ms
+
+独立验证修复（验证代理首轮 FAIL，修复后复审）
+- 中：SemanticsView 的路由 selector 直接用 v-model 绑定 live refresh 覆盖的 config，用户改选后
+  5 秒内会被刷新回旧值，且刷新会清空导入/保存提示。修复为独立 selectorDraft + selectorDirty，
+  仅在未编辑时同步后端配置，保存后才重置；loadBindings/loadConfig 刷新不再清除已保存/已导入提示。
+- 低：AskAiView 请求失败分支未重置 feedbackMsg，可能残留上一条“反馈已提交”。修复为成功与失败
+  分支都调用 resetFeedbackForm 重置类型、Agent 与消息。
+- 低：反馈表单默认 negative_feedback 时 Agent 下拉仍可选且提交时被丢弃，且提交后未重置。修复为
+  negative_feedback 时禁用并清空 Agent 选择，切换类型或提交成功后重置反馈表单；Chat 与 Ask AI
+  同步处理。
+- 低：证据缺少 /api/ask-ai 回退标记用例的红态记录。已用基线 b4a054e 的临时只读 worktree 复现
+  KeyError: 'selector_fallback' 并记录于上。
+- 守护用例补充 selectorDraft/markSelectorDirty/resetFeedbackForm/syncFeedbackKind 与禁用属性断言。
 
 定向测试
 $ ./.venv/Scripts/python.exe -m pytest -q tests/test_console_routing_ui.py \
@@ -57,4 +75,4 @@ $ ./.venv/Scripts/python.exe scripts/check.py --full
 [PASS] sast
 [PASS] deps
 [PASS] secrets
-ALL PASS（3391 passed, 135 skipped; 覆盖率 81.23%；测试耗时 403.21s）
+ALL PASS（3391 passed, 135 skipped; 覆盖率 81.23%；测试耗时 424.34s）

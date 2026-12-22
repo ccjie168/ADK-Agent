@@ -31,6 +31,16 @@ const FEEDBACK_KINDS = [
   { value: "negative_feedback", label: "负反馈" },
 ];
 
+function resetFeedbackForm() {
+  feedbackKind.value = "negative_feedback";
+  feedbackAgent.value = "";
+  feedbackMsg.value = "";
+}
+
+function syncFeedbackKind() {
+  if (feedbackKind.value === "negative_feedback") feedbackAgent.value = "";
+}
+
 function describeDecision(data: AskResponse): string {
   const decision = data.decision;
   if (!decision?.decision) return "无路由结果";
@@ -97,11 +107,12 @@ async function runAskAi() {
   if (response.ok) {
     lastDecision.value = data.decision ?? null;
     lastUtterance.value = utterance;
-    feedbackMsg.value = "";
+    resetFeedbackForm();
     result.value = `${describeDecision(data)}\n${JSON.stringify(data, null, 2)}`;
   } else {
     lastDecision.value = data.decision ?? null;
     lastUtterance.value = utterance;
+    resetFeedbackForm();
     result.value = `ask failed (${response.status}): ${data.error ?? "error"}`;
   }
 }
@@ -125,6 +136,8 @@ async function submitFeedback() {
     body: JSON.stringify(body),
   });
   if (response.ok) {
+    feedbackKind.value = "negative_feedback";
+    feedbackAgent.value = "";
     feedbackMsg.value = "反馈已提交";
   } else {
     const data = (await response.json()) as { error?: string };
@@ -153,12 +166,16 @@ async function submitFeedback() {
       <section v-if="lastUtterance">
         <h3>反馈</h3>
         <div class="row">
-          <select v-model="feedbackKind" aria-label="反馈类型">
+          <select v-model="feedbackKind" aria-label="反馈类型" @change="syncFeedbackKind">
             <option v-for="item in FEEDBACK_KINDS" :key="item.value" :value="item.value">
               {{ item.label }}
             </option>
           </select>
-          <select v-model="feedbackAgent" aria-label="选择正确 Agent">
+          <select
+            v-model="feedbackAgent"
+            aria-label="选择正确 Agent"
+            :disabled="feedbackKind === 'negative_feedback'"
+          >
             <option value="">不指定 Agent</option>
             <option v-for="agent in agents" :key="agent.name" :value="agent.name">
               {{ agent.name }}

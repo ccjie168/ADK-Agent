@@ -27,6 +27,8 @@ def test_semantics_view_has_bindings_replay_review_and_config_entries():
         "capability_id",
         "required_capability",
         "model_alias",
+        "selectorDraft",
+        "markSelectorDirty",
     ):
         assert token in src, token
 
@@ -50,6 +52,9 @@ def test_chat_and_ask_ai_offer_feedback_and_selector_display():
         "selector",
         "model_alias",
         "selector_fallback",
+        "resetFeedbackForm",
+        "syncFeedbackKind",
+        ":disabled=\"feedbackKind === 'negative_feedback'\"",
     ):
         assert token in ask, token
 
@@ -60,6 +65,9 @@ def test_chat_and_ask_ai_offer_feedback_and_selector_display():
         "user_correction",
         "negative_feedback",
         "console_chat",
+        "resetFeedbackForm",
+        "syncFeedbackKind",
+        ":disabled=\"feedbackKind === 'negative_feedback'\"",
     ):
         assert token in chat, token
 

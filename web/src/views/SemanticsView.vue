@@ -72,6 +72,8 @@ const auth = useAuthStore();
 const schemes = ref<ConceptScheme[]>([]);
 const bindings = ref<Binding[]>([]);
 const config = ref<RoutingConfig>({ selector: "off" });
+const selectorDraft = ref("off");
+const selectorDirty = ref(false);
 const feedback = ref<FeedbackSignal[]>([]);
 const suggestions = ref<Suggestion[]>([]);
 const error = ref("");
@@ -127,7 +129,7 @@ async function loadBindings() {
   const response = await apiFetch("/api/bindings");
   if (response.ok) {
     bindings.value = (await response.json()) as Binding[];
-    bindingsMsg.value = "";
+    if (bindingsMsg.value !== "绑定已导入") bindingsMsg.value = "";
   } else {
     bindings.value = [];
     bindingsMsg.value = `能力绑定不可用：${await errorCode(response)}`;
@@ -138,10 +140,15 @@ async function loadConfig() {
   const response = await apiFetch("/api/routing/config");
   if (response.ok) {
     config.value = (await response.json()) as RoutingConfig;
-    configMsg.value = "";
+    if (!selectorDirty.value) selectorDraft.value = config.value.selector;
+    if (configMsg.value !== "路由设置已保存") configMsg.value = "";
   } else {
     configMsg.value = `路由配置不可用：${await errorCode(response)}`;
   }
+}
+
+function markSelectorDirty() {
+  selectorDirty.value = true;
 }
 
 async function loadReview() {
@@ -243,10 +250,12 @@ async function decideSuggestion(suggestionId: string, decision: "accept" | "reje
 async function saveConfig() {
   const response = await apiFetch("/api/routing/config", {
     method: "PUT",
-    body: JSON.stringify({ selector: config.value.selector }),
+    body: JSON.stringify({ selector: selectorDraft.value }),
   });
   if (response.ok) {
     config.value = (await response.json()) as RoutingConfig;
+    selectorDraft.value = config.value.selector;
+    selectorDirty.value = false;
     configMsg.value = "路由设置已保存";
   } else {
     configMsg.value = `保存失败：${await errorCode(response)}`;
@@ -466,7 +475,12 @@ useLiveRefresh(refreshAll, { enabled: () => auth.hasCapability("ops.read") });
       <section>
         <h3>路由设置</h3>
         <div class="row">
-          <select v-model="config.selector" :disabled="!canWrite" aria-label="路由选择器">
+          <select
+            v-model="selectorDraft"
+            :disabled="!canWrite"
+            aria-label="路由选择器"
+            @change="markSelectorDirty"
+          >
             <option value="off">off</option>
             <option value="clarify_only">clarify_only</option>
           </select>
