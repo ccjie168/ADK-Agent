@@ -251,3 +251,38 @@ def test_cli_route_eval_model_mode_reports_selector_metrics(tmp_path, capsys, mo
     assert payload["selector_cost_usd"] == 0.01
     assert payload["selector_latency_ms"] == 4.0
     assert payload["top1_rate"] == 1.0
+
+
+def test_cli_console_selector_flags_are_wired():
+    parser = cli._build_parser()
+    args = parser.parse_args(
+        [
+            "console",
+            "--routing-selector-model",
+            "litellm:fake-model",
+            "--routing-selector-budget-usd",
+            "0.25",
+        ]
+    )
+    selector = cli._build_route_selector(args)
+
+    assert selector is not None
+    assert selector.provider == "litellm"
+    assert selector.model == "fake-model"
+    assert selector.policy.budget_usd == 0.25
+    assert selector.gateway.budgets is not None
+
+    bad = parser.parse_args(
+        [
+            "console",
+            "--routing-selector-model",
+            "litellm:fake-model",
+            "--routing-selector-budget-usd",
+            "0",
+        ]
+    )
+    with pytest.raises(ValueError):
+        cli._build_route_selector(bad)
+    invalid = parser.parse_args(["console", "--routing-selector-model", "openai:x"])
+    with pytest.raises(ValueError):
+        cli._build_route_selector(invalid)

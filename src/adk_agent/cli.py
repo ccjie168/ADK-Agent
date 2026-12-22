@@ -283,22 +283,34 @@ def _parse_selector_model(spec: str) -> tuple[str, str]:
 
 
 def _build_route_selector(args: argparse.Namespace) -> Any:
-    """Build the closed-candidate model selector when ``--selector-model`` is set."""
-    spec = getattr(args, "selector_model", None)
+    """Build the closed-candidate model selector when a selector model is set."""
+    spec = getattr(args, "selector_model", None) or getattr(args, "routing_selector_model", None)
     if not spec:
         return None
     from .core import ModelPolicy
+    from .models.budget import BudgetTracker
     from .models.gateway import PolicyModelGateway
     from .models.service import build_providers
     from .semantics import ModelRouteSelector
 
     provider, model = _parse_selector_model(str(spec))
+    raw_budget = getattr(args, "routing_selector_budget_usd", 0.05)
+    try:
+        budget_usd = float(raw_budget)
+    except (TypeError, ValueError):
+        raise ValueError("--routing-selector-budget-usd must be a positive number") from None
+    if budget_usd <= 0:
+        raise ValueError("--routing-selector-budget-usd must be a positive number")
     providers = build_providers([provider])
-    audit_sink = _audit_sink(args) if hasattr(args, "audit_file") else None
-    gateway = PolicyModelGateway(providers, audit=audit_sink)
+    audit_sink = (
+        _audit_sink(args)
+        if getattr(args, "cmd", None) == "route-eval" and hasattr(args, "audit_file")
+        else None
+    )
+    gateway = PolicyModelGateway(providers, audit=audit_sink, budgets=BudgetTracker())
     return ModelRouteSelector(
         gateway,
-        policy=ModelPolicy(provider_allowlist=[provider]),
+        policy=ModelPolicy(provider_allowlist=[provider], budget_usd=budget_usd),
         provider=provider,
         model=model,
     )
@@ -3577,6 +3589,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="model spec (litellm:MODEL or bare MODEL) enabling the routing selector",
     )
     p_console.add_argument(
+        "--routing-selector-budget-usd",
+        type=float,
+        default=0.05,
+        help="per-tenant budget ceiling for routing selector model calls (default 0.05)",
+    )
+    p_console.add_argument(
         "--model-config-dir",
         default=None,
         help="directory for the global default model store (Model panel)",
@@ -4411,6 +4429,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "--selector-model",
         default=None,
         help="model spec (litellm:MODEL or bare MODEL) for --selector model",
+    )
+    p_route_eval.add_argument(
+        "--routing-selector-budget-usd",
+        type=float,
+        default=0.05,
+        help="per-tenant budget ceiling for selector model calls (default 0.05)",
     )
     _add_audit_args(p_route_eval)
 

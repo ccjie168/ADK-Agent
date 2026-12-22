@@ -21,6 +21,7 @@ from adk_agent.core import (
     ModelResponse,
     Principal,
 )
+from adk_agent.models.budget import BudgetTracker
 from adk_agent.models.gateway import PolicyModelGateway
 from adk_agent.registry.routing_config import FileRoutingConfigStore
 from adk_agent.registry.routing_config_postgres import PostgresRoutingConfigStore
@@ -633,7 +634,7 @@ def test_selector_excludes_restricted_candidates_unless_egress_allows():
                     ModelCandidate(
                         provider="litellm",
                         model="selector-model",
-                        allowed_data_classes=["internal", "confidential"],
+                        allowed_data_classes=["public", "internal", "confidential"],
                     )
                 ],
             )
@@ -658,6 +659,7 @@ def test_selector_excludes_restricted_candidates_unless_egress_allows():
     alias_payload = json.loads(alias_gateway.calls[0]["request"].messages[1].content)
     assert "refund.apply" in {item["capability_id"] for item in alias_payload["candidates"]}
     assert alias_gateway.calls[0]["alias"] == "route-alias"
+    assert alias_gateway.calls[0]["data_classes"] == ["confidential", "internal", "public"]
     assert selection.model_alias == "route-alias"
 
 
@@ -701,3 +703,108 @@ def test_selector_uses_model_gateway_policy_and_audit():
     events = audit.recent()
     assert [event.action for event in events] == ["model.call"]
     assert events[0].target == "litellm:selector-model"
+
+
+def test_selector_mixed_alias_egress_denies_leak_and_falls_back():
+    scheme = _scheme()
+    bindings = _bindings()
+    deterministic = route_decision(
+        "报销这张合同",
+        scheme,
+        bindings,
+        capabilities=["ops.read"],
+        data_classes=["internal", "confidential"],
+    )
+    policy = ModelPolicy(
+        provider_allowlist=["litellm"],
+        model_aliases=[
+            ModelAlias(
+                alias="mixed",
+                candidates=[
+                    ModelCandidate(
+                        provider="litellm",
+                        model="no-conf",
+                        allowed_data_classes=["public", "internal"],
+                    ),
+                    ModelCandidate(
+                        provider="litellm",
+                        model="conf-ok",
+                        allowed_data_classes=["confidential"],
+                    ),
+                ],
+            )
+        ],
+    )
+    provider = FakeProvider('{"decision":"single","capability_id":"expense.claim","reason":"x"}')
+    gateway = PolicyModelGateway({"litellm": provider})
+    selector = ModelRouteSelector(gateway, policy=policy, alias="mixed")
+
+    selection = asyncio.run(
+        selector.select(
+            "报销这张合同",
+            scheme,
+            bindings,
+            deterministic,
+            capabilities=["ops.read"],
+            data_classes=["internal", "confidential"],
+            invocation=_INVOCATION,
+        )
+    )
+
+    assert provider.calls == []
+    assert selection.fallback is True
+    assert selection.decision == deterministic
+    assert selection.decision.selector == "deterministic"
+
+
+def test_selector_respects_tenant_budget_via_gateway():
+    scheme = _scheme()
+    bindings = _bindings()
+    deterministic = route_decision(
+        "报销这张合同",
+        scheme,
+        bindings,
+        capabilities=["ops.read"],
+        data_classes=["internal", "confidential"],
+    )
+    provider = FakeProvider(
+        '{"decision":"single","capability_id":"expense.claim","reason":"best fit"}'
+    )
+    gateway = PolicyModelGateway(
+        {"litellm": provider}, audit=ListAuditSink(), budgets=BudgetTracker()
+    )
+    selector = ModelRouteSelector(
+        gateway,
+        policy=ModelPolicy(provider_allowlist=["litellm"], budget_usd=0.01),
+        provider="litellm",
+        model="selector-model",
+    )
+
+    first = asyncio.run(
+        selector.select(
+            "报销这张合同",
+            scheme,
+            bindings,
+            deterministic,
+            capabilities=["ops.read"],
+            data_classes=["internal", "confidential"],
+            invocation=_INVOCATION,
+        )
+    )
+    second = asyncio.run(
+        selector.select(
+            "报销这张合同",
+            scheme,
+            bindings,
+            deterministic,
+            capabilities=["ops.read"],
+            data_classes=["internal", "confidential"],
+            invocation=_INVOCATION,
+        )
+    )
+
+    assert first.decision.decision == "single"
+    assert first.fallback is False
+    assert len(provider.calls) == 1
+    assert second.fallback is True
+    assert second.decision == deterministic

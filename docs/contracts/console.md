@@ -563,8 +563,10 @@ store 返回 404 `routing_feedback_not_configured`，存储不可用返回 503 `
 
 控制台以 `--routing-config-dir` / `--routing-config-db`（互斥，同时给出进程退出 1）配置
 `RoutingConfigStore`，以 `--routing-selector-model SPEC`（`litellm:MODEL` 或裸 `MODEL`）启用
-`ModelRouteSelector`（复用既有 `LiteLlmProvider` 通道、`ModelPolicy(provider_allowlist=["litellm"])`、
-`PolicyModelGateway` 预算与 `model.call` 审计，单次超时 3 秒）。
+`ModelRouteSelector`（复用既有 `LiteLlmProvider` 通道、`ModelPolicy(provider_allowlist=["litellm"],
+budget_usd=...)`、`PolicyModelGateway` 与进程内 `BudgetTracker` 按租户预算上限及 `model.call` 审计，
+单次超时 3 秒）。`--routing-selector-budget-usd FLOAT` 设置每个租户的预算上限，默认 `0.05`；非正数
+或非法 `--routing-selector-model` 规格在启动时退出 1。
 
 - `GET /api/routing/config` -> `RoutingConfig`：需要 `ops.read`，缺少返回 403 `forbidden`，先于配置
   检查；未配置 `--routing-config-dir` / `--routing-config-db` 返回 404 `routing_config_not_configured`，

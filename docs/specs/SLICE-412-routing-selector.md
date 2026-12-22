@@ -35,8 +35,10 @@
 5. 端点：`GET /api/routing/config`（`ops.read`）与 `PUT /api/routing/config`（`semantics.write`，
    写入 `routing.config.update` 审计：target=`selector:<selector>`，`args_hash=hash(请求体)`，
    `result_hash=hash(配置 JSON)`）；CLI 控制台新增 `--routing-config-dir` / `--routing-config-db`
-   （互斥）与 `--routing-selector-model SPEC`（`litellm:MODEL` 或裸 `MODEL`，构造
-   `ModelRouteSelector` 并复用 `LiteLlmProvider` 通道与 `model.call` 审计）。
+   （互斥）、`--routing-selector-model SPEC`（`litellm:MODEL` 或裸 `MODEL`，构造
+   `ModelRouteSelector` 并复用 `LiteLlmProvider` 通道与 `model.call` 审计）与
+   `--routing-selector-budget-usd F`（默认 `0.05`，经 `BudgetTracker` 执行租户预算上限；非正数或
+   非法模型规格退出 1）。
 6. 评估：`RoutingThresholds` 增加 `max_fallback_rate=0.30`；`RoutingEvalReport` 增加
    `selector_mode`、`selector_calls`、`selector_fallbacks`、`selector_fallback_rate`、
    `out_of_set_selections`、`selector_input_tokens`、`selector_output_tokens`、`selector_cost_usd`、
@@ -72,20 +74,26 @@
 - [ ] `none` 候选经治理过滤并按 Agent 去重；超过上限跳过模型
   -> `tests/test_routing_selector.py::test_selector_none_candidates_are_governance_filtered_and_deduped`
   -> `tests/test_routing_selector.py::test_selector_skips_when_more_than_max_candidates`
-- [ ] 提示词把用户文本当数据字段、候选只含最小字段；敏感候选默认不出网
+- [ ] 提示词把用户文本当数据字段、候选只含最小字段；敏感候选默认不出网，混合别名候选按封闭候选
+  数据分级并集执行出网策略
   -> `tests/test_routing_selector.py::test_selector_prompt_keeps_utterance_as_data_and_candidates_minimal`
   -> `tests/test_routing_selector.py::test_selector_excludes_restricted_candidates_unless_egress_allows`
+  -> `tests/test_routing_selector.py::test_selector_mixed_alias_egress_denies_leak_and_falls_back`
 - [ ] 复用 `PolicyModelGateway` 的策略、预算与 `model.call` 审计
   -> `tests/test_routing_selector.py::test_selector_uses_model_gateway_policy_and_audit`
-- [ ] 报告默认字段、越界/回退率门槛与异步模型评估指标
+  -> `tests/test_routing_selector.py::test_selector_respects_tenant_budget_via_gateway`
+- [ ] 报告默认字段、越界/回退率门槛与异步模型评估指标；模型模式缺 selector 显式报错
   -> `tests/test_routing_eval_selector.py::test_report_defaults_selector_fields_for_deterministic`
   -> `tests/test_routing_eval_selector.py::test_report_fails_when_out_of_set_or_fallback_over_threshold`
   -> `tests/test_routing_eval_selector.py::test_evaluate_routing_with_model_selector_reports_latency_cost_and_fallback`
+  -> `tests/test_routing_eval_selector.py::test_evaluate_routing_with_selector_requires_selector_in_model_mode`
 - [ ] 扩展模型评估集加载并覆盖五类场景
   -> `tests/test_routing_model_eval_set.py::test_model_eval_set_loads_and_covers_scenarios`
-- [ ] CLI `route-eval --selector` 默认确定性、模型模式缺配置退出 1、模型模式输出选择器指标
+- [ ] CLI `route-eval --selector` 默认确定性、模型模式缺配置退出 1、模型模式输出选择器指标；
+  控制台 `--routing-selector-model` / `--routing-selector-budget-usd` 正确接线
   -> `tests/test_cli_route_eval.py::test_cli_route_eval_model_mode_requires_model_config`
   -> `tests/test_cli_route_eval.py::test_cli_route_eval_model_mode_reports_selector_metrics`
+  -> `tests/test_cli_route_eval.py::test_cli_console_selector_flags_are_wired`
 - [ ] 控制台 GET/PUT 配置能力门控、校验、审计与存储错误码
   -> `tests/test_console_routing_selector.py::test_put_and_get_routing_config_requires_caps_and_audits`
   -> `tests/test_console_routing_selector.py::test_routing_config_invalid_body_and_unavailable`

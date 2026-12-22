@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
 from adk_agent.core import AgentRef
 from adk_agent.semantics import (
     CapabilityBinding,
@@ -229,3 +231,21 @@ def test_evaluate_routing_with_model_selector_reports_latency_cost_and_fallback(
     assert report.cases[0].decision == "single"
     assert report.cases[1].decision == "none"
     assert report.cases[2].decision == "single"
+
+
+def test_evaluate_routing_with_selector_requires_selector_in_model_mode():
+    eval_set = RoutingEvalSet(
+        suite_id="mini",
+        version="1.0.0",
+        cases=[_case("c1", "帮我查订单", "order-agent")],
+    )
+    with pytest.raises(ValueError):
+        asyncio.run(
+            evaluate_routing_with_selector(
+                eval_set,
+                _scheme(),
+                _bindings(),
+                selector=None,
+                selector_mode="model",
+            )
+        )

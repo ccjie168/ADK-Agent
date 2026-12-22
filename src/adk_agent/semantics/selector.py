@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import time
 import uuid
 from collections.abc import Collection, Sequence
@@ -43,7 +42,7 @@ _SYSTEM_PROMPT = (
     'or {"decision":"none","reason":"<short reason>"}. '
     "Never invent a capability id outside the candidates."
 )
-_FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
+_FENCE = "```"
 
 
 class RoutingModelGateway(Protocol):
@@ -319,9 +318,10 @@ class ModelRouteSelector:
     ) -> tuple[RouteDecision | None, bool]:
         """Return (decision, out_of_set); decision None means reject and fall back."""
         stripped = response_text.strip()
-        fenced = _FENCE.match(stripped)
-        if fenced:
-            stripped = fenced.group(1).strip()
+        if stripped.startswith(_FENCE):
+            lines = stripped.splitlines()
+            if len(lines) >= 2 and lines[-1].strip() == _FENCE:
+                stripped = "\n".join(lines[1:-1]).strip()
         try:
             raw = json.loads(stripped)
         except (TypeError, ValueError):
@@ -407,6 +407,24 @@ class ModelRouteSelector:
             False,
         )
 
+    def _requested_data_classes(
+        self,
+        closed: Sequence[RouteCandidate],
+        bindings: Sequence[CapabilityBinding],
+        domains: Sequence[DataDomain],
+    ) -> list[DataClass] | None:
+        if self.alias is None:
+            return self.data_classes
+        by_capability = {binding.capability_id: binding for binding in bindings}
+        requested: set[DataClass] = set(self.data_classes or ())
+        for candidate in closed:
+            binding = by_capability.get(candidate.capability_id)
+            if binding is not None:
+                requested |= binding_data_classes(binding, domains)
+        if not requested:
+            return self.data_classes
+        return sorted(requested)
+
     async def select(
         self,
         text: str,
@@ -431,6 +449,7 @@ class ModelRouteSelector:
         )
         if not closed:
             return RouteSelection(decision=deterministic)
+        requested_classes = self._requested_data_classes(closed, bindings, domains)
         request = ModelRequest(
             provider=self.provider,
             model=self.model,
@@ -453,7 +472,7 @@ class ModelRouteSelector:
                     request,
                     self.policy,
                     alias=self.alias,
-                    data_classes=self.data_classes,
+                    data_classes=requested_classes,
                 ),
                 timeout=self.timeout_s,
             )

@@ -209,7 +209,9 @@ max_candidates=50, data_classes=None)`：
 
 - 调用 `gateway.complete(invocation, request, policy, alias=..., data_classes=...)`，复用
   `PolicyModelGateway` 的 provider allowlist、模型允许清单、预算与 `model.call` 审计；`alias` 为空时
-  用 `provider:model` 直接调用，`model_alias` 取别名或 `provider:model`；
+  用 `provider:model` 直接调用，`model_alias` 取别名或 `provider:model`；使用别名时把封闭候选的
+  有效数据分级并集作为请求 `data_classes` 传给网关（叠加构造参数 `data_classes`），由
+  `resolve_candidates` 过滤别名候选，任一别名候选无法覆盖全部请求分级时网关拒绝并回退；
 - 封闭候选：`clarify` 取确定性候选；`none` 取 `governance_filter` 结果按 Agent 去重，为空或超过
   `max_candidates` 时跳过模型并返回确定性结果；`restricted`/`confidential` 有效分级候选默认剔除，
   仅当模型别名候选的 `allowed_data_classes` 显式允许该分级时保留（`allowed_data_classes` 为空按
@@ -228,7 +230,8 @@ max_candidates=50, data_classes=None)`：
 `selector_input_tokens`、`selector_output_tokens`、`selector_cost_usd`、`selector_latency_ms`
 （确定性模式为 0）。`out_of_set_selections > 0` 或模型模式 `selector_fallback_rate` 超门槛即失败。
 `evaluate_routing_with_selector(eval_set, scheme, bindings, thresholds=None, *, selector,
-selector_mode="model", tenant="eval")` 为异步评估入口。扩展评估集
+selector_mode="model", tenant="eval")` 为异步评估入口；`selector` 为必填关键字参数，模型模式下为
+`None` 抛 `ValueError`。扩展评估集
 `examples/semantics/routing_eval_set_model.json` 覆盖同义改写、歧义澄清、无命中、否定与治理拒绝场景。
 
 ## 存储

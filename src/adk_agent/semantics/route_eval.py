@@ -265,10 +265,12 @@ async def evaluate_routing_with_selector(
     bindings: Sequence[CapabilityBinding],
     thresholds: RoutingThresholds | None = None,
     *,
-    selector: RouteSelector | None = None,
+    selector: RouteSelector | None,
     selector_mode: Literal["deterministic", "model"] = "model",
     tenant: str = "eval",
 ) -> RoutingEvalReport:
+    if selector_mode == "model" and selector is None:
+        raise ValueError("selector is required when selector_mode is model")
     decisions: list[RouteDecision] = []
     calls = fallbacks = out_of_set = 0
     input_tokens = output_tokens = 0
