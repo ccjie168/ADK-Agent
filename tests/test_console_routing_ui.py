@@ -70,6 +70,9 @@ def test_chat_and_ask_ai_offer_feedback_and_selector_display():
         ":disabled=\"feedbackKind === 'negative_feedback'\"",
     ):
         assert token in chat, token
+    assert chat.count("resetFeedbackForm()") >= 4
+    error_branch = chat.split('event.name === "error"', 1)[1]
+    assert "resetFeedbackForm();" in error_branch[:600]
 
 
 def test_built_bundle_includes_routing_ui_entries():

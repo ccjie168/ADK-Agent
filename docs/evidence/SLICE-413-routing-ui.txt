@@ -33,13 +33,13 @@ $ ./.venv/Scripts/python.exe -m pytest -q \
   保留自动路由下拉与 chat-composer 手机安全区布局。
 - src/adk_agent/console.py: /api/ask-ai 响应新增 selector_fallback（模型选择器尝试后回退为 true，
   无术语表分支固定 false）；契约 docs/contracts/console.md 先更新，并补充 Vue 入口说明与守护用例。
-- web/dist: npm run build 重建，最终产物为 index-DFl0yjm0.js，移除旧 index-BvW5XJ2g.js。
+- web/dist: npm run build 重建，最终产物为 index-CcamrlTd.js，移除旧 index-BvW5XJ2g.js。
 - docs/contracts/console.md: ask-ai 响应字段 /api/ask-ai -> {hits, scheme_id, decision,
   selector_fallback} 与 Vue UI 行为说明；docs/PROGRESS.md 记录 SLICE-412 合并与 SLICE-413 实现中。
 
 构建
 $ cd web && npm run build
-110 modules transformed; dist/assets/index-DFl0yjm0.js 252.20 kB (gzip 80.97 kB); built in 316ms
+110 modules transformed; dist/assets/index-CcamrlTd.js 252.33 kB (gzip 80.98 kB); built in 301ms
 
 独立验证修复（验证代理首轮 FAIL，修复后复审）
 - 中：SemanticsView 的路由 selector 直接用 v-model 绑定 live refresh 覆盖的 config，用户改选后
@@ -53,6 +53,13 @@ $ cd web && npm run build
 - 低：证据缺少 /api/ask-ai 回退标记用例的红态记录。已用基线 b4a054e 的临时只读 worktree 复现
   KeyError: 'selector_fallback' 并记录于上。
 - 守护用例补充 selectorDraft/markSelectorDirty/resetFeedbackForm/syncFeedbackKind 与禁用属性断言。
+
+独立验证修复（复审发现 2 个低危残留，修复后再次复审）
+- 低：ChatView 的 SSE `error` 事件分支未更新 lastOutcome/重置反馈表单，可能让反馈挂到上一轮
+  utterance。修复为该分支设置 { utterance, decision: null } 并调用 resetFeedbackForm；测试断言
+  error 分支包含重置调用。
+- 低：SemanticsView 保存成功后再编辑 selector，markSelectorDirty 与 live refresh 仍保留
+  “路由设置已保存”提示。修复为编辑时清除已保存提示、dirty 时刷新不再保留该提示。
 
 定向测试
 $ ./.venv/Scripts/python.exe -m pytest -q tests/test_console_routing_ui.py \
@@ -75,4 +82,4 @@ $ ./.venv/Scripts/python.exe scripts/check.py --full
 [PASS] sast
 [PASS] deps
 [PASS] secrets
-ALL PASS（3391 passed, 135 skipped; 覆盖率 81.23%；测试耗时 424.34s）
+ALL PASS（3391 passed, 135 skipped; 覆盖率 81.23%；测试耗时 378.51s）

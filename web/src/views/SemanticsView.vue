@@ -140,8 +140,12 @@ async function loadConfig() {
   const response = await apiFetch("/api/routing/config");
   if (response.ok) {
     config.value = (await response.json()) as RoutingConfig;
-    if (!selectorDirty.value) selectorDraft.value = config.value.selector;
-    if (configMsg.value !== "路由设置已保存") configMsg.value = "";
+    if (!selectorDirty.value) {
+      selectorDraft.value = config.value.selector;
+      if (configMsg.value !== "路由设置已保存") configMsg.value = "";
+    } else if (configMsg.value === "路由设置已保存") {
+      configMsg.value = "";
+    }
   } else {
     configMsg.value = `路由配置不可用：${await errorCode(response)}`;
   }
@@ -149,6 +153,7 @@ async function loadConfig() {
 
 function markSelectorDirty() {
   selectorDirty.value = true;
+  if (configMsg.value === "路由设置已保存") configMsg.value = "";
 }
 
 async function loadReview() {

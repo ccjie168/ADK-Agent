@@ -151,6 +151,8 @@ async function send() {
       } else if (event.name === "error") {
         const err = String((event.data as { error?: string }).error ?? "agent run failed");
         log.value.push({ who: "system", text: err });
+        lastOutcome.value = { utterance: text, decision: null };
+        resetFeedbackForm();
       }
     }
   }
